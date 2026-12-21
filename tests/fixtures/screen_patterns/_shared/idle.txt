@@ -1,0 +1,2 @@
+# One rule per line; see README for readable syntax.
+re: ^[\s─━│┃✻✽✳✢✶✷●•⏺◆✓·*]*(?:[a-z]+ed for|done(?: in)?)\s+(?:(?:\d+\s*[hms]\b\s*)+|\d{1,2}:\d{2}(?::\d{2})?)[\s─━]*$

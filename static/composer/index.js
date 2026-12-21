@@ -1,0 +1,115 @@
+import { createMenus } from './menus.js?v=8';
+import { createMentions } from './mentions.js?v=3';
+import { createReplies } from './replies.js';
+import { createUploads } from './uploads.js?v=5';
+import { createVoiceInput } from './voice.js?v=4';
+
+// The existing classic chat script creates the controller before its DOM-ready setup.
+export function createChatComposer({ state, escapeHtml, orderedAgentEntries, updateSchedulePopoverState,
+    renderedSender, senderAppearance, uploadFiles, uploadAttachment, createAttachmentPreview,
+    repositionScrollAnchor, scrollToBottom }) {
+    const voice = createVoiceInput({ inputId: 'input', buttonId: 'mic' });
+    const mentions = createMentions({ state, orderedAgentEntries, updateSchedulePopoverState });
+    const replies = createReplies({ renderedSender, senderAppearance, escapeHtml, selectReplyTarget: mentions.selectReplyTarget });
+    const menus = createMenus({ state, orderedAgentEntries, escapeHtml, restartVoiceAfterEdit: voice.restartVoiceAfterEdit,
+        sendMessage });
+    const uploads = createUploads({ state, uploadFiles, uploadAttachment, createAttachmentPreview, repositionScrollAnchor, updateSendButton });
+
+    function setupInput() {
+        const input = document.getElementById('input');
+
+        input.addEventListener('keydown', (e) => {
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.key !== 'Enter') {
+                menus.handleMenuKey(e);
+                return;
+            }
+            window.ComposerSettings.enter(e, input, () => {
+                if (!menus.handleMenuKey(e)) sendMessage();
+            });
+        });
+
+        // Auto-resize + slash menu + mention menu + send button state
+        function onInputChange() {
+            voice.restartVoiceAfterEdit();
+            input.style.height = 'auto';
+            input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+            menus.updateSlashMenu(input.value);
+            menus.updateMentionMenu();
+            updateSendButton();
+            // Targets come from the composer, so the schedule popover's state goes
+            // stale as soon as this changes. It no-ops while the popover is closed.
+            updateSchedulePopoverState();
+        }
+        input.addEventListener('input', onInputChange);
+        // Voice typing doesn't always fire 'input' — catch with additional events
+        input.addEventListener('compositionend', onInputChange);
+        input.addEventListener('change', onInputChange);
+        // Fallback poll for speech-to-text that bypasses all events
+        let _lastInputVal = '';
+        setInterval(() => {
+            if (input.value !== _lastInputVal) {
+                _lastInputVal = input.value;
+                updateSendButton();
+            }
+        }, 300);
+        updateSendButton();
+    }
+
+    function updateSendButton() {
+        mentions.sync();
+        const input = document.getElementById('input');
+        const group = document.querySelector('.send-group');
+        if (!input || !group) return;
+        const hasContent = input.value.trim().length > 0 || uploads.pendingAttachments.length > 0;
+        group.classList.toggle('inactive', !hasContent || uploads.channelUploads > 0);
+        document.getElementById('send').disabled = uploads.channelUploads > 0;
+    }
+
+    function sendMessage() {
+        if (document.body?.classList.contains('main-job')) return;
+        if (state.activeChannel === 'system') return;
+        const input = document.getElementById('input');
+        const text = input.value.trim();
+        const { replyingTo } = replies;
+
+        if (uploads.channelUploads > 0 || (!text && uploads.pendingAttachments.length === 0)) return;
+        if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+            document.getElementById('attachment-status').textContent = 'Reconnecting. Your message has not been sent.';
+            return;
+        }
+
+        if (replyingTo?.bound && replyingTo.channel !== state.activeChannel) {
+            document.getElementById('attachment-status').textContent = `Return to #${replyingTo.channel} to send this Job reply.`;
+            return;
+        }
+        const payload = {
+            type: 'message',
+            text: text,
+            sender: state.username,
+            channel: state.activeChannel,
+            attachments: uploads.pendingAttachments,
+        };
+        if (replyingTo) {
+            payload.reply_to = replyingTo.id;
+        }
+
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+            state.ws.send(JSON.stringify(payload));
+            state.autoScroll = true;
+            scrollToBottom();
+        }
+
+        input.value = '';
+        voice.restartVoiceAfterEdit();
+        input.style.height = 'auto';
+        uploads.clearAttachments();
+        replies.cancelReply();
+        updateSendButton();
+        input.focus();
+    }
+
+    return { setupInput, sendMessage, updateSendButton, menus, mentions, replies, uploads, voice };
+}
+
+if (typeof window !== "undefined") window.createChatComposer = createChatComposer;

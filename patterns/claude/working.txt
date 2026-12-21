@@ -1,0 +1,2 @@
+# Claude Code status line with the interrupt hint but no timer yet: "✢ Pondering… (esc to interrupt)".
+match: claude working - untimed interrupt hint

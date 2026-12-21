@@ -1,0 +1,3 @@
+# Add agent-specific rules here.
+# Codex footer is "<model> · <folder> · <session title>"; the title is the last segment.
+ends: · I am idle

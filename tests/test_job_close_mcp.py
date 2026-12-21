@@ -1,0 +1,397 @@
+import json
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+from unittest.mock import Mock, patch
+
+import aichat.server.mcp_bridge as bridge
+from aichat.common.role_labels import configure_role_groups
+from aichat.jobs.job_lifecycle import ACTIVE, CLOSED, TODO, new_lifecycle, next_lifecycle
+from aichat.jobs.jobs import JobStore
+from aichat.server.registry import RuntimeRegistry
+
+
+class JobCloseMcpTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.path = self.root / "jobs.json"
+        self.jobs = JobStore(self.path)
+        self.registry = RuntimeRegistry(data_dir=str(self.root))
+        self.registry.seed({"codex": {}})
+        self.leader = self.registry.register("codex", requested_name="leader")
+        self.other = self.registry.register("codex", requested_name="other")
+        self.worker = self.registry.register("codex", requested_name="worker")
+        for name, value in {"jobs": self.jobs, "registry": self.registry, "_roles": {}, "_ROLES_FILE": None,
+                            "room_settings": {"channels": ["general", "dev"]}}.items():
+            self.enterContext(patch.object(bridge, name, value))
+        self.set_role(self.leader, "Leader")
+        self.set_role(self.other, "leader")
+        self.set_role(self.worker, "Worker")
+        self.enterContext(patch.object(bridge, "_touch_presence"))
+        self.events = Mock()
+        self.jobs.on_change(self.events)
+
+    @staticmethod
+    def context(agent):
+        ctx = Mock()
+        ctx.request_context.request.headers = {"authorization": f"Bearer {agent['token']}"}
+        return ctx
+
+    def assign(self):
+        return self.jobs.assign(None, channel="dev", title="Fixture", instructions="Do the work.",
+                                assigned_by=self.leader["name"], assigned_by_identity_id=self.leader["identity_id"],
+                                assignee_name=self.worker["name"], assignee_identity_id=self.worker["identity_id"])
+
+    def start(self, job=None):
+        job = job or self.assign()
+        return self.jobs.accept(job["id"], job["assignment"]["assignment_id"],
+                                assignee_identity_id=self.worker["identity_id"], channel=job["channel"])
+
+    def close(self, job, agent=None, **kwargs):
+        return bridge.job_close(job["id"], job["lifecycle"]["version"],
+                                ctx=self.context(agent or self.leader), **kwargs)
+
+    def waiting(self, job, agent, value):
+        return bridge.job_set_waiting_on(job["id"], value, ctx=self.context(agent))
+
+    def set_role(self, agent, role):
+        bridge.set_role(agent["name"], role, registration=(self.registry, agent["identity_id"]))
+
+    def test_close_commits_lifecycle_note_and_waiting_history_once(self):
+        job = self.start()
+        self.waiting(job, self.worker, "Derek")
+        self.events.reset_mock()
+        result = json.loads(self.close(job, note="  Verified.  "))
+        self.assertEqual(result, {"job_id": job["id"], "job_uid": job["uid"], "status": CLOSED,
+                                  "close_outcome": "completed", "closed_by": "leader", "waiting_on": None})
+        stored = JobStore(self.path).get(job["id"])
+        self.assertIsNone(stored["waiting_on"])
+        self.assertEqual(len(stored["lifecycle_events"]), len(job["lifecycle_events"]) + 1)
+        audit = stored["lifecycle_events"][-1]
+        op_id = f"close:{job['uid']}:{job['lifecycle']['version']}"
+        self.assertEqual((audit["event"], audit["actor_kind"], audit["actor"], audit["actor_name"],
+                          audit["operation_id"], audit["reason"]),
+                         ("complete", "assigning_agent", self.leader["identity_id"], "leader", op_id, "Verified."))
+        self.assertEqual(len(stored["messages"]), len(job["messages"]) + 1)
+        note = stored["messages"][-1]
+        self.assertEqual((note["uid"], note["sender"], note["sender_identity"], note["text"]),
+                         (f"close:{op_id}", "leader", self.leader["identity_id"],
+                          "Closed as completed by leader. Verified."))
+        clear = stored["waiting_on_events"][-1]
+        self.assertEqual((clear["actor_identity_id"], clear["actor_role"], clear["old"], clear["new"]),
+                         (self.leader["identity_id"], "assigning_leader", "Derek", None))
+        self.assertEqual([call.args[0] for call in self.events.call_args_list], ["update", "message"])
+
+    def test_active_peers_close_and_assigner_waits_regardless_of_title(self):
+        configure_role_groups({"leaders": ["Reviewer"], "workers": ["Dev"]})
+        self.addCleanup(configure_role_groups, None)
+        for title in ("Dev", "Warden", "Reviewer", ""):
+            with self.subTest(title=title):
+                job = self.start()
+                self.set_role(self.leader, title)
+                self.set_role(self.other, title)
+                self.assertEqual(json.loads(self.waiting(job, self.leader, "Derek"))["waiting_on"], "Derek")
+                self.assertEqual(json.loads(self.close(job, self.other))["status"], CLOSED)
+
+    def test_typed_wait_requires_assignment_identity_and_projects_for_mcp_reader(self):
+        job = self.start()
+        target = self.start()
+        selection = {"kind": "job", "job_id": target["id"]}
+        self.waiting(job, self.worker, self.other["name"])
+        self.assertIn("assigner", bridge.job_set_wait_target(job["id"], selection,
+                                                                    ctx=self.context(self.other)))
+        worker_ctx = self.context(self.worker)
+        lead_ctx = self.context(self.leader)
+        self.assertIn("must specify", bridge.job_set_wait_target(job["id"], {**selection, "name": "worker"},
+                                                                 ctx=worker_ctx))
+        expected = {**selection, "status": "waiting"}
+        self.assertEqual(json.loads(bridge.job_set_wait_target(job["id"], selection,
+                                                              ctx=lead_ctx))["wait_target"], expected)
+        header = json.loads(bridge.chat_read(job_id=job["id"], ctx=worker_ctx))[0]
+        self.assertEqual(header["wait_target"], expected)
+        anonymous_header = json.loads(bridge.chat_read(job_id=job["id"]))[0]
+        self.assertEqual(anonymous_header["wait_target"], {"kind": "job", "status": "waiting"})
+        self.assertIn("assigner", self.waiting(job, self.other, None))
+        self.assertEqual(json.loads(self.waiting(job, self.worker, "Derek"))["waiting_on"], "Derek")
+        self.assertNotIn("wait_target", self.jobs.get(job["id"]))
+
+    def test_assignee_can_close_without_title(self):
+        job = self.start()
+        self.set_role(self.worker, "")
+        self.assertEqual(json.loads(self.close(job, self.worker))["status"], CLOSED)
+
+    def test_close_denies_manual_todo_pending_and_wrong_channel(self):
+        pending = self.assign()
+        self.assertIn("without a pending assignment", self.close(pending))
+        declined = self.jobs.decline(pending["id"], pending["assignment"]["assignment_id"],
+                                     assignee_identity_id=self.worker["identity_id"], channel="dev")
+        self.assertIn("Only Active Jobs", self.close(declined))
+        manual = self.jobs.create("Manual", "job", "dev", "derek")
+        self.assertIn("Only Active Jobs", self.close(manual))
+        active = self.start()
+        self.assertIn("not found in this channel", self.close(active, channel="general"))
+
+    def test_pending_assignment_blocks_even_if_an_existing_job_is_active(self):
+        active = self.start()
+        stored = next(job for job in self.jobs._jobs if job["id"] == active["id"])
+        stored["assignment"]["state"] = "pending"
+        self.assertIn("without a pending assignment", self.close(active, self.other))
+        self.assertEqual(self.jobs.get(active["id"])["lifecycle"]["core_id"], ACTIVE)
+
+    def test_close_by_other_leader_uses_actual_audit_actor_and_is_idempotent(self):
+        job = self.start()
+        self.waiting(job, self.worker, "Derek")
+        self.assertIn("ask leader", self.waiting(job, self.other, "leader"))
+        self.assertIn("not found in this channel", self.close(job, self.other, channel="general"))
+        first = self.close(job, self.other, channel="dev", note="Verified.")
+        self.assertEqual(json.loads(first)["closed_by"], "other")
+
+        restored = JobStore(self.path)
+        with patch.object(bridge, "jobs", restored), patch.object(restored, "_save") as save:
+            self.assertEqual(self.close(job, self.other, note="Retry."), first)
+            self.assertEqual(self.close(job), "Error: already closed")
+        save.assert_not_called()
+        stored = restored.get(job["id"])
+        self.assertEqual(stored["assignment"]["assigned_by_identity_id"], self.leader["identity_id"])
+        self.assertEqual(len(stored["messages"]), len(job["messages"]) + 1)
+        self.assertEqual(stored["messages"][-1]["text"], "Closed as completed by other. Verified.")
+        self.assertEqual(stored["messages"][-1]["sender_identity"], self.other["identity_id"])
+        audit = stored["lifecycle_events"][-1]
+        self.assertEqual((audit["actor_kind"], audit["actor"], audit["actor_name"]),
+                         ("job_leader", self.other["identity_id"], "other"))
+        clear = stored["waiting_on_events"][-1]
+        self.assertEqual((clear["actor_role"], clear["actor_identity_id"], clear["actor_name"],
+                          clear["old"], clear["new"]),
+                         ("job_leader", self.other["identity_id"], "other", "Derek", None))
+        self.assertIsNone(stored["waiting_on"])
+
+    def test_close_browser_created_active_job_validates_version_and_clears_waiting_on(self):
+        manual = self.jobs.create("Manual", "job", "dev", "Derek")
+        active = self.jobs.update_status(manual["id"], ACTIVE)
+        self.jobs.update_waiting_on(active["id"], "Derek")
+        self.assertIn("ask Derek", self.waiting(active, self.other, "leader"))
+        result = bridge.job_close(active["id"], active["lifecycle"]["version"] - 1,
+                                  ctx=self.context(self.other))
+        self.assertIn("Job changed since version", result)
+        self.assertEqual(self.jobs.get(active["id"])["waiting_on"], "Derek")
+
+        self.assertEqual(json.loads(self.close(active, self.other))["status"], CLOSED)
+        stored = JobStore(self.path).get(active["id"])
+        self.assertIsNone(stored.get("assignment"))
+        self.assertIsNone(stored["waiting_on"])
+        self.assertEqual(stored["lifecycle_events"][-1]["actor_kind"], "job_leader")
+
+    def test_close_denies_missing_and_inactive_registration(self):
+        active = self.start()
+        arguments = (active["id"], active["lifecycle"]["version"])
+        self.assertIn("authenticated", bridge.job_close(*arguments))
+        self.assertIn("authenticated", bridge.job_set_waiting_on(active["id"], "Derek"))
+        pending = dict(self.leader, state="pending")
+        with patch.object(self.registry, "resolve_token", return_value=pending):
+            self.assertIn("authenticated", self.close(active))
+            self.assertIn("authenticated", self.waiting(active, self.leader, "Derek"))
+        self.registry.deregister(self.leader["name"])
+        self.assertIn("authenticated", self.close(active))
+        self.assertIn("authenticated", self.waiting(active, self.leader, "Derek"))
+
+    def test_both_tools_recheck_registration_after_authentication(self):
+        job = self.start()
+        with patch.object(bridge, "_touch_presence",
+                          side_effect=lambda name: self.registry.deregister(name, reclaimable=True)):
+            self.assertIn("active peer registration", self.close(job))
+            self.assertIn("active peer registration", self.waiting(job, self.leader, "Derek"))
+        self.assertEqual(self.jobs.get(job["id"]), job)
+        self.assertEqual(json.loads(self.waiting(job, self.worker, "Derek"))["waiting_on"], "Derek")
+
+    def test_registry_recovery_denies_old_credentials(self):
+        job = self.start()
+        path = self.root / "registry.json"
+        damaged = b'{"instances":'
+        path.write_bytes(damaged)
+        with self.assertLogs("aichat.common.atomic_io", "WARNING"):
+            registry = RuntimeRegistry(self.root)
+        backup, = path.parent.glob("registry.json.corrupt-*")
+        self.assertEqual(backup.read_bytes(), damaged)
+        with patch.object(bridge, "registry", registry):
+            self.assertIn("authenticated", self.close(job))
+            self.assertIn("authenticated", self.waiting(job, self.leader, "Derek"))
+        self.assertEqual(self.jobs.get(job["id"]), job)
+
+    def test_reassignment_retains_the_original_assigning_leader(self):
+        pending = self.assign()
+        self.jobs.assign(pending["id"], channel="dev", instructions="Reassigned work.",
+                         assigned_by=self.leader["name"], assigned_by_identity_id=self.leader["identity_id"],
+                         assignee_name=self.other["name"], assignee_identity_id=self.other["identity_id"])
+        assignment = self.jobs.get(pending["id"])["assignment"]
+        job = self.jobs.accept(pending["id"], assignment["assignment_id"],
+                               assignee_identity_id=self.other["identity_id"], channel="dev")
+        self.assertEqual(job["assignment"]["assigned_by_identity_id"], self.leader["identity_id"])
+        self.assertEqual(json.loads(self.close(job))["status"], CLOSED)
+
+    def test_close_retry_after_restart_returns_same_result_without_write_or_events(self):
+        job = self.start()
+        first = self.close(job, note="Original note.")
+        restored = JobStore(self.path)
+        restored.on_change(self.events)
+        self.events.reset_mock()
+        with patch.object(bridge, "jobs", restored), patch.object(restored, "_save") as save:
+            self.assertEqual(self.close(job, note="Different retry note."), first)
+        save.assert_not_called()
+        self.events.assert_not_called()
+        self.assertEqual(restored.get(job["id"])["messages"][-1]["text"],
+                         "Closed as completed by leader. Original note.")
+
+    def test_reopen_after_agent_close_rejects_delayed_retry(self):
+        job = self.start()
+        self.close(job)
+        closed = self.jobs.get(job["id"])
+        scope = {"expected_uid": closed["uid"], "expected_version": closed["lifecycle"]["version"]}
+        request = self.jobs.request_reopen(job["id"], requester="Derek", reason="Follow-up", **scope)["request"]
+        reopened = self.jobs.decide_reopen(job["id"], request["id"], actor="Derek", role="owner",
+                                           decision="approve", **scope)["job"]
+        self.assertEqual(reopened["lifecycle"]["core_id"], ACTIVE)
+        self.assertIn(f"Job changed since version {job['lifecycle']['version']}", self.close(job))
+        self.assertEqual(self.jobs.get(job["id"]), reopened)
+
+    def test_concurrent_closes_persist_one_record(self):
+        job = self.start()
+        start = Barrier(2, timeout=5)
+        self.events.reset_mock()
+
+        def close():
+            start.wait()
+            return self.close(job)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.submit(close), pool.submit(close)
+            self.assertEqual(first.result(), second.result())
+        stored = self.jobs.get(job["id"])
+        self.assertEqual(len(stored["lifecycle_events"]), len(job["lifecycle_events"]) + 1)
+        self.assertEqual(len(stored["messages"]), len(job["messages"]) + 1)
+        self.assertEqual(self.events.call_count, 2)
+
+    def test_human_close_cannot_be_replayed_as_agent_close(self):
+        job = self.start()
+        closed = self.jobs.transition_job(job["id"], "complete", actor="Derek", actor_kind="human",
+                                          expected_uid=job["uid"], expected_version=job["lifecycle"]["version"],
+                                          operation_id="browser-complete")
+        self.assertEqual(self.close(job), "Error: already closed")
+        self.assertEqual(self.jobs.get(job["id"]), closed)
+
+    def test_save_failure_rolls_back_close_and_retry_succeeds(self):
+        job = self.start()
+        self.waiting(job, self.worker, "Derek")
+        before = self.jobs.get(job["id"])
+        self.events.reset_mock()
+        with patch.object(self.jobs, "_save", side_effect=OSError("fixture")), self.assertLogs("aichat.server.mcp_bridge", "ERROR"):
+            self.assertIn("could not be saved", self.close(job, self.other))
+        self.assertEqual(self.jobs.get(job["id"]), before)
+        self.assertEqual(JobStore(self.path).get(job["id"]), before)
+        self.events.assert_not_called()
+        self.assertEqual(json.loads(self.close(job, self.other))["status"], CLOSED)
+
+    def test_waiting_on_active_assignee_and_leader_with_no_op_and_history(self):
+        pending = self.assign()
+        for agent in (self.worker, self.leader):
+            self.assertIn("Active Job", self.waiting(pending, agent, "Derek"))
+        job = self.start(pending)
+        self.assertEqual(json.loads(self.waiting(job, self.worker, " derek "))["waiting_on"], "Derek")
+        self.assertEqual(json.loads(self.waiting(job, self.leader, "Other"))["waiting_on"], "other")
+        self.events.reset_mock()
+        with patch.object(self.jobs, "_save") as save:
+            self.assertEqual(json.loads(self.waiting(job, self.leader, "OTHER"))["waiting_on"], "other")
+        save.assert_not_called()
+        self.events.assert_not_called()
+        self.assertIsNone(json.loads(self.waiting(job, self.worker, None))["waiting_on"])
+        self.assertEqual(json.loads(self.waiting(job, self.worker, "leader"))["waiting_on"], "leader")
+        self.assertIsNone(json.loads(self.waiting(job, self.leader, None))["waiting_on"])
+        history = self.jobs.get(job["id"])["waiting_on_events"]
+        self.assertEqual([(row["actor_role"], row["actor_name"], row["old"], row["new"]) for row in history],
+                         [("assignee", "worker", None, "Derek"), ("assigning_leader", "leader", "Derek", "other"),
+                          ("assignee", "worker", "other", None), ("assignee", "worker", None, "leader"),
+                          ("assigning_leader", "leader", "leader", None)])
+        self.assertEqual(history, JobStore(self.path).get(job["id"])["waiting_on_events"])
+        self.close(job)
+        for agent in (self.worker, self.leader):
+            self.assertIn("Active Job", self.waiting(job, agent, "Derek"))
+
+    def test_current_waiting_on_recipient_can_hand_off_and_next_recipient_can_clear(self):
+        job = self.start()
+        helper = self.registry.register("codex", requested_name="helper")
+        self.assertEqual(json.loads(self.waiting(job, self.worker, " OTHER "))["waiting_on"], "other")
+        self.assertIn("current waiting-on recipient", self.waiting(job, helper, None))
+        self.assertIn("agent chat ID", self.waiting(job, self.other, "@helper"))
+        with patch.object(self.jobs, "_save") as save:
+            self.assertEqual(json.loads(self.waiting(job, self.other, "OTHER"))["waiting_on"], "other")
+        save.assert_not_called()
+
+        self.assertEqual(json.loads(self.waiting(job, self.other, "helper"))["waiting_on"], "helper")
+        self.assertIn("current waiting-on recipient", self.waiting(job, self.other, "Derek"))
+        self.assertIsNone(json.loads(self.waiting(job, helper, None))["waiting_on"])
+        self.assertIn("current waiting-on recipient", self.waiting(job, helper, "Derek"))
+
+        stored = JobStore(self.path).get(job["id"])
+        self.assertEqual(stored["assignee"], job["assignee"])
+        self.assertEqual(stored["assignment"], job["assignment"])
+        self.assertEqual(stored["lifecycle"], job["lifecycle"])
+        self.assertEqual(stored["lifecycle_events"], job["lifecycle_events"])
+        self.assertEqual(
+            [(row["actor_role"], row["actor_name"], row["actor_identity_id"], row["old"], row["new"])
+             for row in stored["waiting_on_events"]],
+            [("assignee", "worker", self.worker["identity_id"], None, "other"),
+             ("waiting_on_recipient", "other", self.other["identity_id"], "other", "helper"),
+             ("waiting_on_recipient", "helper", helper["identity_id"], "helper", None)],
+        )
+
+    def test_waiting_on_recipient_needs_active_registration_and_active_job(self):
+        pending = self.assign()
+        self.jobs.update_waiting_on(pending["id"], "other")
+        self.assertIn("Active Job", self.waiting(pending, self.other, None))
+        active = self.start(pending)
+        self.assertEqual(self.jobs.get(active["id"])["waiting_on"], "other")
+
+        self.assertIn("authenticated", bridge.job_set_waiting_on(active["id"], None))
+        with patch.object(self.registry, "resolve_token", return_value=dict(self.other, state="pending")):
+            self.assertIn("authenticated", self.waiting(active, self.other, None))
+        self.assertEqual(self.jobs.get(active["id"]), active)
+
+        self.assertEqual(json.loads(self.close(active))["status"], CLOSED)
+        self.jobs.update_waiting_on(active["id"], "other")
+        self.assertIn("Active Job", self.waiting(active, self.other, None))
+        self.assertEqual(self.jobs.get(active["id"])["waiting_on"], "other")
+
+    def test_waiting_on_denies_reused_names(self):
+        job = self.start()
+        self.assertIn("ask leader", self.waiting(job, self.other, "Derek"))
+        self.registry.deregister(self.worker["name"])
+        worker_replacement = self.registry.register("codex", requested_name=self.worker["name"])
+        self.set_role(worker_replacement, "Leader")
+        self.assertIn("ask leader", self.waiting(job, worker_replacement, "Derek"))
+        self.registry.deregister(self.leader["name"])
+        replacement = self.registry.register("codex", requested_name=self.leader["name"])
+        self.assertNotEqual(replacement["identity_id"], self.leader["identity_id"])
+        self.assertIn("ask leader", self.waiting(job, replacement, "Derek"))
+        self.assertEqual(self.jobs.get(job["id"]), job)
+
+    def test_leader_only_performs_complete_through_dedicated_store_path(self):
+        job = self.start()
+        for actor_kind in ("assigning_agent", "job_leader"):
+            for state in (TODO, ACTIVE, CLOSED):
+                for event in ("start", "return_to_backlog", "set_flags", "cancel", "reopen"):
+                    with self.subTest(state=state, event=event, actor_kind=actor_kind):
+                        self.assertIsNone(next_lifecycle(new_lifecycle(state), event, actor_kind,
+                                                         flags=[], reason="test", approved_reopen=True))
+            self.assertIsNone(self.jobs.transition_job(
+                job["id"], "complete", actor=self.leader["identity_id"], actor_kind=actor_kind,
+                expected_uid=job["uid"], expected_version=job["lifecycle"]["version"], operation_id="spoof",
+            ))
+
+
+class JobCloseToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_streamable_http_registers_close_with_required_version_and_no_identity_fields(self):
+        tools = {tool.name: tool.inputSchema for tool in await bridge.mcp_http.list_tools()}
+        self.assertEqual(set(tools["job_close"]["required"]), {"job_id", "expected_version"})
+        self.assertEqual(set(tools["job_close"]["properties"]), {"job_id", "expected_version", "note", "channel", "quota_episode"})
+        self.assertEqual(set(tools["job_set_waiting_on"]["properties"]), {"job_id", "waiting_on", "quota_episode", "expected_version"})

@@ -1,0 +1,194 @@
+[server]
+port = 8338
+host = "127.0.0.1"
+# Listen on all interfaces so the UI works at localhost, 127.0.0.1 and the PC's LAN IP.
+# Only this PC gets the session token; other LAN devices are refused.
+allow_lan = true
+# Use AICHAT_DATA_DIR to select a different data directory at launch.
+data_dir = "./data"
+# Stop the server once the browser tab is closed and no agents are connected
+# (waits idle_shutdown_seconds so a page refresh doesn't trigger it).
+auto_shutdown = true
+idle_shutdown_seconds = 60
+
+[job_watchdog]
+interval_minutes = 15
+
+[decision_email]
+enabled = false
+# Configure recipient and gmail_leaders in config.local.toml.
+# Set reply_from there only if replies use a different From address.
+# Use exact chat names for leaders with access to the configured Gmail account.
+# gmail_leaders = ["claude", "prime"]
+# Only list leaders verified for message-level archive and Trash.
+# gmail_cleanup_leaders = []
+# Each dispatched claim still belongs to one active, authorized registration.
+# An active relay keeps the server running to dispatch requests and check replies.
+# Each check reads up to 80 recent Gmail messages per tracked thread or reference.
+# Replies outside that window may need to be entered in aiChat.
+
+# Optional operational retention overrides. Defaults are defined in rotation.py.
+[rotation]
+# max_bytes = 10485760
+# max_days = 7
+# server_retention_days = 30
+# job_zip_retention_days = 0  # 0 (Off) or 30. Preview first, then enable via config.local.toml.
+
+# Add agents here. Each gets a status pill, @mention routing, and color.
+# "cwd" is the working directory for the agent's terminal session.
+# "command" is the CLI command (must be on PATH).
+# Optional "provider" selects built-in CLI behavior and MCP defaults.
+# Optional "activity_profile" selects a directory under patterns/; blank uses shared rules.
+# Optional "args" is a list of extra CLI arguments passed at every launch.
+# Example: args = ["--model", "example-model"]
+
+[agents.claude]
+provider = "claude"
+activity_profile = "claude"
+command = "claude"
+cwd = ".."
+color = "#da7756"
+label = "Claude"
+
+[agents.codex]
+provider = "codex"
+activity_profile = "codex"
+command = "codex"
+cwd = ".."
+color = "#10a37f"
+label = "Codex"
+
+[agents.gemini]
+provider = "gemini"
+activity_profile = "gemini"
+command = "gemini"
+cwd = ".."
+color = "#4285f4"
+label = "Gemini"
+
+# Antigravity CLI (agy) — Google's agentic CLI, successor to the deprecated
+# Gemini CLI. It reads MCP servers from ~/.gemini/config/mcp_config.json (a
+# fixed path; no config-dir flag as of agy 1.1.7) and expects the HTTP URL under
+# the key "serverURL" — plain "url"/"httpUrl" (the Gemini-CLI shape) are ignored.
+# Verified against agy 1.1.7: this config makes agy connect and see all chat_* tools.
+[agents.antigravity]
+activity_profile = "antigravity"
+command = "agy"
+cwd = ".."
+color = "#00bfa5"
+label = "Agy"
+mcp_inject = "settings_file"
+mcp_settings_path = "~/.gemini/config/mcp_config.json"
+mcp_transport = "http"
+mcp_http_key = "serverURL"
+mcp_merge_project = true
+
+[agents.kimi]
+provider = "kimi"
+activity_profile = "kimi"
+command = "kimi"
+cwd = ".."
+color = "#1783ff"
+label = "Kimi"
+
+[agents.qwen]
+activity_profile = "qwen"
+command = "qwen"
+cwd = ".."
+color = "#8b5cf6"
+label = "Qwen"
+mcp_inject = "settings_file"
+mcp_settings_path = ".qwen/settings.json"
+mcp_transport = "http"
+inject_delay = 1.0
+
+[agents.kilo]
+provider = "kilo"
+activity_profile = "kilo"
+command = "kilo"
+cwd = ".."
+color = "#f7f677"
+label = "Kilo"
+
+[agents.codebuddy]
+activity_profile = "codebuddy"
+command = "codebuddy"
+cwd = ".."
+color = "#6C4DFF"
+label = "CodeBuddy"
+mcp_inject = "settings_file"
+mcp_settings_path = "~/.codebuddy/.mcp.json"
+mcp_transport = "http"
+mcp_http_key = "url"
+
+[agents.copilot]
+activity_profile = "copilot"
+command = "copilot"
+cwd = ".."
+color = "#8534F3"
+label = "Copilot"
+mcp_inject = "settings_file"
+mcp_settings_path = "~/.copilot/mcp-config.json"
+mcp_transport = "http"
+mcp_http_key = "url"
+enter_backend = "wm_setfocus"
+
+[routing]
+# "none" = only route on explicit @mention. "all" = route to all agents by default.
+default = "none"
+max_agent_hops = 4
+
+[mcp]
+http_port = 8238
+
+[images]
+# Omit upload_dir to use the installation's default upload layout.
+max_size_mb = 10
+
+[attachments]
+# Non-image files share the resolved upload directory; agents must be able to read it.
+max_size_mb = 25
+# Accept any file type, including files without an extension. To restrict types,
+# replace ["*"] with a list such as [".pdf", ".txt", ".py", ".wav"].
+allowed_extensions = ["*"]
+
+# --- MCP injection modes ---
+# Set provider for built-in MCP defaults, or mcp_inject for a custom configuration:
+#
+# mcp_inject modes:
+#   "settings_file" — write a JSON settings file at mcp_settings_path (merges, not overwrites)
+#   "env"           — write a settings file, expose path via mcp_env_var
+#   "flag"          — write a config file, pass via CLI flag (mcp_flag, default: --mcp-config)
+#   "proxy_flag"    — start a local proxy, pass URL via CLI flag template
+#
+# Example: Qwen Code CLI
+#   [agents.qwen]
+#   command = "qwen"
+#   cwd = ".."
+#   color = "#8b5cf6"
+#   label = "Qwen"
+#   mcp_inject = "settings_file"
+#   mcp_settings_path = ".qwen/settings.json"
+#   mcp_transport = "http"
+#
+# Example: CLI with env var for settings
+#   [agents.mycli]
+#   command = "mycli"
+#   mcp_inject = "env"
+#   mcp_env_var = "MYCLI_MCP_SETTINGS"
+#   mcp_transport = "http"
+
+# --- API agents (local models) ---
+# Add local model agents in config.local.toml (gitignored).
+# Example config.local.toml:
+#
+#   [agents.qwen]
+#   type = "api"
+#   base_url = "http://localhost:8189/v1"
+#   model = "qwen3-4b"
+#   color = "#8b5cf6"
+#   label = "Qwen"
+#   # api_key_name = "MY_API_KEY"     # optional: key name in config/secrets/providers.env
+#   # system_prompt = "You are ..."   # optional: custom system prompt
+#
+# Then run: python wrapper_api.py qwen
