@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <InternalsVisibleTo Include="ServiceTests" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.28" />
+    <None Update="help/*.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="daemon-inspect.cmd" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
+  </ItemGroup>
+  <Target Name="DeployRelease" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(DeployDLBD)' != 'false' and '$(DesignTimeBuild)' != 'true' and $([MSBuild]::IsOSPlatform('Windows'))">
+    <Exec Command="pwsh.exe -NoProfile -File &quot;$(MSBuildProjectDirectory)\Deploy-DLBD.ps1&quot; -Source &quot;$(TargetDir).&quot;" />
+  </Target>
+</Project>
