@@ -79,9 +79,10 @@ internal sealed class Picker : Form
         back.Click += (_, _) => { feedback.Hide(); picker.Show(); AcceptButton = launch; list.Focus(); };
         log.Click += (_, _) => Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { startup.Log } });
         FormClosing += (_, e) => e.Cancel = busy;
+        launch.Enabled = false;
         AcceptButton = launch;
         Shown += (_, _) => {
-            var teams = Team.Find(startup.Config);
+            var teams = ImportDialog.Offer(startup, this);
             string last = "";
             try { last = File.ReadAllText(startup.History).Trim(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             foreach (var team in teams)

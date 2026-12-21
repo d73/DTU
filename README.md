@@ -17,7 +17,7 @@ The import includes committed files only. Existing local profiles, credentials, 
 
 Double-click **DTU.vbs** at the repository root. It builds and opens the native Windows Forms launcher with the .NET 8 SDK. No AutoHotkey installation is needed. For a direct shortcut after building, use `launcher\bin\Release\net8.0-windows\DTU.exe`. Run DTU.vbs again after updating the checkout.
 
-Use **Team Builder** to save a team if the list is empty. Reopen DTU after saving. The picker lists folders under `TermGrid\config\teams` containing both `start.jsonc` and `config.jsonc`. It leaves standalone teams alone. Select with 1–9 or the arrow keys, then press Enter or double-click. Escape cancels before launch.
+Use **Team Builder** to save a team if the list is empty. Reopen DTU after saving. The picker lists folders under `TermGrid\config\teams` containing both `start.jsonc` and `config.jsonc`. It checks the sibling `..\TermGrid\config\teams` folder next and offers to copy missing profiles. All boxes start unchecked. Choose **Copy selected** to copy complete team folders into DTU or **Skip** to continue. Existing DTU folders are never overwritten. Standalone originals stay untouched. Only DTU profiles appear in the launch list. Select with 1–9 or the arrow keys, then press Enter or double-click. Escape cancels before launch.
 
 The picker checks aiChat on port 8338, starts the bundled aiChat if needed, and waits for readiness before starting TermGrid. Unchecking **Open aiChat as the first workspace** changes workspace order only. Install Python 3.12+ and follow each component's setup instructions. Startup failures offer Back, Retry and a log in `TermGrid\logs\picker.log`.
 

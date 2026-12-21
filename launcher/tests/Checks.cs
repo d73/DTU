@@ -11,7 +11,7 @@ internal static class Checks
         var fixture = Directory.CreateTempSubdirectory("DTU-check-");
         try
         {
-            var startup = new Startup(fixture.FullName);
+            var startup = new Startup(Path.Combine(fixture.FullName, "DTU"));
             if (Team.Find(startup.Config).Length != 0) throw new Exception("Expected empty picker");
             foreach (var name in new[] { "Zed", "A & B! %PATH%", "Incomplete" })
             {
@@ -21,6 +21,40 @@ internal static class Checks
             }
             var teams = Team.Find(startup.Config);
             if (teams.Length != 2 || teams[1].Name != "Zed") throw new Exception("Team discovery");
+            if (TeamImport.Missing(startup, teams).Length != 0) throw new Exception("Absent standalone");
+            var standalone = Path.Combine(fixture.FullName, "TermGrid", "config", "teams");
+            foreach (var name in new[] { "zed", "Incomplete", "Alpha", "Beta", "Missing catalog" })
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(standalone, name));
+                File.WriteAllText(Path.Combine(dir.FullName, "start.jsonc"), "{}");
+                if (name != "Missing catalog") File.WriteAllText(Path.Combine(dir.FullName, "config.jsonc"), "{}");
+                File.WriteAllText(Path.Combine(dir.FullName, "member-1.md"), name);
+            }
+            var missing = TeamImport.Missing(startup, teams);
+            if (!missing.Select(t => t.Name).SequenceEqual(new[] { "Alpha", "Beta" }))
+                throw new Exception("Missing profile filter");
+            using (var dialog = new ImportDialog(missing))
+            {
+                var list = dialog.Controls.OfType<CheckedListBox>().Single();
+                var copy = dialog.Controls.OfType<Button>().Single(b => b.DialogResult == DialogResult.OK);
+                if (dialog.Selected.Length != 0 || copy.Enabled) throw new Exception("Default selection");
+                list.SetItemChecked(1, true);
+                list.SetItemChecked(1, false);
+                if (copy.Enabled) throw new Exception("Uncheck");
+                list.SetItemChecked(0, true);
+                if (!copy.Enabled) throw new Exception("Check");
+                TeamImport.Copy(startup, dialog.Selected.Single());
+            }
+            var imported = Team.Find(startup.Config);
+            var alpha = imported.Single(t => t.Name == "Alpha");
+            if (File.ReadAllText(Path.Combine(Path.GetDirectoryName(alpha.Path)!, "member-1.md")) != "Alpha" ||
+                !File.Exists(missing[0].Path) || TeamImport.Missing(startup, imported).Single().Name != "Beta")
+                throw new Exception("Selective copy");
+            File.WriteAllText(alpha.Path, "local");
+            try { TeamImport.Copy(startup, missing[0]); throw new Exception("Overwrite permitted"); }
+            catch (IOException) { }
+            if (File.ReadAllText(alpha.Path) != "local") throw new Exception("Overwrite");
+            Console.WriteLine("PASS: missing profiles, default unchecked, check/uncheck, selective copy, no overwrite");
             File.WriteAllText(Path.Combine(startup.Grid, "start.bat"),
                 "@echo off\r\necho %1\r\necho %2\r\necho [%TERMGRID_CHAT_FIRST%]\r\n");
             using var picker = new Picker(startup);

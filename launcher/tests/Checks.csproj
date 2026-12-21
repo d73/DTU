@@ -8,5 +8,5 @@
     <StartupObject>DTU.Checks</StartupObject>
     <AssemblyName>DTU</AssemblyName>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../Picker.cs;../Startup.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Picker.cs;../Startup.cs;../ImportDialog.cs" /></ItemGroup>
 </Project>
