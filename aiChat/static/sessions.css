@@ -1,0 +1,3 @@
+/* Keep the Sessions stylesheet order at the existing entry point. */
+@import './sessions/panel.css';
+@import './sessions/messages.css';

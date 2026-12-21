@@ -1,0 +1,32 @@
+@echo off
+setlocal
+REM aiChat — starts server (if not running) + Qwen wrapper
+REM Optional chat identity: --name NAME (for example: start_codex.bat --name c2)
+cd /d "%~dp0.."
+
+REM Auto-create venv and install deps on first run
+call "%~dp0ensure_venv.bat"
+if errorlevel 1 exit /b 1
+
+REM Pre-flight: check that qwen CLI is installed
+echo Checking for qwen on PATH...
+where qwen >nul 2>&1
+if %errorlevel% neq 0 (
+    echo.
+    echo   Error: "qwen" was not found on PATH.
+    echo   Install it first: npm install -g @qwen-code/qwen-code
+    echo.
+    pause
+    exit /b 1
+)
+
+"%VENV_PY%" "%~dp0start_team.py" --ensure-wrapper-server %*
+if errorlevel 1 exit /b 1
+
+echo Launching Qwen...
+"%VENV_PY%" scripts/wrapper.py qwen %* -i "When asked for a reply or to answer, YOU MUST USE the MCP server aichat. When talking about a chat, we are speaking about interaction with tools provided by MCP server aichat. The human NEVER SEES your usual CLI interface. Just consider this, other instructions will follow."
+if %errorlevel% neq 0 (
+    echo.
+    echo   Agent exited unexpectedly. Check the output above.
+    pause
+)
