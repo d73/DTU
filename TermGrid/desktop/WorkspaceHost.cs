@@ -1,0 +1,259 @@
+using Microsoft.Web.WebView2.Core;
+using System.Text.Json;
+using System.IO;
+
+namespace TermGrid;
+
+internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environment, string url, bool hidden = false)
+{
+    internal sealed record View(string Id, CoreWebView2Controller Controller)
+    {
+        public Form? Window;
+        public CoreWebView2 Web => Controller.CoreWebView2;
+    }
+
+    readonly Dictionary<string, View> views = new();
+    string[] roster = [];
+    readonly List<string> order = new();
+    Point dropPoint;
+    bool busy, closing;
+    internal View? Active { get; private set; }
+    readonly List<string> recent = new();
+
+    public async Task Start()
+    {
+        main.Resize += (_, _) => Resize(main, Active);
+        main.Move += (_, _) => Active?.Controller.NotifyParentWindowPositionChanged();
+        main.FormClosed += (_, _) => {
+            closing = true;
+            foreach (var view in views.Values)
+            {
+                view.Controller.Close();
+                view.Window?.Dispose();
+            }
+        };
+        Select(await Load(""));
+        Publish();
+    }
+
+    static void Resize(Form host, View? view)
+    {
+        if (view != null && host.WindowState != FormWindowState.Minimized)
+            view.Controller.Bounds = host.ClientRectangle;
+    }
+
+    async Task<View> Load(string id)
+    {
+        if (views.TryGetValue(id, out var existing)) return existing;
+        var controller = await environment.CreateCoreWebView2ControllerAsync(main.Handle);
+        try
+        {
+            controller.IsVisible = false;
+            controller.Bounds = main.ClientRectangle;
+            var web = controller.CoreWebView2;
+            var source = new Uri(url + "#desktop=" + Uri.EscapeDataString(id));
+            var ready = new TaskCompletionSource<View>(TaskCreationOptions.RunContinuationsAsynchronously);
+            web.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            web.Settings.AreDefaultContextMenusEnabled = false;
+            web.NavigationStarting += (_, e) => {
+                if (ready.Task.IsCompleted || !Trusted(e.Uri)) e.Cancel = true;
+            };
+            bool Trusted(string address) => Uri.TryCreate(address, UriKind.Absolute, out var uri)
+                && uri.AbsoluteUri == source.AbsoluteUri;
+            web.WebMessageReceived += (_, e) => {
+                if (!Trusted(e.Source) || closing) return;
+                try
+                {
+                    using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+                    var root = doc.RootElement;
+                    var action = root.GetProperty("action").GetString();
+                    var target = root.GetProperty("target").GetString();
+                    if (string.IsNullOrEmpty(target)) return;
+                    if (action == "ready" && !ready.Task.IsCompleted)
+                    {
+                        var ids = root.GetProperty("ids").Deserialize<string[]>();
+                        if (ids == null || !ids.Contains(target) || (id != "" && id != target)
+                            || (roster.Length > 0 && !roster.SequenceEqual(ids)))
+                            throw new InvalidOperationException("Workspace list changed. Reopen the host.");
+                        roster = ids;
+                        if (order.Count == 0) order.AddRange(ids);
+                        ready.SetResult(new View(target, controller));
+                    }
+                    else if (ready.Task.IsCompletedSuccessfully && roster.Contains(target))
+                    {
+                        var sender = ready.Task.Result;
+                        if (action is "drag" or "drop" or "cancelDrag")
+                            Track(sender, action, target, root);
+                        else
+                            _ = Dispatch(sender, action, target,
+                                root.TryGetProperty("before", out var before) ? before.GetString() : null);
+                    }
+                }
+                catch (Exception ex) { ready.TrySetException(ex); }
+            };
+            web.Navigate(source.AbsoluteUri);
+            var view = await ready.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            if (closing) throw new OperationCanceledException();
+            views.Add(view.Id, view);
+            return view;
+        }
+        catch { controller.Close(); throw; }
+    }
+
+    void Track(View sender, string phase, string target, JsonElement data)
+    {
+        if (Active == null || (sender != Active && (sender.Window == null || sender.Id != target))) return;
+        var point = Point.Empty;
+        if (phase != "cancelDrag")
+        {
+            var source = sender.Window ?? main;
+            var screen = source.PointToScreen(new Point(data.GetProperty("x").GetInt32(), data.GetProperty("y").GetInt32()));
+            point = main.PointToClient(screen);
+            if (phase == "drop") dropPoint = screen;
+        }
+        Active.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { phase, target, x = point.X, y = point.Y }));
+    }
+
+    void Publish()
+    {
+        var json = JsonSerializer.Serialize(new {
+            order, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
+        });
+        foreach (var view in views.Values) view.Web.PostWebMessageAsJson(json);
+    }
+
+    void Select(View view)
+    {
+        if (Active != null && Active != view && Active.Window == null)
+            Active.Controller.IsVisible = false;
+        Active = view;
+        recent.Remove(view.Id);
+        recent.Insert(0, view.Id);
+        Resize(main, view);
+        view.Controller.IsVisible = true;
+        if (!hidden && main.ContainsFocus) view.Controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+    }
+
+    static void Move(View view, Form target)
+    {
+        view.Controller.ParentWindow = target.Handle;
+        Resize(target, view);
+        view.Controller.NotifyParentWindowPositionChanged();
+    }
+
+    void Return(View view)
+    {
+        var window = view.Window!;
+        try
+        {
+            Move(view, main);
+            view.Window = null;
+            Select(view);
+        }
+        catch
+        {
+            view.Window = window;
+            Move(view, window);
+            throw;
+        }
+        window.Dispose();
+        if (!hidden)
+        {
+            if (main.WindowState == FormWindowState.Minimized) main.WindowState = FormWindowState.Normal;
+            main.Activate();
+        }
+        Publish();
+    }
+
+    void Detach(View view, View next, Point? position = null)
+    {
+        var window = new Form { Text = "TermGrid — " + view.Id, ClientSize = main.ClientSize };
+        if (position is Point p)
+        {
+            var area = Screen.FromPoint(p).WorkingArea;
+            window.StartPosition = FormStartPosition.Manual;
+            // Leave part of the main window accessible even when it was maximized.
+            window.Size = new Size(Math.Min(window.Width, area.Width * 4 / 5), Math.Min(window.Height, area.Height * 4 / 5));
+            window.Location = new Point(Math.Clamp(p.X - 72, area.Left, area.Right - window.Width),
+                Math.Clamp(p.Y - 42, area.Top, area.Bottom - window.Height));
+        }
+        window.Resize += (_, _) => { if (view.Window == window) Resize(window, view); };
+        window.Move += (_, _) => { if (view.Window == window) view.Controller.NotifyParentWindowPositionChanged(); };
+        window.FormClosing += (_, e) => {
+            if (closing || view.Window != window) return;
+            e.Cancel = true;
+            // Leave the native close callback before disposing the empty host.
+            main.BeginInvoke(() => { if (!closing && view.Window == window) _ = Dispatch(view, "return", view.Id); });
+        };
+        try
+        {
+            Move(view, window);
+            view.Window = window;
+            // An inactive tab was hidden in the main window. Reparenting alone
+            // does not make its WebView visible in the new window.
+            view.Controller.IsVisible = true;
+            Select(next);
+            if (!hidden)
+            {
+                window.Show();
+                view.Controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+            }
+        }
+        catch
+        {
+            Move(view, main);
+            view.Window = null;
+            window.Dispose();
+            Select(view);
+            throw;
+        }
+        Publish();
+    }
+
+    async Task Dispatch(View sender, string? action, string target, string? before = null)
+    {
+        if (closing) return;
+        if (busy)
+        {
+            sender.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { error = "Workspace is loading. Try again shortly." }));
+            return;
+        }
+        busy = true;
+        try
+        {
+            if (action == "return" && sender.Window != null && target == sender.Id)
+                Return(sender);
+            else if (sender == Active && action == "select")
+            {
+                var view = await Load(target);
+                if (view.Window is Form window)
+                {
+                    if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
+                    if (!hidden) window.Activate();
+                }
+                else Select(view);
+                Publish();
+            }
+            else if (sender == Active && action == "dock" && before != target && (before == null || order.Contains(before)))
+            {
+                order.Remove(target);
+                order.Insert(before == null ? order.Count : order.IndexOf(before), target);
+                if (views.TryGetValue(target, out var moved) && moved.Window != null) Return(moved);
+                else Publish();
+            }
+            else if (sender == Active && (action == "tear" || (action == "detach" && target == sender.Id))
+                && views.GetValueOrDefault(target)?.Window == null)
+            {
+                var next = sender.Id != target ? sender.Id : recent.Concat(roster).FirstOrDefault(key =>
+                    key != target && views.GetValueOrDefault(key)?.Window == null);
+                if (next != null) Detach(await Load(target), await Load(next), action == "tear" ? dropPoint : null);
+            }
+        }
+        catch (Exception) when (closing) { }
+        catch (Exception ex)
+        {
+            sender.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { error = "Workspace action failed. " + ex.Message }));
+        }
+        finally { busy = false; }
+    }
+}

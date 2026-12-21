@@ -1,0 +1,62 @@
+"""Review a serial layout switch. The service owns shutdown and subsequent startup."""
+
+import asyncio
+
+from backend.layout_runtime import LayoutRuntime
+from backend.lifecycle import Phase, session_review
+from backend.paths import managed_team
+from backend.team_operations import preflight_team
+from backend.team_store import TeamConflict
+
+
+def empty_layout(root):
+    target = LayoutRuntime(root / "config/default.jsonc", root, restore=False)
+    if target.config.panes or target.config.startup_cmd:
+        raise TeamConflict("Stopping here requires an empty default layout. Close TermGrid to stop instead.")
+    return target
+
+
+def prepare_layout(store, incoming, project):
+    with store.transaction():
+        revision = store.read()[1]
+        if incoming is None:
+            if project is not None:
+                raise ValueError("Projects require a team.")
+            # Never restore saved panes or execute a default hook when stopping.
+            target = empty_layout(store.root)
+        else:
+            layout = preflight_team(store, incoming, switching=True)
+            if project is not None:
+                from backend.team_projects import verify_project
+                verify_project(store, incoming, project)
+            target = LayoutRuntime(layout.path, store.root, allow_missing_workspaces=None)
+            target.project = project
+        return revision, target
+
+
+async def transition(state, store, outgoing, incoming, *, confirm=None, project=None):
+    if outgoing == incoming or (incoming is not None and not isinstance(incoming, str)):
+        raise ValueError("Select a different team or stop the active team.")
+    if outgoing != managed_team(store.root, state.layout.path):
+        raise TeamConflict("The active layout changed. Reopen Teams.")
+    revision, target = await asyncio.to_thread(prepare_layout, store, incoming, project)
+    # No suspension between checking the reviewed sessions and freezing new starts.
+    with store.transaction():
+        current = store.activation()
+        if (state.lifecycle.phase is not Phase.RUNNING or current["recoveryRequired"]
+                or current["activeTeam"] != outgoing
+                or store.read()[1] != revision):
+            raise TeamConflict("The active team or directory changed. Reopen Teams.")
+        review = session_review(state)
+        summary = {"outgoing": outgoing, "incoming": incoming, "instance": state.instance_id,
+                   "directory": revision, "sessions": review, "project": project}
+        if confirm is None:
+            return summary
+        if confirm != summary:
+            raise TeamConflict("Sessions or settings changed. Review the running team again.")
+        if not state.shutdown:
+            raise TeamConflict("Start TermGrid with the launcher to switch teams.")
+        if any(p.action_gate.locked() for p in state.panes.values()):
+            raise TeamConflict("A terminal operation is in progress. Wait and recheck.")
+        state.lifecycle.disconnect(state, target)
+        return {"disconnecting": True}

@@ -1,0 +1,237 @@
+"""Compile approved local teams into ordinary TermGrid layouts without launching them."""
+
+import json
+from contextlib import contextmanager
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import NotRequired, TypedDict
+
+from backend.config_expansion import environment
+from backend.layout_config import auto_tile, load_layout
+from backend.organization import TeamConflict
+from backend.pane_catalog import Catalog
+from backend.pane_instructions import Instruction, digest, regular_file_bytes, update
+from backend.pane_workspace import check_workspace_directory, pane_workspace_paths
+from backend.paths import _checked_layout_exists
+from backend.team_config import directory_document, generation_for
+from backend.team_folders import prepare_folders
+from backend.team_instructions import InstructionGenerator
+from backend.team_providers import PROVIDERS
+
+
+def providers():
+    return {ai: bool(provider.executable()) for ai, provider in PROVIDERS.items()}
+
+
+def seating(team, panes):
+    ids = [p["id"] for p in panes]
+    managers = {m.get("reportsTo") for m in team["members"].values()} - {None}
+    if not team.get("groups") and len(managers) == 1 and 2 <= len(ids) <= 5:
+        # Seat the lead first by default. A manual swap moves the occupant, not the slot.
+        layout = {ids[0]: {"x": 0, "y": 0, "w": 12, "h": 6}}
+        for key, rect in auto_tile(ids[1:]).items():
+            layout[key] = rect | {"y": 6 + rect["y"] // 2, "h": rect["h"] // 2}
+        return layout
+    return auto_tile(ids)
+
+
+def profile_name(name):
+    return "team-" + sha256(name.encode()).hexdigest()[:20]
+
+
+class CompiledTeamProfile:
+    """Generated artifacts for one team and one directory snapshot."""
+
+    def __init__(self, directory, name):
+        if not isinstance(name, str) or name not in directory["teams"]:
+            raise ValueError("Choose a team from the directory.")
+        self.directory = directory
+        self.name = name
+        self.generator = InstructionGenerator(directory, name)
+        self.files = _build_files(directory, name, self.generator)
+
+    def verify(self, store, folder):
+        verify_files(store.root, folder, self.files)
+
+    def preview_members(self, store, folder):
+        directory, generator = self.directory, self.generator
+        layout = offline_layout(store, folder, self.files)
+        spaces = {key: space for space in layout.workspaces for key in space["layout"]}
+        members = [{"name": p["title"], "destination": PROVIDERS[directory["agents"][p["title"]]["ai"]].destination,
+                    "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
+                    "text": generator.render(p["title"], launch=True)}
+                   for p in layout.panes if p["kind"] != "shell"]
+        team = directory["teams"][self.name]
+        order = list(team.get("order", team["members"]))
+        if len(members) < len(order):
+            suggested = seating(team, [{"id": n} for n in order])
+            for member in order:
+                agent = directory["agents"][member]
+                if agent.get("status") != "on_leave":
+                    continue
+                rect = team.get("positions", {}).get(member, suggested[member]).copy()
+                members.append({"name": member, "workspace": rect.pop("workspace", "AI"), "rect": rect,
+                                "onLeave": True, "destination": PROVIDERS[agent["ai"]].destination,
+                                "text": generator.render(member)})
+            members.sort(key=lambda entry: order.index(entry["name"]))
+        for entry in members:
+            entry["responsibilities"] = generator.responsibilities(entry["name"])
+        return members
+
+    def instruction_plan(self, store, layout):
+        self.verify(store, layout.path.parent)
+        location = layout.catalog.location
+        items = []
+        for pane in layout.panes:
+            if pane["kind"] == "shell":
+                continue
+            member = pane["title"]
+            paths = pane_workspace_paths(store.root, member, Path(pane["cwd"]), location,
+                                         pane.get("workspaceGeneration"))
+            for path in paths:
+                check_workspace_directory(path, location)
+            destination = paths[1] / PROVIDERS[self.directory["agents"][member]["ai"]].destination
+            body = self.generator.render(member, launch=True).encode()
+            previous = regular_file_bytes(destination)
+            if previous is not None:
+                header, _, original = previous.partition(b"\n")
+                if header != f"<!-- TermGrid team sha256={digest(original)} -->".encode():
+                    raise TeamConflict(f"Existing instructions have local changes. Review {destination} before launch.")
+            desired = f"<!-- TermGrid team sha256={digest(body)} -->\n".encode() + body
+            items.append(Instruction(paths, destination, desired, previous))
+        return items
+
+
+def profile_files(directory, name):
+    return CompiledTeamProfile(directory, name).files
+
+
+class ProfileWorkspace(TypedDict):
+    workspace: str
+    panes: list[dict]
+    layout: dict[str, dict]
+    maximized: NotRequired[str | None]
+
+
+def _build_files(directory, name, generator):
+    team = directory["teams"][name]
+    imported = team.get("imported", {})
+    agents = directory["agents"]
+    recipes, panes, outputs = {}, [], {}
+    slots = []
+    for index, member in enumerate(team.get("order", team["members"]), 1):
+        if "${" in member:
+            raise ValueError("Agent names cannot contain configuration variables.")
+        agent = agents[member]
+        key = team.get("paneIds", {}).get(member, f"member-{index}")
+        binding = imported.get("panes", {}).get(key, {})
+        slots.append({"id": binding.get("id", key)})
+        if agent.get("status") == "on_leave":
+            continue
+        item = recipes[key] = PROVIDERS[agent["ai"]].recipe(agent, binding.get("type"))
+        if generation := generation_for(agents, member):
+            item["workspaceGeneration"] = generation
+        if binding.get("readyAfter"):
+            item["readyAfter"] = binding["readyAfter"]
+        panes.append({"id": binding.get("id", key), "template": key, "name": member,
+                      "job_title": team["members"][member]["jobTitle"]})
+        outputs[key + ".md"] = generator.render(member)
+    available = {p["id"] for p in [*panes, *imported.get("shells", [])]}
+    for item in recipes.values():
+        if "readyAfter" in item:
+            dependencies = [key for key in item.pop("readyAfter") if key in available]
+            if dependencies:
+                item["readyAfter"] = dependencies
+    catalog = {"extends": {"pane_templates": ["powershell", "cmd", "other"],
+                           "template_types": sorted({r["template_type"] for r in recipes.values()})},
+               "pane_templates": recipes}
+    spaces: dict[str, ProfileWorkspace] = {}
+    for item in imported.get("workspaces", []):
+        group: ProfileWorkspace = item.copy()
+        group["panes"] = []
+        group["layout"] = {}
+        spaces[group["workspace"]] = group
+
+    def place(pane, position):
+        rect = position.copy()
+        space = rect.pop("workspace")
+        group = spaces.setdefault(space, {"workspace": space, "panes": [], "layout": {}})
+        group["panes"].append(pane)
+        group["layout"][pane["id"]] = rect
+
+    for shell in imported.get("shells", []):
+        place({k: shell[k] for k in ("name", "id", "template")}, shell["position"])
+    if imported or (team.get("positions") and panes):
+        for pane in panes:
+            place(pane, team["positions"][pane["name"]])
+    else:
+        rects = {key: rect for key, rect in seating(team, slots).items() if key in available}
+        spaces["AI"] = {"workspace": "AI", "panes": panes, "layout": rects}
+    for group in spaces.values():
+        maximized = group.get("maximized")
+        if maximized and maximized not in group["layout"]:
+            group["maximized"] = None
+    layout = {"profile": profile_name(name), "config_file": "config.jsonc",
+              "workspaces": list(spaces.values())}
+    if imported:
+        layout.update(settings=imported["settings"], activeWorkspace=imported["activeWorkspace"])
+    for filename, value in (("start.jsonc", layout), ("config.jsonc", catalog)):
+        outputs[filename] = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    return {key: text.encode() for key, text in outputs.items()}
+
+
+def offline_layout(store, folder, files):
+    catalog = Catalog.load(folder / "config.jsonc", store.root, environment(), source=files["config.jsonc"].decode())
+    return load_layout(folder / "start.jsonc", root=store.root, source=files["start.jsonc"].decode(),
+                       catalog_snapshot=catalog, allow_missing_workspaces=True, offline=True)
+
+
+def preview(store, directory, name):
+    directory_document(store.path, directory)
+    profile = CompiledTeamProfile(directory, name)
+    folder = store.profile_folder(name)
+    return folder, profile.files, profile.preview_members(store, folder)
+
+
+def verify_files(root, folder, files):
+    for filename, content in files.items():
+        path = folder / filename
+        if not _checked_layout_exists(root, path) or regular_file_bytes(path) != content:
+            raise TeamConflict(f"Missing or externally changed team file: {path}. Restore it before launch.")
+
+
+@contextmanager
+def stage_profile(store, folder, files):
+    # Publish a complete folder before the directory commit. Identical orphaned
+    # output from an interrupted save is safe to reuse on retry.
+    _checked_layout_exists(store.root, folder / "start.jsonc")
+    folder.parent.mkdir(exist_ok=True)
+    if folder.exists():
+        verify_files(store.root, folder, files)
+        yield
+        return
+    with TemporaryDirectory(dir=folder.parent) as temp:
+        staged = Path(temp) / "profile"
+        staged.mkdir()
+        for filename, content in files.items():
+            (staged / filename).write_bytes(content)
+        staged.rename(folder)
+        try:
+            yield
+        except Exception:
+            verify_files(store.root, folder, files)
+            if set(p.name for p in folder.iterdir()) == set(files):
+                folder.rename(staged)
+            raise
+
+
+def instruction_plan(store, layout, name):
+    profile = CompiledTeamProfile(store.read()[0].root.value, name)
+    return profile.instruction_plan(store, layout)
+
+
+def publish_instructions(store, layout, name):
+    for item in instruction_plan(store, layout, name):
+        prepare_folders(store.root, item.paths, layout.catalog.location)
+        update(item, layout.catalog.location)

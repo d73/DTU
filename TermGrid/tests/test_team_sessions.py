@@ -1,0 +1,272 @@
+"""Verify managed handoff ordering with disposable owners and no provider calls."""
+
+import asyncio
+import json
+import shutil
+import socket
+import time
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from urllib.request import Request, urlopen
+
+from fastapi import HTTPException
+
+from backend import service
+from backend.api.control_routes import control_stop, session_review
+from backend.app_state import AppState
+from backend.instance_lock import InstanceLock, locked, service_lock_path
+from backend.panes import Pane, PaneError
+from backend.team_operations import create_team, edit_team, preflight_team
+from backend.team_profiles import preview
+from backend.team_sessions import transition
+from backend.team_store import TeamConflict, TeamStore, check_availability
+from tests._test_paths import ROOT, TEMP
+
+
+class SessionTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory(dir=TEMP))).resolve() / "TermGrid"
+        config = root / "config"
+        config.mkdir(parents=True)
+        shutil.copyfile(ROOT / "config/default.template.jsonc", config / "default.template.jsonc")
+        shutil.copyfile(ROOT / "config/default.jsonc", config / "default.jsonc")
+        self.store = TeamStore(root)
+        self.team = {"members": {"Ada": {"jobTitle": "Lead"}, "Lee": {"jobTitle": "Reviewer"}}}
+        self.value = {"version": 1, "agents": {"Ada": {"ai": "claude"}, "Lee": {"ai": "codex"}},
+                      "teams": {"Alpha": self.team}}
+        result = create_team(self.store, self.value, "Alpha", "new")
+        self.revision = result["revision"]
+        self.folder = Path(result["path"]).parent
+
+    def active(self):
+        self.lock = InstanceLock(self.store.activation_lock)
+        self.addCleanup(lambda: self.lock.close() if self.lock else None)
+        self.store.owner.write_text('{"team":"Alpha"}', encoding="utf-8")
+        self.state = AppState()
+        self.state.layout = SimpleNamespace(path=self.folder / "start.jsonc")
+        self.state.shutdown = Mock()
+        self.state.lifecycle.started()
+        self.state.panes["first"] = Pane({"id": "first", "title": "Ada"}, None)
+
+    def switch(self, incoming=None, confirm=None):
+        return asyncio.run(transition(self.state, self.store, "Alpha", incoming, confirm=confirm))
+
+    def test_two_windows_confirming_one_review_only_disconnect_once(self):
+        self.active()
+        review = self.switch()
+
+        async def race():
+            return await asyncio.gather(
+                *(transition(self.state, self.store, "Alpha", None, confirm=review) for _ in range(2)),
+                return_exceptions=True,
+            )
+
+        results = asyncio.run(race())
+        self.assertEqual(results.count({"disconnecting": True}), 1, results)
+        self.assertEqual(sum(isinstance(result, TeamConflict) for result in results), 1, results)
+        self.state.shutdown.assert_called_once()
+
+    def test_preflight_and_review_before_shutdown(self):
+        self.active()
+        review = self.switch()
+        self.state.shutdown.assert_not_called()
+        self.state.panes["first"].session_generation = "changed"
+        with self.assertRaisesRegex(TeamConflict, "changed"):
+            self.switch(confirm=review)
+        with (patch("backend.team_sessions.preflight_team", side_effect=ValueError("missing CLI")),
+              self.assertRaisesRegex(ValueError, "missing CLI")):
+            self.switch("Beta")
+        self.state.shutdown.assert_not_called()
+        self.assertEqual("Alpha", self.store.activation()["activeTeam"])
+
+    def test_stop_only_queues_empty_layout_and_freezes_starts(self):
+        self.active()
+        review = self.switch()
+        self.assertEqual({"disconnecting": True}, self.switch(confirm=review))
+        self.state.shutdown.assert_called_once()
+        with self.assertRaisesRegex(RuntimeError, "disconnected"):
+            self.state.lifecycle.next_layout()
+        self.state.lifecycle.verify_exit(self.state.panes.values())
+        self.assertFalse(self.state.lifecycle.next_layout().config.panes)
+        with self.assertRaisesRegex(PaneError, "stopping"):
+            self.state.panes["first"].start()
+        with self.assertRaises(TeamConflict):
+            self.switch(confirm=review)
+        self.assertEqual(self.value, self.store.snapshot()["directory"])
+
+    def test_failed_incoming_launch_recovers_to_empty_layout(self):
+        path = self.store.root / "config/default.jsonc"
+        attempts = []
+
+        def serve(selected, endpoint, resources, app):
+            attempts.append(selected.path)
+            if len(attempts) == 1:
+                return SimpleNamespace(path=self.folder / "start.jsonc"), object()
+            if len(attempts) == 2:
+                raise OSError("workspace unavailable")
+            self.assertIn("workspace unavailable", app.state.termgrid.notice)
+            self.assertFalse(selected.config.panes)
+            return None, endpoint
+
+        with (patch.object(service, "ROOT", self.store.root), patch.object(service, "select_layout", return_value=path),
+              patch.object(service, "serve_layout", side_effect=serve)):
+            service.main()
+        self.assertEqual(attempts, [path, self.folder / "start.jsonc", path])
+
+    def test_leave_resolves_reporting_without_altering_approved_text(self):
+        from backend.team_instructions import InstructionGenerator
+        role = self.team["members"]["Lee"]
+        role.update(reportsTo="Ada", instructionSource="generated")
+        self.value["agents"]["Ada"]["status"] = "on_leave"
+        text = InstructionGenerator(self.value, "Alpha").render("Lee", launch=True)
+        self.assertNotIn("Ada", text)
+        self.assertIn("Reports to the human manager.", text)
+        self.assertEqual(role["reportsTo"], "Ada")
+        self.value["agents"]["Ada"]["status"] = "active"
+        self.assertIn("Reports to Ada.", InstructionGenerator(self.value, "Alpha").render("Lee", launch=True))
+
+    def test_failed_disconnect_cannot_start_next_layout(self):
+        with (patch.multiple(service, ROOT=self.store.root, WEB=ROOT / "static"),
+              patch.object(service, "select_layout", return_value=self.store.root / "config/default.jsonc"),
+              patch("uvicorn.Server") as server):
+            def interrupt(**kwargs):
+                state = server.call_args.args[0].app.state.termgrid
+                state.lifecycle.started()
+                state.lifecycle.disconnect(state, Mock())
+            server.return_value.run.side_effect = interrupt
+            with self.assertRaisesRegex(RuntimeError, "disconnected"):
+                service.main()
+            server.assert_called_once()
+        self.assertFalse(locked(service_lock_path(self.store.root)))
+
+    def test_standalone_cannot_start_active_member(self):
+        self.active()
+        pane = Pane({"kind": "pane", "title": "ADA"}, None, team_root=self.store.root)
+        with self.assertRaisesRegex(PaneError, "running team"):
+            pane.start()
+        check_availability(self.store.root, "Ada", team="Alpha")
+        check_availability(self.store.root, "Unrelated")
+        with self.assertRaisesRegex(TeamConflict, "member"):
+            check_availability(self.store.root, "Unrelated", team="Alpha")
+
+    def test_all_on_leave_fails_before_launch(self):
+        for agent in self.value["agents"].values():
+            agent["status"] = "on_leave"
+        args = self.store, self.value, "Alpha", self.revision
+        edit_team(*args, confirm=edit_team(*args))
+        with self.assertRaisesRegex(TeamConflict, "on leave"):
+            preflight_team(self.store, "Alpha")
+
+    def test_loopback_shutdown_verifies_real_service_release(self):
+        for name in (".venv/Scripts/python.exe", "wrapper.py", "aichat/wrappers/managed.py",
+                     "aichat/common/pty_bridge.py"):
+            path = self.store.root.parent / "aiChat" / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.touch()
+        self.value["agents"]["Sam"] = {"ai": "codex"}
+        self.value["teams"]["Beta"] = {"members": {"Sam": {"jobTitle": "Lead"}}}
+        create_team(self.store, self.value, "Beta", self.revision)
+        errors, apps, events = [], [], []
+        factory = service.create_app
+
+        def create():
+            apps.append(factory())
+            return apps[-1]
+
+        def serve():
+            try:
+                service.main()
+            except BaseException as exc:
+                errors.append(exc)
+
+        async def automatic(panes):
+            self.assertTrue(locked(service_lock_path(self.store.root)))
+            events.append(("start", self.store.activation()["activeTeam"]))
+
+        def stop(pane, **kwargs):
+            events.append(("stop", pane.definition["title"]))
+
+        with (socket.socket() as sock, patch.multiple(service, ROOT=self.store.root, WEB=ROOT / "static"),
+              patch("backend.app_factory.start_automatic", side_effect=automatic),
+              patch.object(Pane, "stop", stop),
+              patch("backend.team_profiles.providers", return_value={"codex": True}),
+              patch.object(service, "select_layout", return_value=self.folder / "start.jsonc"),
+              patch.object(service, "claim_port", return_value=sock),
+              patch.object(service, "create_app", side_effect=create)):
+            sock.bind(("127.0.0.1", 0))
+            base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+            thread = Thread(target=serve, daemon=True)
+            thread.start()
+
+            def ready(index):
+                deadline = time.monotonic() + 8
+                while thread.is_alive() and time.monotonic() < deadline:
+                    if len(apps) > index and apps[index].state.termgrid.layout:
+                        with urlopen(base + "/api/bootstrap", timeout=4) as response:
+                            return json.load(response)["sessionToken"]
+                    time.sleep(0.02)
+                self.fail(str(errors))
+
+            def post(token, body):
+                req = Request(base + "/api/teams/transition", data=json.dumps(body).encode(),
+                              headers={"Origin": base, "Content-Type": "application/json", "X-Termgrid-Token": token})
+                with urlopen(req, timeout=5) as response:
+                    return json.load(response)
+
+            try:
+                token = ready(0)
+                for index, (outgoing, incoming) in enumerate([("Alpha", "Beta"), ("Beta", None)], 1):
+                    body = {"outgoing": outgoing, "incoming": incoming}
+                    review = post(token, body)
+                    self.assertEqual(outgoing, review["outgoing"])
+                    self.assertTrue(post(token, body | {"confirm": review})["disconnecting"])
+                    previous, token = token, ready(index)
+                    self.assertNotEqual(token, previous)
+                self.assertEqual(events, [("start", "Alpha"), ("stop", "Ada"), ("stop", "Lee"),
+                                          ("start", "Beta"), ("stop", "Sam"), ("start", None)])
+            finally:
+                if apps and apps[-1].state.termgrid.shutdown:
+                    apps[-1].state.termgrid.shutdown()
+                thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(errors, errors)
+        self.assertEqual({"activeTeam": None, "recoveryRequired": False}, self.store.activation())
+
+    def test_restarted_pane_cannot_be_stopped_with_old_review(self):
+        pane = Pane({"id": "first", "title": "Ada"}, None)
+        state = AppState(instance_id="aaa", panes={"first": pane}, shutdown=Mock())
+        state.lifecycle.started()
+        review = session_review(state)
+        pane.session_generation = "changed"
+        with self.assertRaises(HTTPException):
+            asyncio.run(control_stop(state, force=True, reviewed=review["revision"]))
+        state.shutdown.assert_not_called()
+        asyncio.run(control_stop(state, force=True, reviewed=session_review(state)["revision"]))
+        state.shutdown.assert_called_once()
+        with self.assertRaisesRegex(PaneError, "stopping"):
+            pane.start()
+
+    def test_leave_preserves_seating_blocks_start_and_restores_profile(self):
+        original = {p: p.read_bytes() for p in self.folder.iterdir()}
+        before = preview(self.store, self.value, "Alpha")[2]
+        self.value["agents"]["Ada"]["status"] = "on_leave"
+        args = self.store, self.value, "Alpha", self.revision
+        review = edit_team(*args)
+        self.assertEqual({"Ada": "on_leave"}, review["availability"])
+        revision = edit_team(*args, confirm=review)["revision"]
+        after = preview(self.store, self.value, "Alpha")[2]
+        self.assertEqual([p["rect"] for p in before], [p["rect"] for p in after])
+        self.assertTrue(after[0]["onLeave"])
+        self.assertNotIn('"Ada"', (self.folder / "start.jsonc").read_text(encoding="utf-8"))
+        pane = Pane({"kind": "pane", "title": "ADA"}, None, team_root=self.store.root)
+        with self.assertRaisesRegex(PaneError, "unavailable"):
+            pane.start()
+        self.value["agents"]["Ada"]["status"] = "active"
+        args = self.store, self.value, "Alpha", revision
+        edit_team(*args, confirm=edit_team(*args))
+        self.assertEqual(original, {p: p.read_bytes() for p in self.folder.iterdir()})
+        self.assertFalse((self.store.root.parent / "Temp").exists())
