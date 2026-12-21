@@ -1,0 +1,9 @@
+bin/
+obj/
+portable/
+settings.json
+settings.json.tmp
+usage.json
+usage.json.tmp
+usage-*.txt
+usage-*.txt.tmp
