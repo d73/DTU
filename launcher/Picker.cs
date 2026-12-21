@@ -23,11 +23,11 @@ internal sealed class Picker : Form
     private bool busy;
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
         var root = Path.GetFullPath(@"..\..\..\..", AppContext.BaseDirectory);
-        try { Application.Run(new Picker(new Startup(root))); }
+        try { Application.Run(new Picker(new Startup(root, args is ["--standalone"]))); }
         catch (Exception ex) { MessageBox.Show(ex.Message, "DTU startup", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
@@ -82,7 +82,7 @@ internal sealed class Picker : Form
         launch.Enabled = false;
         AcceptButton = launch;
         Shown += (_, _) => {
-            var teams = ImportDialog.Offer(startup, this);
+            var teams = startup.Standalone ? Team.Find(startup.Config) : ImportDialog.Offer(startup, this);
             string last = "";
             try { last = File.ReadAllText(startup.History).Trim(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             foreach (var team in teams)

@@ -30,6 +30,15 @@ internal static class Checks
                 if (name != "Missing catalog") File.WriteAllText(Path.Combine(dir.FullName, "config.jsonc"), "{}");
                 File.WriteAllText(Path.Combine(dir.FullName, "member-1.md"), name);
             }
+            var direct = new Startup(Path.Combine(fixture.FullName, "DTU"), standalone: true);
+            var directTeams = Team.Find(direct.Config);
+            if (directTeams.Length != 4 || directTeams[0].Path != Path.Combine(standalone, "Alpha", "start.jsonc"))
+                throw new Exception("Standalone profile discovery");
+            File.WriteAllText(Path.Combine(direct.Grid, "start.bat"), "@echo off");
+            var batch = direct.Batch(directTeams[0], true, 0);
+            if (batch.WorkingDirectory != Path.Combine(fixture.FullName, "TermGrid") ||
+                batch.Environment["TERMGRID_PICKER_CONFIG"] != directTeams[0].Path)
+                throw new Exception("Standalone launch paths");
             var missing = TeamImport.Missing(startup, teams);
             if (!missing.Select(t => t.Name).SequenceEqual(new[] { "Alpha", "Beta" }))
                 throw new Exception("Missing profile filter");

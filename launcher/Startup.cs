@@ -18,9 +18,10 @@ internal record Team(string Name, string Relative, string Path)
     }
 }
 
-internal sealed class Startup(string root)
+internal sealed class Startup(string root, bool standalone = false)
 {
-    public string Grid => Path.Combine(root, "TermGrid");
+    public bool Standalone => standalone;
+    public string Grid => standalone ? Path.GetFullPath(@"..\TermGrid", root) : Path.Combine(root, "TermGrid");
     public string Config => Path.Combine(Grid, "config");
     public string Logs => Path.Combine(Grid, "logs");
     public string History => Path.Combine(Logs, "last-picker-profile.txt");

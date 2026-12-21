@@ -1,8 +1,14 @@
 Option Explicit
-Dim shell, fs, result
+Dim shell, fs, result, root, config
 Set shell = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
-shell.CurrentDirectory = fs.GetParentFolderName(WScript.ScriptFullName)
+root = fs.GetParentFolderName(WScript.ScriptFullName)
+config = fs.BuildPath(fs.GetParentFolderName(root), "TermGrid\config")
+If Not fs.FolderExists(config) Then
+    MsgBox "Missing TermGrid configuration folder: " & config, 16, "DTU"
+    WScript.Quit 1
+End If
+shell.CurrentDirectory = root
 On Error Resume Next
 result = shell.Run("dotnet build launcher\DTU.csproj -c Release --nologo", 0, True)
 If Err.Number <> 0 Or result <> 0 Then
@@ -10,4 +16,5 @@ If Err.Number <> 0 Or result <> 0 Then
     WScript.Quit 1
 End If
 On Error GoTo 0
-shell.Run "launcher\bin\Release\net8.0-windows\DTU.exe", 1, False
+shell.CurrentDirectory = config
+shell.Run """" & fs.BuildPath(root, "launcher\bin\Release\net8.0-windows\DTU.exe") & """ --standalone", 1, False
