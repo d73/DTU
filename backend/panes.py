@@ -1,0 +1,423 @@
+"""ConPTY pane lifecycle. Output stays in memory and is bounded per pane."""
+
+import asyncio
+import os
+import secrets
+import sys
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+from backend.diagnostics import PARSER_DIAGNOSTICS_ENV
+from backend.pane_connections import PaneConnections
+from backend.pane_lifecycle import PaneLifecycle
+from backend.pane_session import PaneSession
+from backend.quota_pause import PAUSED, PaneQuotaSession
+from backend.screen_model import ScreenModel
+
+SESSION_ENV = {"TERMGRID_INSTANCE_ID", "TERMGRID_PANE_ID", "TERMGRID_SESSION_GENERATION"}
+
+
+class PaneError(RuntimeError):
+    """An expected failure while operating a pane."""
+
+
+class PaneNotFound(PaneError):
+    """The requested pane is absent or no longer registered."""
+
+
+class PaneProcessError(PaneError):
+    """The process adapter could not confirm whether a session is alive."""
+
+
+class PaneShutdownTimeout(PaneError):
+    """A verified stop could not finish within its time budget."""
+
+
+def process_running(process):
+    try:
+        return process is not None and process.isalive()
+    except (OSError, RuntimeError) as exc:
+        raise PaneProcessError(str(exc)) from exc
+
+
+async def wait_for_process_exit(process, timeout):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while process_running(process):
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return False
+        await asyncio.sleep(min(remaining, 0.1))
+    return True
+
+
+def starts_automatically(definition):
+    return definition.get("autoStart") is True and definition.get("elevated") is not True
+
+
+class Pane:
+    def __init__(self, definition, loop, spawn=None, *, instance_id=None, parser_diagnostics=None, team_root=None):
+        self.definition, self.loop = definition, loop
+        self.team_root = team_root
+        self.managed_team = None
+        self.project = None
+        self.lifecycle = PaneLifecycle()
+        self.spawn = spawn
+        self.instance_id = instance_id
+        self.parser_diagnostics = parser_diagnostics
+        self.session = PaneSession()
+        self._quota_session = None
+        self.connections = PaneConnections()
+        self.lock = threading.Lock()
+        self._session_lock = threading.Lock()
+        self.input_gate = asyncio.Lock()
+        self.action_gate = asyncio.Lock()
+        self.bridge = None
+        self.bridge_env = {}
+        self.running_elevated = False
+
+    @property
+    def status(self):
+        return self.lifecycle.status
+
+    @property
+    def start_error(self):
+        return self.lifecycle.start_error
+
+    @property
+    def exit_code(self):
+        return self.lifecycle.exit_code
+
+    @property
+    def team_stopping(self):
+        return self.lifecycle.team_stopping
+
+    def abort_write(self):
+        self.lifecycle.stopped()
+        if self.job:
+            self.job.close()
+
+    async def open_bridge(self, bridge):
+        self.bridge = bridge
+        self.bridge_env = await bridge.start()
+
+    def detach_bridge(self):
+        self.bridge = None
+        self.bridge_env = {}
+
+    @property
+    def process(self):
+        return self.session.process
+
+    @process.setter
+    def process(self, value):
+        self.session.process = value
+
+    @property
+    def job(self):
+        return self.session.job
+
+    @job.setter
+    def job(self, value):
+        self.session.job = value
+
+    @property
+    def session_generation(self):
+        return self.session.generation
+
+    @session_generation.setter
+    def session_generation(self, value):
+        self.session.generation = value
+
+    @property
+    def reader(self):
+        return self.session.reader
+
+    @property
+    def screen(self):
+        return self.session.screen
+
+    @screen.setter
+    def screen(self, value):
+        self.session.screen = value
+
+    @property
+    def buffer(self):
+        return self.session.buffer
+
+    def snapshot(self):
+        result = {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
+        if "managedAgent" in self.definition:
+            result["managedAgent"] = self.definition["managedAgent"]
+        quota_pause = self.quota_pause
+        if quota_pause is not None:
+            result["quotaPause"] = quota_pause
+        result["administrator"] = self.status == "running" and self.running_elevated
+        if self.start_error:
+            result["startError"] = self.start_error
+        result["template"] = self.definition.get("template")
+        result["autoStart"] = starts_automatically(self.definition)
+        if self.definition.get("role") == "shell" and self.definition.get("shellType"):
+            result["shellType"] = self.definition["shellType"]
+            result["shellConfig"] = {"shell": self.definition["shellType"], "cwd": self.definition["cwd"],
+                                     "command": self.definition.get("startupCommand", ""),
+                                     "autoStart": starts_automatically(self.definition),
+                                     "elevated": self.definition.get("elevated", False)}
+            if self.definition.get("other") is True:
+                result["shellConfig"]["other"] = True
+        return result
+
+    @property
+    def quota_pause(self):
+        session = self._quota_session
+        if (self.status == "running" and session is not None
+                and session.reporter.generation == self.session_generation
+                and session.state is not None and session.state["state"] == PAUSED):
+            return session.state.copy()
+        return None
+
+    def bind_quota_source(self, source, provider_session, reporter):
+        """Bind once from an isolated, verified Claude bridge on the pane loop.
+
+        The bridge must supply the source capability and a reporter already
+        bound to this pane's generation. The default runtime has no such bridge.
+        """
+        if (source is None or not provider_session or self.status != "running"
+                or not self.session_generation or reporter.generation != self.session_generation):
+            return False
+        if self._quota_session is not None:
+            return False
+        self._quota_session = PaneQuotaSession(source, provider_session, reporter)
+        return True
+
+    def observe_quota_hook(self, source, event):
+        session = self._quota_session
+        if (self.status != "running" or session is None
+                or session.reporter.generation != self.session_generation
+                or not session.observe(source, event) or session.state is None):
+            return False
+        self.connections.broadcast("quota_pause", session.state.copy())
+        return True
+
+    def terminal_launch(self, generation=None):
+        reserved = SESSION_ENV | {
+            "TERMGRID_BRIDGE_PORT", "TERMGRID_BRIDGE_TOKEN", "TERMGRID_CMD_RAW", PARSER_DIAGNOSTICS_ENV,
+        }
+        environment = {(key.upper() if os.name == "nt" else key): value
+                       for key, value in (os.environ | self.definition.get("env", {})).items()
+                       if key.upper() not in reserved}
+        environment["TERM"] = "xterm-256color"
+        if self.instance_id and generation:
+            environment.update(TERMGRID_INSTANCE_ID=self.instance_id, TERMGRID_PANE_ID=self.definition["id"],
+                               TERMGRID_SESSION_GENERATION=generation)
+        prepend = self.definition.get("pathPrepend", [])
+        if prepend:
+            environment["PATH"] = os.pathsep.join([*prepend, environment.get("PATH", "")])
+        argv = self.definition["command"]
+        if self.project is not None and self.definition.get("kind") == "pane":
+            from backend.team_projects import project_command
+            try:
+                argv = project_command(argv, self.project)
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise PaneError(str(exc)) from exc
+        startup = self.definition.get("startupCommand")
+        if self.definition.get("role") == "shell" and startup:
+            if self.definition.get("shellType") == "cmd":
+                environment["TERMGRID_CMD_RAW"] = startup
+            elif self.definition.get("shellType") == "powershell":
+                argv = [*argv, "-Command", startup]
+        return argv, environment
+
+    def start(self, *, input_gate_held=False):
+        if self.team_stopping:
+            raise PaneError("The team is stopping.")
+        if self.team_root and self.definition.get("kind") == "pane":
+            from backend.team_store import check_availability
+
+            try:
+                check_availability(self.team_root, self.definition["title"],
+                                   self.definition.get("workspaceGeneration"), team=self.managed_team)
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise PaneError(str(exc)) from exc
+        if self.input_gate.locked() and not input_gate_held:
+            raise PaneError("pane input is still in progress")
+        if process_running(self.process):
+            raise PaneError("pane is still running or stopping")
+        generation = secrets.token_hex(16)
+        if self.definition.get('elevated') is True:
+            if (self.definition.get('role') != 'shell' or self.definition.get('other') is True
+                    or self.definition.get('configuredShell') is True
+                    or self.definition.get('shellType') not in ('cmd', 'powershell')):
+                raise PaneError('Administrator mode is only available for terminal shells')
+            self._start_elevated(generation)
+            return
+        if self.spawn is None:
+            try:
+                from winpty import PtyProcess
+            except ImportError as exc:
+                raise PaneError(str(exc)) from exc
+
+            spawn = PtyProcess.spawn
+        else:
+            spawn = self.spawn
+        from backend.winjob import spawn_gated_pty
+
+        if getattr(sys, "frozen", False):
+            root = Path(sys.executable).parent
+            bootstrap_command = [
+                str(root / "_bootstrap" / "python.exe"),
+                str(root / "_bootstrap" / "pane_bootstrap.py"),
+            ]
+        else:
+            python = Path(sys.executable)
+            if python.name.lower() == "pythonw.exe":
+                python = python.with_name("python.exe")
+            bootstrap_command = [str(python), str(Path(__file__).with_name("pane_bootstrap.py"))]
+        command, environment = self.terminal_launch(generation)
+        if self.definition.get("managedAgent"):
+            command = [*command[:3], "--managed-runtime", *command[3:]]
+        environment.update(self.bridge_env)
+
+        process, job, gate = spawn_gated_pty(
+            spawn, bootstrap_command, command, cwd=self.definition["cwd"], env=environment,
+            event_prefix="termgrid-",
+        )
+        self._attach_session(process, job, gate, generation, elevated=False)
+
+    def _start_elevated(self, generation):
+        from backend.elevated_process import ElevatedProcess, HelperJob, NoGate
+
+        command, environment = self.terminal_launch(generation)
+        try:
+            process = ElevatedProcess(self.definition | {"command": command}, environment)
+        except (OSError, RuntimeError, ValueError) as exc:
+            # The helper reports protocol, launch and permission failures through these types.
+            raise PaneError(str(exc)) from exc
+        job, gate = HelperJob(process), NoGate()
+        self._attach_session(process, job, gate, generation, elevated=True)
+
+    def _attach_session(self, process, job, gate, generation, *, elevated):
+        screen = ScreenModel() if self.definition.get("ptyBridge") is True and not self.definition.get("managedAgent") else None
+        with self.lock, self._session_lock:
+            old_quota_session, self._quota_session = self._quota_session, None
+            if old_quota_session is not None:
+                self.loop.call_soon_threadsafe(old_quota_session.close)
+            self.session = PaneSession(process, job, gate, generation, screen)
+            self.running_elevated = elevated
+            self.lifecycle.running()
+        session = (
+            self.parser_diagnostics.start_session(self.definition["id"], generation)
+            if self.screen is not None and self.parser_diagnostics is not None else None
+        )
+        self.session.start(self.loop, self._publish, self._exited, self.parser_diagnostics, session)
+
+    def _publish(self, data, process=None):
+        if self.definition.get("managedAgent"):
+            # The wrapper PTY supervises the child. Only protocol snapshots reach the browser.
+            return
+        # Session attachment runs on a worker. Publish only to the session we checked.
+        with self._session_lock:
+            session = self.session
+            if process is not None and process is not session.process:
+                return
+            data = session.buffer.append(data)
+            self.connections.broadcast("bytes", data)
+
+    def _exited(self, process):
+        with self._session_lock:
+            if self.process is process:
+                self._record_exit(process)
+
+    def _record_exit(self, process):
+        if self.bridge:
+            self.bridge.startup_finished.set()
+        if self._quota_session is not None:
+            self._quota_session.close()
+            self._quota_session = None
+        code = process.exitstatus
+        self.lifecycle.exited(code)
+        self.connections.broadcast("exit", code)
+
+    def stop(self, grace=5):
+        session = self.session
+        if session.process and self.status == "running":
+            session.interrupt(grace)
+        self.lifecycle.stopped()
+
+    async def shutdown(self, grace=5, *, still_current: Callable[[], bool] | None = None):
+        """Stop under the action gate, optionally requiring the same owned session.
+
+        A browser stop interrupts the pane and schedules cleanup. A control
+        stop verifies process ownership and waits for the exact session to exit.
+        """
+        process, job, bridge = self.process, self.job, self.bridge
+        verified = still_current is not None
+        if still_current is not None:
+            if process is None:
+                raise PaneError("Pane session changed or could not be verified")
+            if not process_running(process):
+                return "already_exited"
+            if job is None:
+                raise PaneError("The pane has no verified process ownership")
+
+        bridge_grace = 2 if verified else min(2, grace)
+        try:
+            try:
+                if bridge and (verified or process_running(process)):
+                    bridge.request_shutdown()
+                    await wait_for_process_exit(process, bridge_grace)
+            finally:
+                if not verified:
+                    # The browser allows five seconds total before forcing cleanup.
+                    self.stop(grace=grace - bridge_grace if bridge else grace)
+                    await self._close_shutdown_bridge(bridge, verified=False)
+
+            if still_current is None:
+                return None
+            if not still_current() or self.process is not process:
+                raise PaneError("Pane session changed during stop")
+            if process_running(process):
+                assert job is not None  # Verified before the bridge wait.
+                await asyncio.wait_for(asyncio.to_thread(job.close), timeout=5)
+                if not await wait_for_process_exit(process, grace):
+                    raise PaneShutdownTimeout("Pane process exit could not be confirmed")
+            self.lifecycle.stopped()
+            await self._close_shutdown_bridge(bridge, verified=True)
+        except TimeoutError as exc:
+            if not verified:
+                raise
+            raise PaneShutdownTimeout("Pane session stop timed out") from exc
+        except PaneError:
+            raise
+        except (OSError, RuntimeError) as exc:
+            if not verified:
+                raise
+            raise PaneError("The verified pane session could not be stopped") from exc
+        return "stopped"
+
+    async def _close_shutdown_bridge(self, bridge, *, verified):
+        if not bridge:
+            return
+        if verified:
+            await asyncio.wait_for(bridge.close(), timeout=2)
+        self.detach_bridge()
+        if not verified:
+            await bridge.close()
+
+    def write(self, data):
+        if self.definition.get("managedAgent"):
+            raise RuntimeError("Managed panes accept structured commands only")
+        with self.lock:
+            process = self.process
+            if self.status != "running" or process is None:
+                raise RuntimeError("pane is not running")
+            process.write(data)
+
+    def resize(self, cols, rows):
+        with self.lock:
+            process, screen = self.process, self.screen
+            if self.status == "running" and process is not None:
+                process.setwinsize(rows, cols)
+                if screen is not None:
+                    screen.resize(cols, rows)
