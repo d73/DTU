@@ -16,7 +16,7 @@ The import includes committed files only. Existing local profiles, credentials, 
 ## Working in DTU
 
 Keep the directories side by side. Commit coordinated edits together from the repository root.
-Pushing DTU does not update any upstream. Synchronization is manual.
+Pushing DTU does not update any upstream. Run `sync.bat` to synchronize all four components.
 
 ### Sync scripts
 
@@ -25,12 +25,11 @@ Run these from PowerShell with Git for Windows installed. Omit the component to 
 | Command | Effect |
 | --- | --- |
 | `.\sync-status.bat` | Fetch child main branches and compare their contents and ancestry to committed DTU subtrees. |
-| `.\sync-down.bat` | Merge incoming and diverged child snapshots into the current DTU branch using squashed subtree merges. |
-| `.\sync-up.bat` | Publish outgoing changes from the current DTU commit to each child's dtu/sync review branch. |
-| `.\sync-up.bat aiChat -Branch dtu/chat-fix` | Choose a separate review branch for one component. |
-| `.\sync-up.bat TermGrid -Branch main` | Push directly to the network remote's main branch if permitted. |
+| `.\sync.bat` | Merge incoming and diverged child snapshots into the current DTU branch, then publish outgoing changes to each child’s `dtu/sync` review branch. |
+| `.\sync.bat aiChat -Branch dtu/chat-fix` | Choose a separate review branch for one component. |
+| `.\sync.bat TermGrid -Branch main` | Push directly to the network remote's main branch if permitted. |
 
-Commit or stash edits before importing or exporting. Status compares against child main, so a pending review stays outgoing until merged. Use sync-down before exporting diverged work. Review the resulting commits and push DTU separately. A failed sync stops at the first error and earlier successful operations remain in place. Resolve any merge conflicts or use `git merge --abort` for the current merge before retrying.
+Commit or stash edits before importing or exporting. Status compares against child main, so a pending review stays outgoing until merged. All imports must succeed before publishing begins. Clean merges are exported automatically. Review the resulting commits and push DTU separately. A failed sync stops at the first error and earlier successful operations remain in place. Resolve any merge conflicts or use `git merge --abort` for the current merge before retrying.
 
 The scripts use the configured component remotes. When moving daemon to GitHub, use `git remote set-url daemon <GitHub-URL>` in DTU after publishing the existing daemon history on main. Direct pushes to local main branches are blocked.
 
