@@ -36,7 +36,7 @@ Choose **Deploy** beside a saved team. Continue without a project or select a fo
 
 The launcher starts aiChat on Windows-assigned loopback web and MCP ports. It verifies the profile, PID and ports before passing them to TermGrid. Use `termgrid://aichat` for a saved chat workspace. Unchecking **Open aiChat as the first workspace** changes workspace order only. Install Python 3.12+ and follow each component's setup instructions.
 
-After TermGrid confirms the chat port and reports its own service PID and port, the launcher registers the pair with DLBD. Run `& "C:\Program Files\DLBD\daemon.exe" dtu-status` to inspect registrations. Reporting failures go to `TermGrid/logs/picker.log` and leave both applications running. TermGrid permits one active team per installation.
+After TermGrid confirms the chat port and reports its own service PID and port, the launcher registers the pair with DLBD. Run `& "C:\Program Files\DLBD\daemon.exe" dtu-status` to inspect registrations. Reporting failures go to `TermGrid/logs/picker.log` and leave both applications running. Different managed teams can run concurrently on separate ports. Each profile can have one active instance.
 
 From the repository root, run `dotnet run --project launcher/tests/Checks.csproj -- python.exe` to check the picker with disposable profiles and a hidden window.
 With Team Builder closed, run `dotnet run --project launcher/tests/Checks.csproj -- --builder` to test the hidden WebView2 window against the local backend without importing profiles or deploying a team.
