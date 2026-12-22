@@ -36,6 +36,13 @@ From the repository root, run `dotnet run --project launcher/tests/Checks.csproj
 Keep the directories side by side. Commit coordinated edits together from the repository root.
 Pushing DTU does not update any upstream. Run `sync.bat` to synchronize all four components.
 
+### Shared themes and restart banner
+
+TermGrid owns the shared files listed in `shared_assets.py`. Both standalone subtrees ship a copy.
+Run `python shared_assets.py` after subtree imports to detect drift. Review any aiChat changes
+and merge them into TermGrid before running `python shared_assets.py --refresh` to replace
+the listed aiChat copies. Commit both sides together and bump affected asset URLs in both apps.
+
 ### Sync scripts
 
 Run these from PowerShell with Git for Windows installed. Omit the component to check all four, or specify TermGrid, aiChat, ai-system-tray or daemon. Configure the remotes below first.
