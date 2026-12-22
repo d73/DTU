@@ -41,6 +41,23 @@ After TermGrid confirms the chat port and reports its own service PID and port, 
 From the repository root, run `dotnet run --project launcher/tests/Checks.csproj -- python.exe` to check the picker with disposable profiles and a hidden window.
 With Team Builder closed, run `dotnet run --project launcher/tests/Checks.csproj -- --builder` to test the hidden WebView2 window against the local backend without importing profiles or deploying a team.
 
+## Diagnose process and resource leaks on Windows
+
+Build the optional tracer from the repository root in a normal terminal with `dotnet build tools/ProcessTrace -c Release`. It is independent of the launcher and has no startup cost when disabled.
+
+1. In an **Administrator** PowerShell window at the repository root, run the following command. Omit `--commands` to keep arguments private. The tracer masks some common secret flags but commands may still contain credentials, prompts or project data. Keep the ignored logs local and share only their paths.
+   ```powershell
+   .\tools\ProcessTrace\bin\Release\net8.0-windows\ProcessTrace.exe --commands
+   ```
+2. Wait for “Tracing DTU”. Open `DTU.vbs` normally from Explorer. Deploy and close the same team several times. After each close, wait for shutdown and at least one 10-second sample.
+3. Press Ctrl+C in the tracer. Check the remaining processes and changes since their first sample. Look for more survivors after each cycle or sustained growth in handles, threads or private memory. A surviving child can be intentional.
+
+The tracer follows existing and new DTU.exe trees in the current Windows session. Append space-separated PIDs to include other **already running** roots, such as a detached workspace whose launcher has exited. For a single non-admin inventory, add `--snapshot`. A snapshot cannot recover past exits. Processes started independently by services or reused outside the tree are outside automatic coverage.
+
+Each run prints its JSON Lines path under `tools/ProcessTrace/traces/`. Join start or existing records to exit and sample records by `Id` within that run. `ParentId` links tracked parents even after PID reuse. Parent names may be unavailable for pre-existing processes. Times are UTC. `OpenIds` means no observed exit yet. Check `EventsLost`, `missingExit` and `unavailable` before drawing conclusions. Live capture relies on Windows ETW and can miss events under load or during initial attachment. Stop the tracer when done and delete old logs when no longer needed.
+
+Run the executable with `--test` to check filtering, lineage, PID reuse and command privacy without elevation.
+
 ## Working in DTU
 
 Keep the directories side by side. Commit coordinated edits together from the repository root.
