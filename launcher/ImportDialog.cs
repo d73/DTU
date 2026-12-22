@@ -98,12 +98,22 @@ internal sealed class ImportDialog : Form
             using var dialog = new ImportDialog(missing);
             if (dialog.ShowDialog(owner) != DialogResult.OK) return local;
             var failures = new List<string>();
+            var copied = new List<string>();
             foreach (var team in dialog.Selected)
             {
-                try { TeamImport.Copy(startup, team); }
+                try { TeamImport.Copy(startup, team); copied.Add(team.Name); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     failures.Add($"{team.Name} — {ex.Message}");
+                }
+            }
+            if (copied.Count > 0)
+            {
+                try { startup.ImportProfiles(copied.ToArray()).GetAwaiter().GetResult(); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(owner, ex.Message, "Profiles copied but settings import failed",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
             if (failures.Count > 0)

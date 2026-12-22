@@ -82,20 +82,23 @@ internal sealed class Startup(string root, bool standalone = false)
             await Task.WhenAny(exit, Task.Delay(120));
             progress();
         }
-        await exit;
+        await exit.ConfigureAwait(false);
         if (child.ExitCode != 0)
-            throw new InvalidOperationException($"Startup failed (exit {child.ExitCode}).\r\n{await stdout}\r\n{await stderr}");
+            throw new InvalidOperationException($"Startup failed (exit {child.ExitCode}).\r\n{await stdout.ConfigureAwait(false)}\r\n{await stderr.ConfigureAwait(false)}");
     }
 
-    public async Task ImportProfiles()
+    public async Task ImportProfiles(params string[] copied)
     {
-        if (Standalone || File.Exists(Path.Combine(Config, "teams.jsonc"))) return;
+        if (Standalone) return;
         var registry = Path.GetFullPath(@"..\TermGrid\config\teams.jsonc", root);
-        if (!File.Exists(registry)) return;
+        if (copied.Length == 0 && (!File.Exists(registry) ||
+            (File.Exists(Path.Combine(Config, "teams.jsonc")) &&
+             File.Exists(Path.Combine(Config, "state", ".standalone-settings-v1"))))) return;
         var python = Python();
         python.ArgumentList.Add("-B");
         python.ArgumentList.Add("-m");
         python.ArgumentList.Add("backend.import_standalone");
+        foreach (var name in copied) python.ArgumentList.Add(name);
         await Run(python).ConfigureAwait(false);
     }
 
