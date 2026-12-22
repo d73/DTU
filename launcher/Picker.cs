@@ -15,6 +15,7 @@ internal sealed class Picker : Form
     private readonly CheckBox chat = new() { Text = "Open aiChat as the first workspace", Checked = true };
     private readonly Button launch = new() { Text = "Launch" };
     private readonly TextBox status = new() { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical };
+    private readonly Button back = new() { Text = "Back" };
     private readonly Button retry = new() { Text = "Retry" };
     private readonly Button log = new() { Text = "View log" };
     private readonly Panel picker = new() { Dock = DockStyle.Fill };
@@ -31,12 +32,24 @@ internal sealed class Picker : Form
         {
             var startup = new Startup(root);
             if (args is ["--import-profiles"]) startup.ImportProfiles().GetAwaiter().GetResult();
+            if (args is [] or ["--import-profiles"])
+            {
+                startup.Launch(null, false, 0, _ => { }).GetAwaiter().GetResult();
+                return;
+            }
+            if (args is ["--deploy", var name])
+            {
+                var team = Team.Find(startup.Config).SingleOrDefault(t => t.Name == name)
+                    ?? throw new InvalidOperationException("Team profile unavailable. Refresh Manage Teams.");
+                Application.Run(new Picker(startup, team));
+                return;
+            }
             Application.Run(new Picker(startup));
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "DTU startup", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
-    public Picker(Startup startup)
+    public Picker(Startup startup, Team? deploy = null)
     {
         this.startup = startup;
         Text = "Launch DTU";
@@ -51,7 +64,6 @@ internal sealed class Picker : Form
 
         var builder = new Button { Text = "Team Builder" };
         var cancel = new Button { Text = "Cancel" };
-        var back = new Button { Text = "Back" };
         static void Place(Panel parent, Control control, int x, int y, int width, int height = 32)
         {
             control.SetBounds(x, y, width, height);
@@ -86,6 +98,15 @@ internal sealed class Picker : Form
         FormClosing += (_, e) => e.Cancel = busy;
         launch.Enabled = false;
         AcceptButton = launch;
+        if (deploy != null)
+        {
+            chat.Checked = Environment.GetEnvironmentVariable("DTU_CHAT_FIRST") != "0";
+            picker.Hide();
+            feedback.Show();
+            back.Hide();
+            Shown += async (_, _) => await Start(deploy);
+            return;
+        }
         Shown += (_, _) => {
             var teams = ImportDialog.Offer(startup, this);
             string last = "";
@@ -160,6 +181,7 @@ internal sealed class Picker : Form
             busy = false;
             status.AppendText(ex.Message);
             foreach (Control control in feedback.Controls) control.Show();
+            if (list.Items.Count == 0 && pending != null) back.Hide();
             log.Enabled = TryWrite(() => File.AppendAllText(startup.Log, $"{DateTime.Now:u}\r\n{status.Text}\r\n"));
             AcceptButton = retry;
             retry.Focus();

@@ -60,6 +60,7 @@ internal sealed class Startup(string root)
         var batch = Path.Combine(Grid, "start.bat");
         if (!File.Exists(batch)) throw new FileNotFoundException($"Missing {batch}");
         var info = Hidden(Path.Combine(Environment.SystemDirectory, "cmd.exe"));
+        info.Environment["DTU_BUILDER_LAUNCHER"] = team == null ? Environment.ProcessPath : null;
         info.Environment["TERMGRID_PICKER_BATCH"] = batch;
         info.Environment["TERMGRID_PICKER_CONFIG"] = team?.Path;
         info.Environment["TERMGRID_PICKER_WINDOW"] = team == null ? null : $"{Environment.ProcessId}:{window}";

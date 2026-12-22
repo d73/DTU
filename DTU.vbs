@@ -1,5 +1,5 @@
 Option Explicit
-Dim shell, fs, result, root, config
+Dim shell, fs, result, root, config, exe, assembly, source, rebuild
 Set shell = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
 root = fs.GetParentFolderName(WScript.ScriptFullName)
@@ -9,6 +9,18 @@ If Not fs.FolderExists(config) Then
     WScript.Quit 1
 End If
 shell.CurrentDirectory = root
+exe = fs.BuildPath(root, "launcher\bin\Release\net8.0-windows\DTU.exe")
+assembly = fs.BuildPath(fs.GetParentFolderName(exe), "DTU.dll")
+rebuild = Not fs.FileExists(exe) Or Not fs.FileExists(assembly)
+If Not rebuild Then
+    For Each source In fs.GetFolder(fs.BuildPath(root, "launcher")).Files
+        Select Case LCase(fs.GetExtensionName(source.Name))
+            Case "cs", "csproj", "ico", "manifest"
+                If source.DateLastModified > fs.GetFile(assembly).DateLastModified Then rebuild = True
+        End Select
+    Next
+End If
+If rebuild Then
 On Error Resume Next
 result = shell.Run("dotnet build launcher\DTU.csproj -c Release --nologo", 0, True)
 If Err.Number <> 0 Or result <> 0 Then
@@ -16,5 +28,6 @@ If Err.Number <> 0 Or result <> 0 Then
     WScript.Quit 1
 End If
 On Error GoTo 0
+End If
 shell.CurrentDirectory = config
-shell.Run """" & fs.BuildPath(root, "launcher\bin\Release\net8.0-windows\DTU.exe") & """ --import-profiles", 1, False
+shell.Run """" & exe & """ --import-profiles", 1, False
