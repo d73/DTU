@@ -93,6 +93,17 @@ internal sealed class Startup(string root)
         }
     }
 
+    internal async Task OpenWorkspace(bool import)
+    {
+        await PrepareBuilder(_ => { }).ConfigureAwait(false);
+        if (import) await ImportProfiles().ConfigureAwait(false);
+        var info = Python();
+        info.Environment["TERMGRID_INTERACTIVE"] = "0";
+        foreach (var arg in new[] { "-B", "-m", "backend.launch_entry", "--config", Path.Combine(Config, "dtu.jsonc") })
+            info.ArgumentList.Add(arg);
+        await Run(info).ConfigureAwait(false);
+    }
+
     internal Process StartBuilder(string id)
     {
         var info = Python();

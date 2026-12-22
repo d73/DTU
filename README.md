@@ -15,7 +15,7 @@ The import includes committed files only. Existing local profiles, credentials, 
 
 ## Launch DTU on Windows
 
-Double-click **DTU.vbs** to open **Team Builder**. The script builds the .NET 8 launcher only when missing or outdated. The launcher opens one window, prepares the workspace host and starts Team Builder in the background. After verifying the server, it displays the saved teams in that window. Opening DTU again brings the existing window forward. If startup fails, use **Retry** or check `TermGrid/logs/picker.log`.
+Double-click **DTU.vbs** to open Team Builder in the first TermGrid workspace. The script builds the .NET 8 launcher when missing or outdated.
 
 Create a team, edit its roster, rename it, or delete it here. Rename keeps the profile ID and project links. Delete keeps agent records, chat data and project folders.
 
@@ -32,9 +32,7 @@ Renaming a team preserves its ID and moves its room and saved preferences. Back 
 
 Each new DTU profile gets an independent config.toml from the bundled template and starts with empty room preferences. The running room reads and saves its own config/settings.json. There is no global preference merge. Browser-only site storage can reset when the port changes.
 
-Choose **Deploy** beside a saved team. Continue without a project or select a folder and review access. DTU opens the startup progress window directly. Use `DTU.exe --picker` for the previous profile picker and optional imports. The launcher discovers profiles with both TermGrid/start.jsonc and TermGrid/config.jsonc.
-
-The launcher starts aiChat on Windows-assigned loopback web and MCP ports. It verifies the profile, PID and ports before passing them to TermGrid. Use `termgrid://aichat` for a saved chat workspace. Unchecking **Open aiChat as the first workspace** changes workspace order only. Install Python 3.12+ and follow each component's setup instructions.
+Choose **Deploy** beside a saved team or review project access first. The same window keeps Team Builder first and selects the team's aiChat workspace second. TermGrid verifies aiChat's profile, PID and loopback ports before starting the team's terminals. Stopping the team returns to Team Builder. Install Python 3.12+ and follow each component's setup instructions.
 
 After TermGrid confirms the chat port and reports its own service PID and port, the launcher registers the pair with DLBD. Run `& "C:\Program Files\DLBD\daemon.exe" dtu-status` to inspect registrations. Reporting failures go to `TermGrid/logs/picker.log` and leave both applications running. Different managed teams can run concurrently on separate ports. Each profile can have one active instance.
 

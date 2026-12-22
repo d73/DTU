@@ -34,7 +34,7 @@ internal sealed class Picker : Form
 
             if (args is [] or ["--import-profiles"])
             {
-                BuilderWindow.Open(startup, args.Length != 0);
+                startup.OpenWorkspace(args.Length != 0).GetAwaiter().GetResult();
                 return;
             }
             if (args is ["--deploy", var name])
