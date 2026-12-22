@@ -31,10 +31,10 @@ internal sealed class Picker : Form
         try
         {
             var startup = new Startup(root);
-            if (args is ["--import-profiles"]) startup.ImportProfiles().GetAwaiter().GetResult();
+
             if (args is [] or ["--import-profiles"])
             {
-                startup.Launch(null, false, 0, _ => { }).GetAwaiter().GetResult();
+                BuilderWindow.Open(startup, args.Length != 0);
                 return;
             }
             if (args is ["--deploy", var name])

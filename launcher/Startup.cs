@@ -33,11 +33,11 @@ internal sealed class Startup(string root)
         RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
     };
 
-    private ProcessStartInfo Python()
+    private ProcessStartInfo Python(bool setup = false)
     {
         var candidates = new[] {
-            Environment.GetEnvironmentVariable("TERMGRID_PYTHONW"),
-            Path.Combine(Grid, @"data\.venv\Scripts\pythonw.exe"),
+            setup ? null : Environment.GetEnvironmentVariable("TERMGRID_PYTHONW"),
+            setup ? null : Path.Combine(Grid, @"data\.venv\Scripts\pythonw.exe"),
             Environment.GetEnvironmentVariable("TERMGRID_SETUP_PYTHONW")
         };
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')
@@ -53,6 +53,47 @@ internal sealed class Startup(string root)
             return info;
         }
         throw new FileNotFoundException("Install Python 3.12+ or configure TERMGRID_PYTHONW.");
+    }
+
+    internal async Task PrepareBuilder(Action<string> report)
+    {
+        var desktop = Path.Combine(Grid, "desktop");
+        var output = Path.Combine(desktop, @"bin\Release\net8.0-windows\TermGrid.dll");
+        if (!File.Exists(Path.ChangeExtension(output, ".exe")) || !File.Exists(output) ||
+            Directory.EnumerateFiles(desktop).Any(file => (Path.GetExtension(file) is ".cs" or ".csproj")
+                && File.GetLastWriteTimeUtc(file) > File.GetLastWriteTimeUtc(output)))
+        {
+            report("Building the workspace window…");
+            var build = Hidden("dotnet");
+            foreach (var arg in new[] { "build", "desktop", "-c", "Release", "--nologo" })
+                build.ArgumentList.Add(arg);
+            await Run(build);
+        }
+        var runtime = Environment.GetEnvironmentVariable("TERMGRID_PYTHONW")
+            ?? Path.Combine(Grid, @"data\.venv\Scripts\pythonw.exe");
+        if (!File.Exists(runtime) || File.Exists(Path.Combine(Grid, @"data\.termgrid-setup-pending")))
+        {
+            report("Installing TermGrid dependencies. This can take a few minutes…");
+            var install = Python(setup: true);
+            install.Environment["DTU_SETUP_ONLY"] = "1";
+            install.Environment["TERMGRID_INTERACTIVE"] = "0";
+            install.ArgumentList.Add("-B");
+            install.ArgumentList.Add(@"scripts\setup\setup-termgrid.pyw");
+            await Run(install);
+        }
+    }
+
+    internal Process StartBuilder(string id)
+    {
+        var info = Python();
+        info.Environment["DTU_BUILDER_LAUNCHER"] = Environment.ProcessPath;
+        info.Environment["DTU_BUILDER_ID"] = id;
+        info.Environment["TERMGRID_INTERACTIVE"] = "0";
+        info.Environment.Remove("TERMGRID_LAUNCH_CONFIG");
+        info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+        foreach (var arg in new[] { "-B", "-m", "backend.launch_entry", "--team-builder" })
+            info.ArgumentList.Add(arg);
+        return Process.Start(info) ?? throw new InvalidOperationException("Cannot start Team Builder");
     }
 
     internal ProcessStartInfo Batch(Team? team, bool chatFirst, nint window)

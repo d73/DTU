@@ -15,7 +15,9 @@ The import includes committed files only. Existing local profiles, credentials, 
 
 ## Launch DTU on Windows
 
-Double-click **DTU.vbs** to open **Team Builder → Manage Teams**. The script reuses the .NET 8 launcher when it is up to date. Create a team, edit its roster, rename it, or delete it here. Rename keeps the profile ID and project links. Delete keeps agent records, chat data and project folders.
+Double-click **DTU.vbs** to open **Team Builder → Manage Teams**. The script builds the .NET 8 launcher only when missing or outdated. The launcher opens one window, prepares the workspace host and starts Team Builder in the background. After verifying the server, it loads Manage Teams in that window. Opening DTU again brings the existing window forward. If startup fails, use **Retry** or check `TermGrid/logs/picker.log`.
+
+Create a team, edit its roster, rename it, or delete it here. Rename keeps the profile ID and project links. Delete keeps agent records, chat data and project folders.
 
 On first launch, if DTU has no team registry, the launcher reads the sibling TermGrid registry, regenerates the profiles against the bundled templates, and imports per-team rules.txt files when present. External project paths are preserved. Source profiles are never modified. An existing DTU registry is never replaced. Conflicting profile files stop the import. Resolve the reported conflict and run DTU.vbs again. The launcher does not copy running sessions, agent scratch folders or chat history.
 
@@ -32,6 +34,7 @@ The launcher starts aiChat on Windows-assigned loopback web and MCP ports. It ve
 After TermGrid confirms the chat port and reports its own service PID and port, the launcher registers the pair with DLBD. Run `& "C:\Program Files\DLBD\daemon.exe" dtu-status` to inspect registrations. Reporting failures go to `TermGrid/logs/picker.log` and leave both applications running. TermGrid permits one active team per installation.
 
 From the repository root, run `dotnet run --project launcher/tests/Checks.csproj -- python.exe` to check the picker with disposable profiles and a hidden window.
+With Team Builder closed, run `dotnet run --project launcher/tests/Checks.csproj -- --builder` to test the hidden WebView2 window against the local backend without importing profiles or deploying a team.
 
 ## Working in DTU
 

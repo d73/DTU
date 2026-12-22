@@ -8,6 +8,11 @@ internal static class Checks
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args is ["--builder"])
+        {
+            CheckBuilder();
+            return;
+        }
         var fixture = Directory.CreateTempSubdirectory("DTU-check-");
         try
         {
@@ -79,5 +84,24 @@ internal static class Checks
             Console.WriteLine("PASS: discovery, quoted paths, chat-first options, hidden native picker handoff");
         }
         finally { fixture.Delete(true); }
+    }
+    private static void CheckBuilder()
+    {
+        var clock = Stopwatch.StartNew();
+        var startup = new Startup(Directory.GetCurrentDirectory());
+        using var window = new BuilderWindow(startup, false) { Opacity = 0, ShowInTaskbar = false };
+        using var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        bool ready = false;
+        window.Shown += (_, _) => Console.WriteLine($"Window shown at {clock.ElapsedMilliseconds} ms");
+        timer.Tick += (_, _) => {
+            ready = window.Controls[0] is Microsoft.Web.WebView2.WinForms.WebView2 view
+                && view.CoreWebView2?.DocumentTitle.Contains("Team Builder") == true;
+            if (ready || clock.Elapsed.TotalSeconds > 55 || window.Controls.OfType<Button>().Any(b => b.Visible))
+                window.Close();
+        };
+        timer.Start();
+        Application.Run(window);
+        if (!ready) throw new Exception("Builder failed to load. See picker.log.");
+        Console.WriteLine($"PASS: Manage Teams loaded in the original window by {clock.ElapsedMilliseconds} ms");
     }
 }
