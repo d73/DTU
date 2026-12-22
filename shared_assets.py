@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 STATIC = (
-    "design/theme-packs.js", "design/Default.css", "design/Aurora.css",
+    "design/sound-packs.js", "design/theme-packs.js", "design/Default.css", "design/Aurora.css",
     "design/Midnight-Lake.css", "design/shared.css", "restart-banner.js", "restart-banner.css",
 )
 
