@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('status','sync')][string]$Action,
     [ValidateSet('all','TermGrid','aiChat','ai-system-tray','daemon')][string]$Component = 'all',
-    [string]$Branch = 'dtu/sync'
+    [string]$Branch = 'main'
 )
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
