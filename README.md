@@ -15,7 +15,7 @@ The import includes committed files only. Existing local profiles, credentials, 
 
 ## Launch DTU on Windows
 
-Double-click **DTU.vbs** to open **Team Builder → Manage Teams**. The script builds the .NET 8 launcher only when missing or outdated. The launcher opens one window, prepares the workspace host and starts Team Builder in the background. After verifying the server, it loads Manage Teams in that window. Opening DTU again brings the existing window forward. If startup fails, use **Retry** or check `TermGrid/logs/picker.log`.
+Double-click **DTU.vbs** to open **Team Builder**. The script builds the .NET 8 launcher only when missing or outdated. The launcher opens one window, prepares the workspace host and starts Team Builder in the background. After verifying the server, it displays the saved teams in that window. Opening DTU again brings the existing window forward. If startup fails, use **Retry** or check `TermGrid/logs/picker.log`.
 
 Create a team, edit its roster, rename it, or delete it here. Rename keeps the profile ID and project links. Delete keeps agent records, chat data and project folders.
 

@@ -40,7 +40,7 @@ internal sealed class Picker : Form
             if (args is ["--deploy", var name])
             {
                 var team = Team.Find(startup.Config).SingleOrDefault(t => t.Name == name)
-                    ?? throw new InvalidOperationException("Team profile unavailable. Refresh Manage Teams.");
+                    ?? throw new InvalidOperationException("Team profile unavailable. Refresh Team Builder.");
                 Application.Run(new Picker(startup, team));
                 return;
             }

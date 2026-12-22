@@ -94,15 +94,23 @@ internal static class Checks
         using var timer = new System.Windows.Forms.Timer { Interval = 100 };
         bool ready = false;
         window.Shown += (_, _) => Console.WriteLine($"Window shown at {clock.ElapsedMilliseconds} ms");
-        timer.Tick += (_, _) => {
-            ready = window.Controls[0] is Microsoft.Web.WebView2.WinForms.WebView2 view
-                && view.CoreWebView2?.DocumentTitle.Contains("Team Builder") == true;
-            if (ready || clock.Elapsed.TotalSeconds > 55 || window.Controls.OfType<Button>().Any(b => b.Visible))
+        timer.Tick += async (_, _) => {
+            if (clock.Elapsed.TotalSeconds > 55 || window.Controls.OfType<Button>().Any(b => b.Visible))
+            {
+                ready = false;
                 window.Close();
+                return;
+            }
+            if (ready || window.Controls[0] is not Microsoft.Web.WebView2.WinForms.WebView2 view
+                || view.CoreWebView2?.DocumentTitle.Contains("Team Builder") != true) return;
+            timer.Stop();
+            ready = await view.ExecuteScriptAsync("!!document.querySelector('[data-do=exit]')") == "true";
+            timer.Start();
+            if (ready) await view.ExecuteScriptAsync("document.querySelector('[data-do=exit]').click()");
         };
         timer.Start();
         Application.Run(window);
         if (!ready) throw new Exception("Builder failed to load. See picker.log.");
-        Console.WriteLine($"PASS: Manage Teams loaded in the original window by {clock.ElapsedMilliseconds} ms");
+        Console.WriteLine($"PASS: Team Builder loaded and Exit closed the original window by {clock.ElapsedMilliseconds} ms");
     }
 }

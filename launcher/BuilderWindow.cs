@@ -12,7 +12,7 @@ internal sealed class BuilderWindow : Form
     }) { Timeout = TimeSpan.FromSeconds(2) };
     private readonly Label status = new() {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-        Font = new Font("Segoe UI", 16), Text = "Opening Manage Teams…"
+        Font = new Font("Segoe UI", 16), Text = "Opening Team Builder…"
     };
     private readonly Button retry = new() { Text = "Retry", Visible = false, AutoSize = true };
     private readonly Startup startup;
@@ -40,7 +40,7 @@ internal sealed class BuilderWindow : Form
     {
         this.startup = startup;
         this.import = import;
-        Text = "DTU • Manage Teams";
+        Text = "DTU • Team Builder";
         WindowState = FormWindowState.Maximized;
         BackColor = Color.FromArgb(23, 26, 32);
         ForeColor = Color.WhiteSmoke;
@@ -81,7 +81,7 @@ internal sealed class BuilderWindow : Form
     private async Task Start()
     {
         retry.Hide();
-        status.Text = "Preparing Manage Teams…";
+        status.Text = "Preparing Team Builder…";
         try
         {
             page = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor,
@@ -108,13 +108,17 @@ internal sealed class BuilderWindow : Form
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             await Task.WhenAll(web.WaitAsync(timeout.Token), WaitReady(server, id, timeout.Token));
             if (IsDisposed) return;
-            status.Text = "Loading Manage Teams…";
+            status.Text = "Loading Team Builder…";
             var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             page.NavigationStarting += (_, e) => e.Cancel = e.Uri != Home;
             page.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
             page.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess && e.HttpStatusCode == 200);
+            page.CoreWebView2.WebMessageReceived += (_, e) => {
+                if (e.Source == Home && e.WebMessageAsJson == "\"exit-team-builder\"")
+                    this.BeginInvoke(new Action(this.Close));
+            };
             page.CoreWebView2.Navigate(Home);
-            if (!await loaded.Task.WaitAsync(timeout.Token)) throw new IOException("Manage Teams failed to load.");
+            if (!await loaded.Task.WaitAsync(timeout.Token)) throw new IOException("Team Builder failed to load.");
             if (IsDisposed) return;
             page.BringToFront();
             page.Focus();
@@ -127,7 +131,7 @@ internal sealed class BuilderWindow : Form
             Log(ex.ToString());
             status.Text = ex is OperationCanceledException
                 ? "Team Builder took too long to start. Try again."
-                : "Couldn’t open Manage Teams. Check picker.log for details.";
+                : "Couldn’t open Team Builder. Check picker.log for details.";
             retry.Show();
             retry.Focus();
         }
