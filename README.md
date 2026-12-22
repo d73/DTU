@@ -15,7 +15,11 @@ The import includes committed files only. Existing local profiles, credentials, 
 
 ## Launch DTU on Windows
 
-Double-click **DTU.vbs** at the repository root. It builds and opens the native Windows Forms launcher with the .NET 8 SDK. No AutoHotkey installation is needed. The script switches to `..\TermGrid\config` and opens profiles there directly, without importing them. Team Builder, startup scripts and logs use that same standalone TermGrid installation. For a direct shortcut after building, use `launcher\bin\Release\net8.0-windows\DTU.exe --standalone`. Run DTU.vbs again after updating the checkout.
+Double-click **DTU.vbs** to build the .NET 8 launcher and run the bundled TermGrid and aiChat. Close any standalone aiChat server first so port 8338 is available for the bundled server.
+
+On first launch, if DTU has no team registry, the launcher reads the sibling TermGrid registry, regenerates the profiles against the bundled templates, and imports per-team rules.txt files when present. External project paths are preserved. Source profiles are never modified. An existing DTU registry is never replaced. Conflicting profile files stop the import. Resolve the reported conflict and run DTU.vbs again. The launcher does not copy running sessions, agent scratch folders or chat history.
+
+For the old standalone installation, explicitly run launcher/bin/Release/net8.0-windows/DTU.exe --standalone.
 
 Running the EXE without arguments uses the bundled DTU installation. In this mode, use **Team Builder** to save a team if the list is empty. Reopen DTU after saving. The picker lists folders under `TermGrid\config\teams` containing both `start.jsonc` and `config.jsonc`. It checks the sibling `..\TermGrid\config\teams` folder next and offers to copy missing profiles. All boxes start unchecked. Choose **Copy selected** to copy complete team folders into DTU or **Skip** to continue. Existing DTU folders are never overwritten. Standalone originals stay untouched. Only DTU profiles appear in the launch list. Select with 1–9 or the arrow keys, then press Enter or double-click. Escape cancels before launch.
 

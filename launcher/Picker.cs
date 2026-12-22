@@ -27,7 +27,12 @@ internal sealed class Picker : Form
     {
         ApplicationConfiguration.Initialize();
         var root = Path.GetFullPath(@"..\..\..\..", AppContext.BaseDirectory);
-        try { Application.Run(new Picker(new Startup(root, args is ["--standalone"]))); }
+        try
+        {
+            var startup = new Startup(root, args is ["--standalone"]);
+            if (args is ["--import-profiles"]) startup.ImportProfiles().GetAwaiter().GetResult();
+            Application.Run(new Picker(startup));
+        }
         catch (Exception ex) { MessageBox.Show(ex.Message, "DTU startup", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
