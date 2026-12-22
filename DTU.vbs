@@ -3,7 +3,7 @@ Dim shell, fs, result, root, config
 Set shell = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
 root = fs.GetParentFolderName(WScript.ScriptFullName)
-config = fs.BuildPath(fs.GetParentFolderName(root), "TermGrid\config")
+config = fs.BuildPath(root, "TermGrid\config")
 If Not fs.FolderExists(config) Then
     MsgBox "Missing TermGrid configuration folder: " & config, 16, "DTU"
     WScript.Quit 1
@@ -17,4 +17,4 @@ If Err.Number <> 0 Or result <> 0 Then
 End If
 On Error GoTo 0
 shell.CurrentDirectory = config
-shell.Run """" & fs.BuildPath(root, "launcher\bin\Release\net8.0-windows\DTU.exe") & """ --standalone", 1, False
+shell.Run """" & fs.BuildPath(root, "launcher\bin\Release\net8.0-windows\DTU.exe") & """ --import-profiles", 1, False

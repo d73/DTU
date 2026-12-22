@@ -87,6 +87,18 @@ internal sealed class Startup(string root, bool standalone = false)
             throw new InvalidOperationException($"Startup failed (exit {child.ExitCode}).\r\n{await stdout}\r\n{await stderr}");
     }
 
+    public async Task ImportProfiles()
+    {
+        if (Standalone || File.Exists(Path.Combine(Config, "teams.jsonc"))) return;
+        var registry = Path.GetFullPath(@"..\TermGrid\config\teams.jsonc", root);
+        if (!File.Exists(registry)) return;
+        var python = Python();
+        python.ArgumentList.Add("-B");
+        python.ArgumentList.Add("-m");
+        python.ArgumentList.Add("backend.import_standalone");
+        await Run(python).ConfigureAwait(false);
+    }
+
     public async Task Launch(Team? team, bool chatFirst, nint window, Action<string> report)
     {
         var batch = Batch(team, chatFirst, window);
