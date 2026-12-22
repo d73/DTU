@@ -20,10 +20,11 @@ internal static class Checks
             if (Team.Find(startup.Config).Length != 0) throw new Exception("Expected empty picker");
             foreach (var name in new[] { "Zed", "A & B! %PATH%", "Incomplete" })
             {
-                var dir = Directory.CreateDirectory(Path.Combine(startup.Config, "teams", name));
+                var dir = Directory.CreateDirectory(Path.Combine(TeamImport.Destination(startup, name), "TermGrid"));
                 File.WriteAllText(Path.Combine(dir.FullName, "start.jsonc"), "{}");
                 if (name != "Incomplete") File.WriteAllText(Path.Combine(dir.FullName, "config.jsonc"), "{}");
             }
+            Directory.CreateDirectory(startup.Config);
             var teams = Team.Find(startup.Config);
             if (teams.Length != 2 || teams[1].Name != "Zed") throw new Exception("Team discovery");
             if (TeamImport.Missing(startup, teams).Length != 0) throw new Exception("Absent standalone");

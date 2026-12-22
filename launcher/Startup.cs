@@ -5,16 +5,26 @@ namespace DTU;
 
 internal record Team(string Name, string Relative, string Path)
 {
-    public static Team[] Find(string config)
+    public static string Profiles(string config) => System.IO.Path.GetFullPath(@"..\..\profiles", config);
+
+    public static Team[] Find(string config, bool importSource = false)
     {
-        var teams = System.IO.Path.Combine(config, "teams");
+        var teams = importSource ? System.IO.Path.Combine(config, "teams") : Profiles(config);
         if (!Directory.Exists(teams)) return [];
         return Directory.EnumerateDirectories(teams)
+            .Where(dir => !File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))
+            .Where(dir => importSource || System.Text.RegularExpressions.Regex.IsMatch(
+                System.IO.Path.GetFileName(dir), @"^.+ \[team-[0-9a-f]{20}\]$"))
+            .Select(dir => importSource ? dir : System.IO.Path.Combine(dir, "TermGrid"))
             .Where(dir => File.Exists(System.IO.Path.Combine(dir, "config.jsonc")))
             .Select(dir => System.IO.Path.Combine(dir, "start.jsonc"))
             .Where(File.Exists)
-            .Select(file => new Team(Directory.GetParent(file)!.Name,
-                System.IO.Path.GetRelativePath(config, file), file))
+            .Select(file => {
+                var folder = Directory.GetParent(file)!;
+                var name = importSource ? folder.Name : folder.Parent!.Name;
+                if (!importSource) name = name[..name.LastIndexOf(" [team-", StringComparison.Ordinal)];
+                return new Team(name, System.IO.Path.GetRelativePath(teams, file), file);
+            })
             .OrderBy(team => team.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 }

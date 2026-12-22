@@ -23,11 +23,16 @@ On first launch, if DTU has no team registry, the launcher reads the sibling Ter
 
 Profile imports include saved TermGrid preferences and the active workspace and maximized panes for matching layout revisions. DTU also checks previously imported teams once for missing settings. Existing DTU layout sessions take precedence.
 
-The first settings import merges the Team Builder model catalog and copies missing TermGrid themes. Each managed team owns its aiChat settings, server configuration, channels, rules, Jobs, messages, uploads and logs under `profiles/<profile-id>/aiChat/`. The profile ID is the `profile` field of the generated start.jsonc and is derived from the team name. Keep the profile folder when backing up or moving a team. A newly generated name can produce a different ID. Data remains until explicitly removed.
+DTU stores each team under `profiles/<team name> [<team ID>]/`. For example, `profiles/X-Men [team-236bd892a890935fd4d1]/` contains two folders.
 
-First launch creates an independent config.toml from the bundled template and starts with empty room preferences. The running room reads and saves its own config/settings.json. There is no global preference merge. Browser-only site storage can reset when the port changes.
+- `TermGrid/` holds start.jsonc, config.jsonc, member instructions, optional rules.txt and saved workspace preferences in layout-session.json.
+- `aiChat/` holds the team’s own configuration, settings, channels, rules, Jobs, messages, uploads and logs.
 
-Choose **Deploy** beside a saved team. Continue without a project or select a folder and review access. DTU opens the startup progress window directly. Use `DTU.exe --picker` for the previous profile picker and optional imports. The launcher uses the team folder under `TermGrid/config/teams` containing both start.jsonc and config.jsonc.
+Renaming a team preserves its ID and moves its room and saved preferences. Back up the full profile folder and the shared Team Builder registry at `TermGrid/config/teams.jsonc`. The first settings import merges the Team Builder model catalog and copies missing TermGrid themes.
+
+Each new DTU profile gets an independent config.toml from the bundled template and starts with empty room preferences. The running room reads and saves its own config/settings.json. There is no global preference merge. Browser-only site storage can reset when the port changes.
+
+Choose **Deploy** beside a saved team. Continue without a project or select a folder and review access. DTU opens the startup progress window directly. Use `DTU.exe --picker` for the previous profile picker and optional imports. The launcher discovers profiles with both TermGrid/start.jsonc and TermGrid/config.jsonc.
 
 The launcher starts aiChat on Windows-assigned loopback web and MCP ports. It verifies the profile, PID and ports before passing them to TermGrid. Use `termgrid://aichat` for a saved chat workspace. Unchecking **Open aiChat as the first workspace** changes workspace order only. Install Python 3.12+ and follow each component's setup instructions.
 

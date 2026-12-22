@@ -2,19 +2,25 @@ namespace DTU;
 
 internal static class TeamImport
 {
+    internal static string Destination(Startup startup, string name)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name));
+        return Path.Combine(Team.Profiles(startup.Config), $"{name} [team-{Convert.ToHexString(hash)[..20].ToLowerInvariant()}]");
+    }
+
     public static Team[] Missing(Startup startup, Team[] local)
     {
         var names = local.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var source = Path.GetFullPath(@"..\..\TermGrid\config", startup.Grid);
-        return Team.Find(source).Where(team => names.Add(team.Name) &&
-            !Path.Exists(Path.Combine(startup.Config, "teams", team.Name))).ToArray();
+        return Team.Find(source, importSource: true).Where(team => names.Add(team.Name) &&
+            !Path.Exists(Destination(startup, team.Name))).ToArray();
     }
 
     public static void Copy(Startup startup, Team team)
     {
         var source = new DirectoryInfo(Path.GetDirectoryName(team.Path)!);
-        var teams = Path.Combine(startup.Config, "teams");
-        var destination = Path.Combine(teams, source.Name);
+        var teams = Team.Profiles(startup.Config);
+        var destination = Destination(startup, team.Name);
         if (Path.Exists(destination)) throw new IOException("A folder or file with this name already exists.");
         Directory.CreateDirectory(teams);
         if (File.GetAttributes(teams).HasFlag(FileAttributes.ReparsePoint))
@@ -24,9 +30,10 @@ internal static class TeamImport
         var staging = Path.Combine(startup.Config, $".import-{Guid.NewGuid():N}");
         try
         {
-            CopyFolder(source, staging);
-            if (!File.Exists(Path.Combine(staging, "start.jsonc")) ||
-                !File.Exists(Path.Combine(staging, "config.jsonc")))
+            var grid = Path.Combine(staging, "TermGrid");
+            CopyFolder(source, grid);
+            if (!File.Exists(Path.Combine(grid, "start.jsonc")) ||
+                !File.Exists(Path.Combine(grid, "config.jsonc")))
                 throw new IOException("The profile is incomplete.");
             Directory.Move(staging, destination);
         }
