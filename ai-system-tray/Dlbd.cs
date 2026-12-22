@@ -13,7 +13,7 @@ static class Dlbd
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        return await Providers.RunExecutable(executable, "set-ai-usage", async (p, ct) => {
+        return await CommandRunner.RunExecutable(executable, "set-ai-usage", async (p, ct) => {
             var response = p.StandardOutput.ReadToEndAsync(ct);
             await p.StandardInput.WriteAsync(payload.AsMemory(), ct);
             p.StandardInput.Close();

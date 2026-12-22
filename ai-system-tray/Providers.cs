@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -35,34 +34,6 @@ static class Providers
         catch { return null; }
     }
 
-    static async Task<T> Run<T>(string name, string args, Func<Process,CancellationToken,Task<T>> action, CancellationToken stop)
-    {
-        var exe = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')
-            .Select(p => p.Trim().Trim('"')).Where(Path.IsPathFullyQualified)
-            .Select(p => Path.Combine(p, name + ".exe")).FirstOrDefault(File.Exists)
-            ?? throw new FileNotFoundException(name + ".exe missing");
-        return await RunExecutable(exe, args, action, stop);
-    }
-
-    internal static async Task<T> RunExecutable<T>(string exe, string args,
-        Func<Process,CancellationToken,Task<T>> action, CancellationToken stop)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        using var p = Process.Start(new ProcessStartInfo(exe, args) {
-            WorkingDirectory = Home, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false)
-        })!;
-        p.BeginErrorReadLine();
-        try { return await action(p, timeout.Token); }
-        finally
-        {
-            try { if (!p.HasExited) p.Kill(true); }
-            catch (InvalidOperationException) { }
-        }
-    }
-
     internal static async Task<string> FormatUsageAsync(string raw)
     {
         JsonDocument document;
@@ -72,7 +43,7 @@ static class Providers
         using (document)
         using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5))) {
             try {
-                return await Run("jq", "-M .", async (p, ct) => {
+                return await CommandRunner.Run("jq", "-M .", async (p, ct) => {
                     var output = p.StandardOutput.ReadToEndAsync(ct);
                     await p.StandardInput.WriteAsync(raw.AsMemory(), ct);
                     p.StandardInput.Close();
@@ -89,7 +60,7 @@ static class Providers
     }
 
     static Task<string> Command(string name, string args, CancellationToken stop, UsageCapture? usage = null) =>
-        Run(name, args, async (p, ct) => {
+        CommandRunner.Run(name, args, async (p, ct) => {
             if (usage != null) usage.Command = $"{name} {args}";
             p.StandardInput.Close();
             var output = await p.StandardOutput.ReadToEndAsync(ct);
@@ -103,7 +74,7 @@ static class Providers
     {
         var r = id switch {
             "Claude" => await Claude(stop,usage),
-            "Codex" => await Run("codex", "app-server", (p,ct) => Codex(p,ct,usage), stop),
+            "Codex" => await CommandRunner.Run("codex", "app-server", (p,ct) => Codex(p,ct,usage), stop),
             _ => await Gemini(stop,usage)
         };
         if ((r.Session == null && r.Week == null) ||
