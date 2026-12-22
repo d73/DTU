@@ -175,9 +175,14 @@ sealed class Manager(Journal db, string root)
         db.Save(r);
     }
 
+    readonly DtuReports dtu = new();
+
+    public string Report(string[] args) => args is [DtuReports.Command or DtuReports.Query, ..]
+        ? dtu.Handle(args) : AiReports.Handle(db, args);
+
     public string Handle(string[] a)
     {
-        if (a is [AiReports.Command, ..]) return AiReports.Handle(db, a);
+        if (a is [AiReports.Command or DtuReports.Command or DtuReports.Query, ..]) return Report(a);
         if (a is ["reload"]) return Reload();
         if (a is ["status"]) return config + " | " + string.Join(" / ", active.Values.Select(r => r.Report()));
         if (a.Length < 3 || a.Any(v => v == null || !Valid(v))) return "error invalid request";

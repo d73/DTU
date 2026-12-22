@@ -11,7 +11,8 @@ if (options.Count >= 2 && options[0] == "--root")
     options.RemoveRange(0, 2);
 }
 if (options is ["help", ..]) return CommandHelp.Show(options);
-bool isReport = options is [AiReports.Command, ..];
+bool isReport = options is [AiReports.Command or DtuReports.Command, ..];
+bool queryDtu = options is [DtuReports.Query];
 var pipe = "daemon-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(root).ToUpperInvariant())));
 try
 {
@@ -34,7 +35,7 @@ try
         return service.ExitCode;
     }
     if (options.Count == 0) { Console.Error.WriteLine("Expected a command. Run daemon help."); return 2; }
-    if (isReport && options.Count == 1)
+    if (options is [AiReports.Command])
     {
         Console.InputEncoding = new UTF8Encoding(false, true);
         var buffer = new char[DaemonHost.MaxRequest];
@@ -47,14 +48,14 @@ try
         Console.WriteLine(AiReports.Error("too_large", "The encoded report exceeds 64 KiB. Split it into smaller provider batches."));
         return 1;
     }
-    using var client = await ConnectAsync(pipe, isReport);
+    using var client = await ConnectAsync(pipe, isReport || queryDtu);
     await client.WriteAsync(frame);
     using var reader = new StreamReader(client);
     var response = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
     if (isReport && response != AiReports.Success && response?.StartsWith("{\"ok\":false,") != true)
-        response = AiReports.Error("unexpected_reply", "DLBD did not confirm the write. Check that the running host supports quota reports.");
+        response = AiReports.Error("unexpected_reply", "DLBD did not confirm the write. Check that the running host supports the requested report.");
     Console.WriteLine(response);
-    bool success = isReport ? response == AiReports.Success : response != null && !response.StartsWith("error");
+    bool success = queryDtu ? response?.StartsWith('[') == true : isReport ? response == AiReports.Success : response != null && !response.StartsWith("error");
     return success ? 0 : 1;
 }
 catch (Exception ex)

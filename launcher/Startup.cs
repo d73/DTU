@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace DTU;
 
@@ -18,10 +19,9 @@ internal record Team(string Name, string Relative, string Path)
     }
 }
 
-internal sealed class Startup(string root, bool standalone = false)
+internal sealed class Startup(string root)
 {
-    public bool Standalone => standalone;
-    public string Grid => standalone ? Path.GetFullPath(@"..\TermGrid", root) : Path.Combine(root, "TermGrid");
+    public string Grid => Path.Combine(root, "TermGrid");
     public string Config => Path.Combine(Grid, "config");
     public string Logs => Path.Combine(Grid, "logs");
     public string History => Path.Combine(Logs, "last-picker-profile.txt");
@@ -89,7 +89,6 @@ internal sealed class Startup(string root, bool standalone = false)
 
     public async Task ImportProfiles(params string[] copied)
     {
-        if (Standalone) return;
         var registry = Path.GetFullPath(@"..\TermGrid\config\teams.jsonc", root);
         if (copied.Length == 0 && (!File.Exists(registry) ||
             (File.Exists(Path.Combine(Config, "teams.jsonc")) &&
@@ -105,6 +104,15 @@ internal sealed class Startup(string root, bool standalone = false)
     public async Task Launch(Team? team, bool chatFirst, nint window, Action<string> report)
     {
         var batch = Batch(team, chatFirst, window);
+        var handoff = Directory.CreateTempSubdirectory("DTU-");
+        try { await LaunchTeam(team, batch, handoff.FullName, report); }
+        finally { handoff.Delete(true); }
+    }
+
+    private async Task LaunchTeam(Team? team, ProcessStartInfo batch, string folder, Action<string> report)
+    {
+        var chatFile = Path.Combine(folder, "chat.json");
+        var gridFile = Path.Combine(folder, "grid.json");
         if (team != null)
         {
             var python = Python();
@@ -113,6 +121,8 @@ internal sealed class Startup(string root, bool standalone = false)
             {
                 foreach (var arg in new[] { "-B", "-m", "backend.picker", "--config", team.Path, "--output", output })
                     python.ArgumentList.Add(arg);
+                python.ArgumentList.Add("--endpoint");
+                python.ArgumentList.Add(chatFile);
                 var consumed = 0;
                 void ReadProgress() {
                     try
@@ -126,10 +136,40 @@ internal sealed class Startup(string root, bool standalone = false)
                 }
                 try { await Run(python, ReadProgress); }
                 finally { ReadProgress(); }
+                batch.Environment["DTU_CHAT_ENDPOINT"] = File.ReadAllText(chatFile);
+                batch.Environment["DTU_GRID_REPORT"] = gridFile;
             }
             finally { File.Delete(output); }
         }
         report(team == null ? "Opening Team Builder…" : "Opening TermGrid…");
         await Run(batch);
+        if (team == null) return;
+        var timeout = Stopwatch.StartNew();
+        while (!File.Exists(gridFile))
+        {
+            if (timeout.Elapsed > TimeSpan.FromSeconds(90))
+                throw new TimeoutException("TermGrid did not report its endpoint. Check the TermGrid launcher log.");
+            await Task.Delay(100);
+        }
+        using var chat = JsonDocument.Parse(File.ReadAllText(chatFile));
+        using var grid = JsonDocument.Parse(File.ReadAllText(gridFile));
+        int chatPort = chat.RootElement.GetProperty("port").GetInt32();
+        int chatPid = chat.RootElement.GetProperty("pid").GetInt32();
+        int gridPort = grid.RootElement.GetProperty("port").GetInt32();
+        int gridPid = grid.RootElement.GetProperty("pid").GetInt32();
+        if (grid.RootElement.GetProperty("chatPort").GetInt32() != chatPort)
+            throw new InvalidOperationException("TermGrid connected to a different aiChat port.");
+        report($"TermGrid PID {gridPid} ready on port {gridPort}");
+        var daemon = Hidden(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DLBD", "daemon.exe"));
+        foreach (var arg in new[] { "set-dtu", team.Name, chatPid.ToString(), chatPort.ToString(), gridPid.ToString(), gridPort.ToString() })
+            daemon.ArgumentList.Add(arg);
+        try { await Run(daemon); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            var warning = $"DTU started, but DLBD registration failed for {team.Name}. {ex.Message}";
+            report(warning);
+            Directory.CreateDirectory(Logs);
+            File.AppendAllText(Log, $"{DateTime.Now:u} {warning}{Environment.NewLine}");
+        }
     }
 }

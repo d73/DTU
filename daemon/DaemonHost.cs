@@ -25,7 +25,7 @@ static class DaemonHost
             if (ready == controls.Ready)
                 await controls.Reply(buffer, manager.Handle);
             else if (ready == reports.Ready)
-                await reports.Reply(buffer, request => AiReports.Handle(journal, request));
+                await reports.Reply(buffer, manager.Report);
         }
     }
 

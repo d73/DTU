@@ -40,6 +40,30 @@ try
         using var reader = new StreamReader(probe);
         if (reader.ReadLine()?.Contains("invalid_request") != true) throw new Exception("Control command accepted");
     }
+    async Task<string?> Dtu(params string[] fields)
+    {
+        using var client = new NamedPipeClientStream(".", pipe + "-reports", PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(3000);
+        await client.WriteAsync(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(fields) + "\n"));
+        using var reader = new StreamReader(client);
+        return await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+    using (var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+        Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /q") {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true
+        })!)
+    {
+        var pid = Environment.ProcessId.ToString();
+        var other = helper.Id.ToString();
+        if (await Dtu("set-dtu", "Team A", pid, "52001", other, "52002") != AiReports.Success ||
+            (await Dtu("dtu-status"))?.Contains("Team A") != true ||
+            await Dtu("set-dtu", "Team A", pid, "52002", other, "52002") == AiReports.Success)
+            throw new Exception("DTU endpoint report");
+        helper.StandardInput.Close();
+        await helper.WaitForExitAsync();
+        if (await Dtu("dtu-status") != "[]") throw new Exception("Stale DTU process");
+    }
+    Console.WriteLine("PASS DTU team registration, invalid ports and stale process removal");
     const string sample = """{"time":1700000000,"AI":"example","CurrentModel":"demo","CurrentEffort":"high","5hUsed":0,"5hResets":1700000100,"WeeklyUsed":100,"WeeklyResets":1700010000}""";
     async Task Submit(string batch, string? expected = null, bool control = false)
     {

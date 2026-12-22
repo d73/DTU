@@ -29,7 +29,7 @@ internal sealed class Picker : Form
         var root = Path.GetFullPath(@"..\..\..\..", AppContext.BaseDirectory);
         try
         {
-            var startup = new Startup(root, args is ["--standalone"]);
+            var startup = new Startup(root);
             if (args is ["--import-profiles"]) startup.ImportProfiles().GetAwaiter().GetResult();
             Application.Run(new Picker(startup));
         }
@@ -87,7 +87,7 @@ internal sealed class Picker : Form
         launch.Enabled = false;
         AcceptButton = launch;
         Shown += (_, _) => {
-            var teams = startup.Standalone ? Team.Find(startup.Config) : ImportDialog.Offer(startup, this);
+            var teams = ImportDialog.Offer(startup, this);
             string last = "";
             try { last = File.ReadAllText(startup.History).Trim(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             foreach (var team in teams)

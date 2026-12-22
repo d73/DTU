@@ -15,19 +15,21 @@ The import includes committed files only. Existing local profiles, credentials, 
 
 ## Launch DTU on Windows
 
-Double-click **DTU.vbs** to build the .NET 8 launcher and run the bundled TermGrid and aiChat. Close any standalone aiChat server first so port 8338 is available for the bundled server.
+Double-click **DTU.vbs** to build the .NET 8 launcher and run the bundled TermGrid and aiChat.
 
 On first launch, if DTU has no team registry, the launcher reads the sibling TermGrid registry, regenerates the profiles against the bundled templates, and imports per-team rules.txt files when present. External project paths are preserved. Source profiles are never modified. An existing DTU registry is never replaced. Conflicting profile files stop the import. Resolve the reported conflict and run DTU.vbs again. The launcher does not copy running sessions, agent scratch folders or chat history.
 
 Profile imports include saved TermGrid preferences and the active workspace and maximized panes for matching layout revisions. DTU also checks previously imported teams once for missing settings. Existing DTU layout sessions take precedence.
 
-The first settings import merges the Team Builder model catalog, copies missing CSS themes for both apps and imports shared aiChat preferences such as fonts, colors, sounds and toolbar order. Standalone values take precedence for those shared preferences. DTU backs up an existing aiChat settings file as `aiChat/config/settings.json.pre-dtu-import` before changing it. Later launches preserve DTU edits. Channels, work folders, credentials and browser storage stay local. You may need to select a custom theme again in the new browser profile.
+The first settings import merges the Team Builder model catalog and copies missing TermGrid themes. Each managed team owns its aiChat settings, server configuration, channels, rules, Jobs, messages, uploads and logs under `profiles/<profile-id>/aiChat/`. The profile ID is the `profile` field of the generated start.jsonc and is derived from the team name. Keep the profile folder when backing up or moving a team. A newly generated name can produce a different ID. Data remains until explicitly removed.
 
-For the old standalone installation, explicitly run launcher/bin/Release/net8.0-windows/DTU.exe --standalone.
+First launch creates an independent config.toml from the bundled template and starts with empty room preferences. The running room reads and saves its own config/settings.json. There is no global preference merge. Browser-only site storage can reset when the port changes.
 
 Running the EXE without arguments uses the bundled DTU installation. In this mode, use **Team Builder** to save a team if the list is empty. Reopen DTU after saving. The picker lists folders under `TermGrid\config\teams` containing both `start.jsonc` and `config.jsonc`. It checks the sibling `..\TermGrid\config\teams` folder next and offers to copy missing profiles. All boxes start unchecked. Choose **Copy selected** to copy complete team folders into DTU or **Skip** to continue. Existing DTU folders are never overwritten. Standalone originals stay untouched. Only DTU profiles appear in the launch list. Select with 1–9 or the arrow keys, then press Enter or double-click. Escape cancels before launch.
 
-The picker checks aiChat on port 8338, starts the aiChat beside the selected TermGrid installation if needed, and waits for readiness before starting TermGrid. Unchecking **Open aiChat as the first workspace** changes workspace order only. Install Python 3.12+ and follow each component's setup instructions. Startup failures offer Back, Retry and a log in `TermGrid\logs\picker.log`.
+The picker starts aiChat on Windows-assigned loopback web and MCP ports. It verifies the profile, PID and ports before passing them to TermGrid. Use `termgrid://aichat` for a saved chat workspace. Unchecking **Open aiChat as the first workspace** changes workspace order only. Install Python 3.12+ and follow each component's setup instructions.
+
+After TermGrid confirms the chat port and reports its own service PID and port, the launcher registers the pair with DLBD. Run `& "C:\Program Files\DLBD\daemon.exe" dtu-status` to inspect registrations. Reporting failures go to `TermGrid/logs/picker.log` and leave both applications running. TermGrid permits one active team per installation.
 
 From the repository root, run `dotnet run --project launcher/tests/Checks.csproj -- python.exe` to check the picker with disposable profiles and a hidden window.
 

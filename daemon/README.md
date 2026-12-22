@@ -76,3 +76,8 @@ Field errors include a zero-based index. Storage failures use `storage_error`. I
 After committing a valid batch, DLBD writes one UTF-8 JSON object per provider in `C:\temp\ai-usage-data`. For example, a record with `"AI":"Codex"` replaces `Codex.json`. Each file contains the most recently accepted object for that provider, including null fields. Providers omitted from the batch keep their existing files. SQLite retains the full history. A custom `--root` keeps the folder under that root for isolation.
 
 Provider names must be safe Windows file stems of at most 128 characters. DLBD rejects paths, reserved device names, surrounding spaces and trailing periods before saving the batch. Each replacement is atomic within its own file. A failure after journal commit returns `export_error`. Some files in a multi-provider batch may already have been replaced. Resubmitting also adds another journal entry.
+
+
+### DTU registrations
+
+The launcher submits `daemon.exe set-dtu "Team name" <chat-pid> <chat-port> <grid-pid> <grid-port>` on the reporting pipe after verifying both endpoints. Use `daemon.exe dtu-status` to read the JSON array. DLBD records the reported ports and checks both process start times to detect exited or replaced processes. It does not take control of either process. A later report replaces the registration for the same team or process. Entries are kept in memory, pruned on report or query, and cleared by a service restart.
