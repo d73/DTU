@@ -40,7 +40,11 @@ Run these from PowerShell with Git for Windows installed. Omit the component to 
 | `.\sync.bat -Branch dtu/sync` | Publish outgoing changes to review branches instead. |
 | `.\sync.bat aiChat -Branch dtu/chat-fix` | Choose a separate review branch for one component. |
 
-Commit or stash edits before importing or exporting. Status compares against child main, so a pending review stays outgoing until merged. All imports must succeed before publishing begins. Clean merges are exported automatically. Review the resulting commits and push DTU separately. A failed sync stops at the first error and earlier successful operations remain in place. Resolve any merge conflicts or use `git merge --abort` for the current merge before retrying.
+Commit or stash edits before importing or exporting. Both scripts check components in parallel with one worker per repository. Status compares against child main, so a pending review stays outgoing until merged.
+
+Sync merges incoming changes one at a time because all components share the DTU working tree. It rechecks the components after merging. If any check or merge fails, no pushes start. Resolve conflicts or use `git merge --abort` for the current merge before retrying.
+
+Outgoing pushes run in parallel. Sync waits for them all and reports failures by component. Successful pushes and completed merges remain in place. Review the resulting commits and push DTU separately.
 
 If an older DTU checkout points to a local daemon repository, run `git remote set-url daemon https://github.com/d73/daemon.git` once. Direct pushes to local main branches are blocked. If GitHub requires a PR, rerun sync for that component with `-Branch dtu/sync`.
 

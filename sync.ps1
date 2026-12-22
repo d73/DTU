@@ -13,28 +13,71 @@ function Invoke-RepoGit {
     $output
 }
 
-function Test-Ancestor($Older, $Newer) {
+function Test-Ancestor {
+    param($Older, $Newer)
     & git merge-base --is-ancestor $Older $Newer
     if ($LASTEXITCODE -gt 1) { throw 'Cannot compare component histories.' }
     return ($LASTEXITCODE -eq 0)
 }
 
+function Invoke-RepoWorkers($items, [scriptblock]$work, $target) {
+    # Windows PowerShell 5.1 supports independent runspaces without extra modules.
+    $jobs = @()
+    $failures = @()
+    try {
+        foreach ($item in $items) {
+            $ps = [powershell]::Create()
+            $job = @{ Shell = $ps; Prefix = $item.Prefix }
+            $jobs += $job
+            $null = $ps.AddScript("function Invoke-RepoGit { ${function:Invoke-RepoGit} }
+                function Test-Ancestor { ${function:Test-Ancestor} }")
+            $null = $ps.AddScript($work.ToString()).AddArgument($PSScriptRoot).AddArgument($item).AddArgument($target)
+            $job.Pending = $ps.BeginInvoke()
+        }
+        # Always drain every worker, including pushes that finish after another fails.
+        foreach ($job in $jobs) {
+            try {
+                $job.Shell.EndInvoke($job.Pending)
+            } catch {
+                $failures += "$($job.Prefix): $($_.Exception.GetBaseException().Message)"
+            } finally {
+                foreach ($line in $job.Shell.Streams.Error) {
+                    [Console]::Error.WriteLine("[$($job.Prefix)] $line")
+                }
+            }
+        }
+        if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
+    } finally {
+        foreach ($job in $jobs) { $job.Shell.Dispose() }
+    }
+}
+
 function Get-SyncPlan($head) {
-    foreach ($prefix in 'TermGrid','aiChat','ai-system-tray','daemon') {
+    $items = foreach ($prefix in 'TermGrid','aiChat','ai-system-tray','daemon') {
         if ($Component -ne 'all' -and $Component -ne $prefix) { continue }
-        $remote = $prefix.ToLowerInvariant()
         Write-Host "Checking $prefix..."
+        [pscustomobject]@{Prefix=$prefix}
+    }
+    Invoke-RepoWorkers $items {
+        param($root, $item, $head)
+        Set-Location -LiteralPath $root -ErrorAction Stop
+        $prefix = $item.Prefix
+        $remote = $prefix.ToLowerInvariant()
         Invoke-RepoGit remote get-url $remote | Out-Null
-        Invoke-RepoGit fetch --quiet --no-tags $remote refs/heads/main
-        $tip = Invoke-RepoGit rev-parse FETCH_HEAD
+        # FETCH_HEAD is shared by all remotes in the DTU checkout.
+        $ref = "refs/remotes/$remote/main"
+        Invoke-RepoGit fetch --quiet --no-tags --no-write-fetch-head --no-auto-maintenance $remote "+refs/heads/main:$ref" | Out-Null
+        $tip = Invoke-RepoGit rev-parse --verify $ref
         $split = Invoke-RepoGit subtree split --quiet "--prefix=$prefix" $head
         $state = if ((Invoke-RepoGit rev-parse "$tip^{tree}") -eq (Invoke-RepoGit rev-parse "${head}:$prefix")) {
             'In sync'
         } elseif (Test-Ancestor $tip $split) { 'Outgoing' }
         elseif (Test-Ancestor $split $tip) { 'Incoming' }
         else { 'Diverged' }
-        Write-Host ("{0,-16} {1,-10} DTU {2}  child main {3}" -f $prefix,$state,$split.Substring(0,8),$tip.Substring(0,8))
         [pscustomobject]@{Prefix=$prefix; Remote=$remote; Tip=$tip; Split=$split; State=$state}
+    } $head | ForEach-Object {
+        Write-Host ("{0,-16} {1,-10} DTU {2}  child main {3}" -f $_.Prefix,$_.State,$_.Split.Substring(0,8),$_.Tip.Substring(0,8))
+        $_
     }
 }
 
@@ -87,8 +130,12 @@ try {
     }
     foreach ($item in $exports) {
         Write-Host "Publishing $($item.Prefix) to $($item.Remote)/$Branch"
-        Invoke-RepoGit push $item.Remote "$($item.Split):refs/heads/$Branch"
     }
+    Invoke-RepoWorkers $exports {
+        param($root, $item, $branch)
+        Set-Location -LiteralPath $root -ErrorAction Stop
+        Invoke-RepoGit push $item.Remote "$($item.Split):refs/heads/$Branch"
+    } $Branch
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
