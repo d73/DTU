@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="54 34 428 428" width="512" height="512" role="img" aria-label="Derek Teams Up">
+  <style>@media (prefers-color-scheme: dark) { path[fill] { fill: #FC424D } g { fill: #2EB7FD } }</style>
+  <path fill="#C8103E" fill-rule="evenodd" d="M73.5 85.5H173C240 85.5 291 115 313 170L248.5 333.5A56 56 0 0 0 213.5 386Q195 390 173 390H73.5Z M138 146H172C228 146 258 182 258 239S228 332 172 332H138Z"/>
+  <g fill="#006EC4">
+    <path d="M364 80L462.5 67 323 340 270.5 318Z"/>
+    <circle cx="269.5" cy="386" r="43.5"/>
+  </g>
+</svg>
