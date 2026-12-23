@@ -15,11 +15,11 @@ The import includes committed files only. Existing local profiles, credentials, 
 
 ## Launch DTU on Windows
 
-Double-click **DTU.vbs** to open Team Builder in the first TermGrid workspace. The script builds the .NET 8 launcher when missing or outdated.
+Double-click **DTU.pyw** to open Team Builder in the first TermGrid workspace. Use Python 3.12+ with .pyw associated with pythonw, Tk for build progress, the .NET 8 SDK and the WebView2 Runtime. A missing or outdated launcher shows progress while it builds. Warm launches go straight to startup feedback and then Manage Teams.
 
 Create a team, edit its roster, rename it, or delete it here. Rename keeps the profile ID and project links. Delete keeps agent records, chat data and project folders.
 
-On first launch, if DTU has no team registry, the launcher reads the sibling TermGrid registry, regenerates the profiles against the bundled templates, and imports per-team rules.txt files when present. External project paths are preserved. Source profiles are never modified. An existing DTU registry is never replaced. Conflicting profile files stop the import. Resolve the reported conflict and run DTU.vbs again. The launcher does not copy running sessions, agent scratch folders or chat history.
+On first launch, if DTU has no team registry, the launcher reads the sibling TermGrid registry, regenerates the profiles against the bundled templates, and imports per-team rules.txt files when present. External project paths are preserved. Source profiles are never modified. An existing DTU registry is never replaced. Conflicting profile files stop the import. Resolve the reported conflict and run DTU.pyw again. The launcher does not copy running sessions, agent scratch folders or chat history.
 
 Profile imports include saved TermGrid preferences and the active workspace and maximized panes for matching layout revisions. DTU also checks previously imported teams once for missing settings. Existing DTU layout sessions take precedence.
 
@@ -47,7 +47,7 @@ Build the optional tracer from the repository root in a normal terminal with `do
    ```powershell
    .\tools\ProcessTrace\bin\Release\net8.0-windows\ProcessTrace.exe --commands
    ```
-2. Wait for “Tracing DTU”. Open `DTU.vbs` normally from Explorer. Deploy and close the same team several times. After each close, wait for shutdown and at least one 10-second sample.
+2. Wait for “Tracing DTU”. Open `DTU.pyw` normally from Explorer. Deploy and close the same team several times. After each close, wait for shutdown and at least one 10-second sample.
 3. Press Ctrl+C in the tracer. Check the remaining processes and changes since their first sample. Look for more survivors after each cycle or sustained growth in handles, threads or private memory. A surviving child can be intentional.
 
 The tracer follows existing and new DTU.exe trees in the current Windows session. Append space-separated PIDs to include other **already running** roots, such as a detached workspace whose launcher has exited. For a single non-admin inventory, add `--snapshot`. A snapshot cannot recover past exits. Processes started independently by services or reused outside the tree are outside automatic coverage.
