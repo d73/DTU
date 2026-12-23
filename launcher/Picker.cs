@@ -106,7 +106,7 @@ internal sealed class Picker : Form
             chat.Checked = Environment.GetEnvironmentVariable("DTU_CHAT_FIRST") != "0";
             picker.Hide();
             feedback.Show();
-            status.Text = $"Starting {deploy?.Name ?? "DTU"}…";
+            status.Text = $"Starting {deploy?.Name ?? "DTU"}...";
             foreach (Control control in feedback.Controls) control.Visible = control == status;
             Shown += async (_, _) => await Start(deploy);
             return;
@@ -168,7 +168,7 @@ internal sealed class Picker : Form
         feedback.Show();
         AcceptButton = null;
         foreach (Control control in feedback.Controls) control.Visible = control == status;
-        status.Text = $"Starting {team?.Name ?? "Team Builder"}â€¦\r\n";
+        status.Text = $"Starting {team?.Name ?? "Team Builder"}...\r\n";
         try
         {
             Refresh();

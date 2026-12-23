@@ -56,7 +56,7 @@ internal static class Checks
                     Thread.Sleep(10);
                 }
                 var panel = feedback.Controls.OfType<Panel>().Single(c => c.Visible);
-                if (!panel.Controls.OfType<TextBox>().Single().Text.Contains("Starting Team Builder") ||
+                if (!panel.Controls.OfType<TextBox>().Single().Text.Contains("Starting Team Builder...") ||
                     !panel.Controls.OfType<Button>().Any(b => b.Text == "Retry" && b.Visible) ||
                     panel.Controls.OfType<Button>().Any(b => b.Text == "Back" && b.Visible))
                     throw new Exception("Workspace startup feedback");

@@ -7,7 +7,7 @@ internal sealed class BuilderWindow : Form
 {
     private readonly Label status = new() {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-        Font = new Font("Segoe UI", 16), Text = "Opening Team Builder…"
+        Font = new Font("Segoe UI", 16), Text = "Opening Team Builder..."
     };
     private readonly Button retry = new() { Text = "Retry", Visible = false, AutoSize = true };
     private readonly Startup startup;
@@ -60,7 +60,7 @@ internal sealed class BuilderWindow : Form
     private async Task Start()
     {
         retry.Hide();
-        status.Text = "Preparing Team Builder…";
+        status.Text = "Preparing Team Builder...";
         try
         {
             page = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor,
@@ -74,11 +74,11 @@ internal sealed class BuilderWindow : Form
             if (IsDisposed) return;
             if (import)
             {
-                status.Text = "Checking team profiles…";
+                status.Text = "Checking team profiles...";
                 await startup.ImportProfiles();
                 if (IsDisposed) return;
             }
-            status.Text = "Starting Team Builder…";
+            status.Text = "Starting Team Builder...";
             var id = Guid.NewGuid().ToString("N");
             server = startup.StartBuilder(id);
             var ready = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -97,7 +97,7 @@ internal sealed class BuilderWindow : Form
             await Task.WhenAll(web.WaitAsync(timeout.Token), ready.Task.WaitAsync(timeout.Token));
             var home = $"http://127.0.0.1:{await ready.Task}/";
             if (IsDisposed) return;
-            status.Text = "Loading Team Builder…";
+            status.Text = "Loading Team Builder...";
             var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             page.NavigationStarting += (_, e) => e.Cancel = e.Uri != home;
             page.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;

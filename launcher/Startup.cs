@@ -86,7 +86,7 @@ internal sealed class Startup(string root)
         var exe = Path.Combine(target, "TermGrid.exe");
         if (!File.Exists(exe))
         {
-            report("Building the workspace window…");
+            report("Building the workspace window...");
             // Publish only complete builds. Simultaneous launches can race safely.
             var staging = Directory.CreateDirectory(Path.Combine(cache, Guid.NewGuid().ToString("N")));
             try
@@ -112,7 +112,7 @@ internal sealed class Startup(string root)
             ?? Path.Combine(Grid, @"data\.venv\Scripts\pythonw.exe");
         if (!File.Exists(runtime) || File.Exists(Path.Combine(Grid, @"data\.termgrid-setup-pending")))
         {
-            report("Installing TermGrid dependencies. This can take a few minutes…");
+            report("Installing TermGrid dependencies. This can take a few minutes...");
             var install = Python(setup: true);
             install.Environment["DTU_SETUP_ONLY"] = "1";
             install.Environment["TERMGRID_INTERACTIVE"] = "0";
@@ -127,10 +127,10 @@ internal sealed class Startup(string root)
         await PrepareBuilder(report);
         if (import)
         {
-            report("Checking team profiles�");
+            report("Checking team profiles...");
             await ImportProfiles();
         }
-        report("Opening the DTU workspace�");
+        report("Opening the DTU workspace...");
         var info = Python();
         info.Environment[DesktopVersion] = version;
         info.Environment["TERMGRID_INTERACTIVE"] = "0";
@@ -242,7 +242,7 @@ internal sealed class Startup(string root)
             }
             finally { File.Delete(output); }
         }
-        report(team == null ? "Opening Team Builder…" : "Opening TermGrid…");
+        report(team == null ? "Opening Team Builder..." : "Opening TermGrid...");
         await Run(batch);
         if (team == null) return;
         var timeout = Stopwatch.StartNew();
