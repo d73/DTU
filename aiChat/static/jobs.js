@@ -50,14 +50,14 @@ const jobAttention = window.createJobAttention({
 // The page loads this file as a classic script. Load the scoped board once
 // while keeping the panel and plugin entry points available at startup.
 let jobsBoard;
-const jobsBoardReady = import('./jobs/board.js?v=12').then(({ createJobsBoard }) => {
+const jobsBoardReady = import('./jobs/board.js?v=13').then(({ createJobsBoard }) => {
     jobsBoard = createJobsBoard({
         getJobs: () => jobsData,
         getUnread: id => jobUnread[id],
         attentionReasons: jobAttention.reasons,
         jobFilter: () => jobFilters.size ? jobMatchesFilter : null,
         normalizeRecipient: _normalizeJobRecipient,
-        openJobConversation,
+        openJobConversation: (id, mentionTarget) => openSidebarJob(id, { mentionTarget }),
         reorderJobWithinGroup,
         changeJobStatus: changeJobStatusFromBoard,
         deleteJobPermanent,
@@ -86,7 +86,7 @@ function registerJobPresentation(id, stages) {
 // Keep the classic entry points for inline handlers, attachments and chat.js.
 // Board rendering and WebSocket record updates can run while the detail loads.
 let jobDetail;
-const jobDetailReady = import('./jobs/detail.js?v=22').then(({ createJobDetail }) => {
+const jobDetailReady = import('./jobs/detail.js?v=23').then(({ createJobDetail }) => {
     jobDetail = createJobDetail({
         getJob: id => jobsData.find(job => job.id === id),
         onActiveJobChange: id => {
@@ -128,7 +128,7 @@ function updateJobReplyTargetUI() {
 }
 
 function openJobConversation(jobId, mentionTarget, options) {
-    return withJobDetail(detail => detail.openJobConversation(jobId, mentionTarget, options));
+    return openSidebarJob(jobId, { ...options, mentionTarget });
 }
 
 // ---------------------------------------------------------------------------
@@ -379,46 +379,32 @@ function setMainJobDestination(id) {
 }
 
 // Keep the Job input, recipient picker and upload state together in the shared footer.
-function openSidebarJob(id, { focus = true } = {}) {
+function openSidebarJob(id, { focus = true, mentionTarget, reveal } = {}) {
     if (!jobsData.some(job => job.id === id)) return;
-    let movedCurrentJob = false;
     if (!mainJob) {
         const timeline = document.getElementById('timeline');
         const host = document.getElementById('main-job-view');
         const conversation = document.getElementById('jobs-conversation-view');
-        const viewport = document.getElementById('jobs-conv-messages');
-        const sideJobId = activeJobId !== null && isViewingJob(activeJobId) ? activeJobId : null;
-        const conversationScroll = viewport.scrollTop;
-        movedCurrentJob = sideJobId === id;
-        mainJob = { scroll: timeline.scrollTop, sideJobId };
+        mainJob = { scroll: timeline.scrollTop };
         document.getElementById('input').before(conversation.querySelector('.jobs-conv-input'));
         host.append(conversation);
         host.hidden = host.inert = false;
         timeline.inert = true;
         document.body.classList.add('main-job');
         document.getElementById('main-job-return').textContent = '#' + (window.activeChannel || 'general');
-        document.getElementById('jobs-list-view').classList.remove('hidden');
-        viewport.scrollTop = conversationScroll;
-        if (_isJobsListVisible() && sideJobId !== null) renderJobsList();
     }
-    if (mainJob.id === id && isViewingJob(id)) return;
+    if (!mentionTarget && mainJob.id === id && isViewingJob(id)) return;
     setMainJobDestination(id);
     const requested = mainJob;
     return withJobDetail(detail => {
         if (requested !== mainJob || requested.id !== id) return;
-        if (movedCurrentJob) {
-            document.getElementById('jobs-conv-input-text').placeholder = 'Message Job #' + id + '…';
-            refreshJobAttention([], { render: false });
-            if (focus) document.querySelector('#main-job-view .jobs-back-btn').focus({ preventScroll: true });
-            return;
-        }
-        return detail.openJobConversation(id, '', { focus });
+        return detail.openJobConversation(id, mentionTarget, { focus, reveal });
     });
 }
 
 function closeMainJob() {
     if (!mainJob) return false;
-    const { id, scroll, sideJobId } = mainJob;
+    const { id, scroll } = mainJob;
     const host = document.getElementById('main-job-view');
     const panel = document.getElementById('jobs-panel');
     const timeline = document.getElementById('timeline');
@@ -434,7 +420,6 @@ function closeMainJob() {
     timeline.inert = false;
     timeline.scrollTop = scroll;
     refreshJobAttention([], { render: false });
-    if (sideJobId !== null && !panel.inert) openJobConversation(sideJobId, '', { focus: false });
     const entry = document.querySelector('.sidebar-job-open[data-job-id="' + id + '"]');
     (entry || document.getElementById('input')).focus({ preventScroll: true });
     return true;
@@ -916,6 +901,7 @@ function renderJobsBadge() {
 function markJobRead(jobId) {
     if (jobId == null) return;
     jobUnread[jobId] = 0;
+    document.querySelector(`#jobs-list .job-card[data-id="${CSS.escape(String(jobId))}"] .job-unread-dot`)?.remove();
     updateJobsBadge();
     jobAttention.markRead(jobId);
     refreshJobAttention(jobAttention.sync(), { render: false });
@@ -1008,10 +994,7 @@ window.Jobs = {
     applyFilters: applyJobFilters,
     openSidebarJob, closeMainJob,
     onSidePanelLeave() {
-        if (mainJob) {
-            mainJob.sideJobId = null;
-            return;
-        }
+        if (mainJob) return;
         jobDetail?.stopVoice();
         jobDetail?.saveJobScroll();
         window.closeJobMentionMenu?.();
