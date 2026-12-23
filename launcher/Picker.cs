@@ -34,7 +34,7 @@ internal sealed class Picker : Form
 
             if (args is [] or ["--import-profiles"])
             {
-                Application.Run(new Picker(startup, workspaceImport: args.Length != 0));
+                Application.Run(new Picker(startup, workspaceImport: true));
                 return;
             }
             if (args is ["--deploy", var name])
