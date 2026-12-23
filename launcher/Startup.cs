@@ -65,20 +65,49 @@ internal sealed class Startup(string root)
         throw new FileNotFoundException("Install Python 3.12+ or configure TERMGRID_PYTHONW.");
     }
 
-    internal async Task PrepareBuilder(Action<string> report)
+    private const string DesktopVersion = "DTU_DESKTOP_VERSION";
+    private string? version;
+
+    internal async Task PrepareDesktop(Action<string> report)
     {
         var desktop = Path.Combine(Grid, "desktop");
-        var output = Path.Combine(desktop, @"bin\Release\net8.0-windows\TermGrid.dll");
-        if (!File.Exists(Path.ChangeExtension(output, ".exe")) || !File.Exists(output) ||
-            Directory.EnumerateFiles(desktop).Any(file => (Path.GetExtension(file) is ".cs" or ".csproj")
-                && File.GetLastWriteTimeUtc(file) > File.GetLastWriteTimeUtc(output)))
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(
+            System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var file in Directory.EnumerateFiles(desktop)
+            .Where(f => Path.GetExtension(f) is ".cs" or ".csproj" or ".props" or ".targets")
+            .Order(StringComparer.Ordinal).Append(Path.Combine(root, "assets", "brand", "dtu.ico")))
+        {
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(Path.GetFileName(file)));
+            hash.AppendData(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+        }
+        var key = Convert.ToHexString(hash.GetHashAndReset())[..24];
+        var cache = Path.Combine(desktop, "bin", "versions");
+        var target = Path.Combine(cache, key);
+        var exe = Path.Combine(target, "TermGrid.exe");
+        if (!File.Exists(exe))
         {
             report("Building the workspace windowâ€¦");
-            var build = Hidden("dotnet");
-            foreach (var arg in new[] { "build", "desktop", "-c", "Release", "--nologo" })
-                build.ArgumentList.Add(arg);
-            await Run(build);
+            // Publish only complete builds. Simultaneous launches can race safely.
+            var staging = Directory.CreateDirectory(Path.Combine(cache, Guid.NewGuid().ToString("N")));
+            try
+            {
+                var output = Path.Combine(staging.FullName, "host");
+                var build = Hidden("dotnet");
+                foreach (var arg in new[] { "build", "desktop", "-c", "Release", "--nologo",
+                    "--artifacts-path", staging.FullName, "-o", output })
+                    build.ArgumentList.Add(arg);
+                await Run(build);
+                try { Directory.Move(output, target); }
+                catch (IOException) when (File.Exists(exe)) { }
+            }
+            finally { staging.Delete(true); }
         }
+        version = key;
+    }
+
+    internal async Task PrepareBuilder(Action<string> report)
+    {
+        await PrepareDesktop(report);
         var runtime = Environment.GetEnvironmentVariable("TERMGRID_PYTHONW")
             ?? Path.Combine(Grid, @"data\.venv\Scripts\pythonw.exe");
         if (!File.Exists(runtime) || File.Exists(Path.Combine(Grid, @"data\.termgrid-setup-pending")))
@@ -98,11 +127,12 @@ internal sealed class Startup(string root)
         await PrepareBuilder(report);
         if (import)
         {
-            report("Checking team profiles…");
+            report("Checking team profilesï¿½");
             await ImportProfiles();
         }
-        report("Opening the DTU workspace…");
+        report("Opening the DTU workspaceï¿½");
         var info = Python();
+        info.Environment[DesktopVersion] = version;
         info.Environment["TERMGRID_INTERACTIVE"] = "0";
         foreach (var arg in new[] { "-B", "-m", "backend.launch_entry", "--config", Path.Combine(Config, "dtu.jsonc") })
             info.ArgumentList.Add(arg);
@@ -114,6 +144,7 @@ internal sealed class Startup(string root)
         var info = Python();
         info.Environment["DTU_BUILDER_LAUNCHER"] = Environment.ProcessPath;
         info.Environment["DTU_BUILDER_ID"] = id;
+        info.Environment[DesktopVersion] = version;
         info.Environment["TERMGRID_INTERACTIVE"] = "0";
         info.Environment.Remove("TERMGRID_LAUNCH_CONFIG");
         info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
@@ -128,6 +159,7 @@ internal sealed class Startup(string root)
         if (!File.Exists(batch)) throw new FileNotFoundException($"Missing {batch}");
         var info = Hidden(Path.Combine(Environment.SystemDirectory, "cmd.exe"));
         info.Environment["DTU_BUILDER_LAUNCHER"] = team == null ? Environment.ProcessPath : null;
+        info.Environment[DesktopVersion] = version;
         info.Environment["TERMGRID_PICKER_BATCH"] = batch;
         info.Environment["TERMGRID_PICKER_CONFIG"] = team?.Path;
         info.Environment["TERMGRID_PICKER_WINDOW"] = team == null ? null : $"{Environment.ProcessId}:{window}";
@@ -171,6 +203,7 @@ internal sealed class Startup(string root)
 
     public async Task Launch(Team? team, bool chatFirst, nint window, Action<string> report)
     {
+        await PrepareDesktop(report);
         var batch = Batch(team, chatFirst, window);
         var handoff = Directory.CreateTempSubdirectory("DTU-");
         try { await LaunchTeam(team, batch, handoff.FullName, report); }

@@ -8,6 +8,25 @@ internal static class Checks
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args is ["--desktop-build"])
+        {
+            using var fixtureRoot = new TemporaryDesktop();
+            var startup = new Startup(fixtureRoot.Root);
+            string Build()
+            {
+                startup.PrepareDesktop(Console.WriteLine).GetAwaiter().GetResult();
+                var key = startup.Batch(null, false, 0).Environment["DTU_DESKTOP_VERSION"]!;
+                return Path.Combine(startup.Grid, "desktop", "bin", "versions", key, "TermGrid.exe");
+            }
+            File.WriteAllText(Path.Combine(startup.Grid, "start.bat"), "");
+            var first = Build();
+            using var locked = File.OpenRead(first);
+            File.AppendAllText(Path.Combine(startup.Grid, "desktop", "Program.cs"), "\n// new revision\n");
+            var second = Build();
+            if (second == first || !File.Exists(second) || Build() != second)
+                throw new Exception("Expected a new desktop build and subsequent reuse");
+            return;
+        }
         if (args is ["--builder"])
         {
             CheckBuilder();
@@ -131,4 +150,22 @@ internal static class Checks
         if (!ready) throw new Exception("Builder failed to load. See picker.log.");
         Console.WriteLine($"PASS: Team Builder loaded and Exit closed the original window by {clock.ElapsedMilliseconds} ms");
     }
+}
+
+internal sealed class TemporaryDesktop : IDisposable
+{
+    private readonly DirectoryInfo folder = Directory.CreateTempSubdirectory("DTU-build-");
+    public string Root => folder.FullName;
+
+    public TemporaryDesktop()
+    {
+        foreach (var path in new[] { @"TermGrid\desktop", @"assets\brand" })
+        {
+            var destination = Directory.CreateDirectory(Path.Combine(Root, path));
+            foreach (var file in Directory.EnumerateFiles(path))
+                File.Copy(file, Path.Combine(destination.FullName, Path.GetFileName(file)));
+        }
+    }
+
+    public void Dispose() => folder.Delete(true);
 }
