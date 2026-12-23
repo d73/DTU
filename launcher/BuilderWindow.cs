@@ -1,15 +1,10 @@
 using System.Diagnostics;
-using System.Net.Http.Json;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace DTU;
 
 internal sealed class BuilderWindow : Form
 {
-    private const string Home = "http://127.0.0.1:18791/";
-    private static readonly HttpClient Client = new(new HttpClientHandler {
-        UseProxy = false, AllowAutoRedirect = false
-    }) { Timeout = TimeSpan.FromSeconds(2) };
     private readonly Label status = new() {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
         Font = new Font("Segoe UI", 16), Text = "Opening Team Builder…"
@@ -62,22 +57,6 @@ internal sealed class BuilderWindow : Form
         server = null;
     }
 
-    internal static async Task WaitReady(Process child, string id, CancellationToken token)
-    {
-        while (!child.HasExited)
-        {
-            try
-            {
-                var result = await Client.GetFromJsonAsync<Dictionary<string, string>>(Home + "api/builder-ready", token);
-                if (result?.GetValueOrDefault("launch") == id) return;
-            }
-            catch (HttpRequestException) { }
-            catch (TaskCanceledException) when (!token.IsCancellationRequested) { }
-            await Task.Delay(80, token);
-        }
-        throw new InvalidOperationException("Team Builder stopped before becoming ready.");
-    }
-
     private async Task Start()
     {
         retry.Hide();
@@ -102,22 +81,32 @@ internal sealed class BuilderWindow : Form
             status.Text = "Starting Team Builder…";
             var id = Guid.NewGuid().ToString("N");
             server = startup.StartBuilder(id);
+            var ready = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            server.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data == null)
+                    ready.TrySetException(new IOException("Team Builder stopped before becoming ready."));
+                else if (e.Data.Split(' ') is ["DTU_READY", var launch, var value] &&
+                         launch == id && ushort.TryParse(value, out var port) && port > 0)
+                    ready.TrySetResult(port);
+            };
             server.BeginOutputReadLine();
             server.ErrorDataReceived += (_, e) => { if (e.Data != null) Log(e.Data); };
             server.BeginErrorReadLine();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-            await Task.WhenAll(web.WaitAsync(timeout.Token), WaitReady(server, id, timeout.Token));
+            await Task.WhenAll(web.WaitAsync(timeout.Token), ready.Task.WaitAsync(timeout.Token));
+            var home = $"http://127.0.0.1:{await ready.Task}/";
             if (IsDisposed) return;
             status.Text = "Loading Team Builder…";
             var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            page.NavigationStarting += (_, e) => e.Cancel = e.Uri != Home;
+            page.NavigationStarting += (_, e) => e.Cancel = e.Uri != home;
             page.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
             page.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess && e.HttpStatusCode == 200);
             page.CoreWebView2.WebMessageReceived += (_, e) => {
-                if (e.Source == Home && e.WebMessageAsJson == "\"exit-team-builder\"")
+                if (e.Source == home && e.WebMessageAsJson == "\"exit-team-builder\"")
                     this.BeginInvoke(new Action(this.Close));
             };
-            page.CoreWebView2.Navigate(Home);
+            page.CoreWebView2.Navigate(home);
             if (!await loaded.Task.WaitAsync(timeout.Token)) throw new IOException("Team Builder failed to load.");
             if (IsDisposed) return;
             page.BringToFront();
