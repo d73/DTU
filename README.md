@@ -118,3 +118,10 @@ git subtree push --prefix=TermGrid termgrid dtu/review-example
 ```
 
 For other components, use the matching prefix and remote from the pull commands above. After merging upstream, pull the component back into DTU with the matching command above.
+
+## Desktop releases
+
+Set the DTU desktop version in [Release.props](TermGrid/desktop/Release.props) before releasing.
+Use major.minor.patch starting at 0.1.0. Increment patch for fixes (0.1.1) or minor for features (0.2.0).
+Reserve 1.0.0 for the first stable release and increment major for subsequent breaking changes.
+Reset lower numbers to zero on each minor or major bump. The window title reads the compiled version.
