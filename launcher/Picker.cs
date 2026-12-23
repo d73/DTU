@@ -34,7 +34,7 @@ internal sealed class Picker : Form
 
             if (args is [] or ["--import-profiles"])
             {
-                startup.OpenWorkspace(args.Length != 0).GetAwaiter().GetResult();
+                Application.Run(new Picker(startup, workspaceImport: args.Length != 0));
                 return;
             }
             if (args is ["--deploy", var name])
@@ -49,9 +49,12 @@ internal sealed class Picker : Form
         catch (Exception ex) { MessageBox.Show(ex.Message, "DTU startup", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
-    public Picker(Startup startup, Team? deploy = null)
+    private readonly bool? workspaceImport;
+
+    public Picker(Startup startup, Team? deploy = null, bool? workspaceImport = null)
     {
         this.startup = startup;
+        this.workspaceImport = workspaceImport;
         Text = "Launch DTU";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
@@ -98,12 +101,13 @@ internal sealed class Picker : Form
         FormClosing += (_, e) => e.Cancel = busy;
         launch.Enabled = false;
         AcceptButton = launch;
-        if (deploy != null)
+        if (deploy != null || workspaceImport.HasValue)
         {
             chat.Checked = Environment.GetEnvironmentVariable("DTU_CHAT_FIRST") != "0";
             picker.Hide();
             feedback.Show();
-            back.Hide();
+            status.Text = $"Starting {deploy?.Name ?? "DTU"}…";
+            foreach (Control control in feedback.Controls) control.Visible = control == status;
             Shown += async (_, _) => await Start(deploy);
             return;
         }
@@ -167,7 +171,12 @@ internal sealed class Picker : Form
         status.Text = $"Starting {team?.Name ?? "Team Builder"}â€¦\r\n";
         try
         {
-            await startup.Launch(team, chat.Checked, Handle, text => status.AppendText(text + Environment.NewLine));
+            Refresh();
+            void Report(string text) => status.AppendText(text + Environment.NewLine);
+            if (workspaceImport is bool import)
+                await startup.OpenWorkspace(import, Report);
+            else
+                await startup.Launch(team, chat.Checked, Handle, Report);
             if (team != null)
             {
                 TryWrite(() => File.WriteAllText(startup.History, team.Relative));
@@ -181,7 +190,7 @@ internal sealed class Picker : Form
             busy = false;
             status.AppendText(ex.Message);
             foreach (Control control in feedback.Controls) control.Show();
-            if (list.Items.Count == 0 && pending != null) back.Hide();
+            if (workspaceImport.HasValue || (list.Items.Count == 0 && pending != null)) back.Hide();
             log.Enabled = TryWrite(() => File.AppendAllText(startup.Log, $"{DateTime.Now:u}\r\n{status.Text}\r\n"));
             AcceptButton = retry;
             retry.Focus();

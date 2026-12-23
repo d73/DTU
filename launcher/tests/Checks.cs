@@ -25,6 +25,24 @@ internal static class Checks
                 if (name != "Incomplete") File.WriteAllText(Path.Combine(dir.FullName, "config.jsonc"), "{}");
             }
             Directory.CreateDirectory(startup.Config);
+            // No desktop folder in this fixture. Startup must surface a retryable error.
+            using (var feedback = new Picker(startup, workspaceImport: true)
+                   { Opacity = 0, ShowInTaskbar = false })
+            {
+                feedback.Show();
+                var timeout = Stopwatch.StartNew();
+                while ((feedback.AcceptButton as Button)?.Text != "Retry" && timeout.Elapsed < TimeSpan.FromSeconds(10))
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(10);
+                }
+                var panel = feedback.Controls.OfType<Panel>().Single(c => c.Visible);
+                if (!panel.Controls.OfType<TextBox>().Single().Text.Contains("Starting Team Builder") ||
+                    !panel.Controls.OfType<Button>().Any(b => b.Text == "Retry" && b.Visible) ||
+                    panel.Controls.OfType<Button>().Any(b => b.Text == "Back" && b.Visible))
+                    throw new Exception("Workspace startup feedback");
+                feedback.Close();
+            }
             var teams = Team.Find(startup.Config);
             if (teams.Length != 2 || teams[1].Name != "Zed") throw new Exception("Team discovery");
             if (TeamImport.Missing(startup, teams).Length != 0) throw new Exception("Absent standalone");
