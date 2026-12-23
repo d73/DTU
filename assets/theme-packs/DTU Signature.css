@@ -1,0 +1,139 @@
+/* Theme-Mode: night */
+/* Shared */
+/* Typography, corner radius, shadows and base colors. */
+.ui-theme {
+    --ui-sans: system;
+    --ui-corner: 0px;
+    --ui-panel: 0px;
+    --ui-shadow: none;
+    --ui-lift: none;
+    --ui-canvas: rgb(17 24 40 / 100%);
+    --ui-paper: rgb(25 36 57 / 100%);
+    --ui-control: rgb(37 53 82 / 100%);
+    --ui-ink: #edf4ff;
+    --ui-muted: #b1c1d9;
+    --ui-secondary: #b1c1d9;
+    --ui-line: #435979;
+    --ui-edge: #b1c1d9;
+    --ui-link: #2eb7fd;
+    --ui-mark: #2eb7fd;
+    --accent-ink: #0a101d;
+    --ui-good: #79e4bd;
+    --ui-bad: #ff929a;
+}
+.ui-heading {
+    font-family: system;
+}
+.ui-field {
+    border-radius: 0px;
+}
+/* Surface and foreground pairs for shared areas. */
+.ui-header {
+    --ui-paper: rgb(25 36 57 / 100%);
+    --ui-ink: #edf4ff;
+}
+.ui-content {
+    --ui-canvas: rgb(17 24 40 / 100%);
+    --ui-ink: #edf4ff;
+    background-image: none;
+}
+.ui-panel {
+    --ui-paper: rgb(25 36 57 / 100%);
+    --ui-ink: #edf4ff;
+}
+
+/* aiChat */
+/* Agent badges, messages and job cards. */
+.ui-pill {
+    border-radius: 2px;
+}
+.chat-bubble, .job-card {
+    border-radius: 0px;
+    padding: 7px;
+    border-width: 1px;
+    box-shadow: none;
+}
+.msg-text {
+    font-family: system;
+}
+/* Sidebars and selected channel. */
+.app-aichat .ui-panel {
+    --ui-canvas: rgb(17 24 40 / 100%);
+    --ui-paper: rgb(25 36 57 / 100%);
+    --ui-control: rgb(37 53 82 / 100%);
+    --ui-ink: #edf4ff;
+    --ui-muted: #b1c1d9;
+    --ui-secondary: #b1c1d9;
+    --ui-line: #435979;
+    --ui-edge: #b1c1d9;
+    --ui-link: #2eb7fd;
+    --ui-mark: #2eb7fd;
+    --accent-ink: #0a101d;
+    --ui-good: #79e4bd;
+    --ui-bad: #ff929a;
+}
+.side-panel-header {
+    background-color: rgb(25 36 57 / 100%);
+    color: #edf4ff;
+}
+.status-pill {
+    background-color: rgb(37 53 82 / 100%);
+    border-color: #435979;
+}
+.status-label {
+    color: #edf4ff;
+}
+.channel-sidebar-row.active {
+    background-color: rgb(46 183 253 / 100%);
+    color: #0a101d;
+}
+/* Message input, send button and conversation colors. */
+#chat-composer, #input {
+    background-color: rgb(37 53 82 / 100%);
+    color: #edf4ff;
+}
+.ui-send {
+    background-color: rgb(46 183 253 / 100%);
+    color: #0a101d;
+}
+.chat-bubble {
+    background-color: rgb(25 36 57 / 100%);
+    border-color: #354863;
+}
+.message.self .chat-bubble {
+    background-color: rgb(37 53 82 / 100%);
+    border-color: #2eb7fd;
+}
+.job-card.idle {
+    background-color: rgb(37 53 82 / 100%);
+    border-color: #435979;
+}
+
+/* TermGrid */
+/* Background accepts rgb(17 24 40 / 100%) or hex. Other terminal colors use six-digit hex. */
+.terminal {
+    --terminal-background: #0a101d;
+    --terminal-foreground: #edf4ff;
+    --terminal-cursor: #fc424d;
+    --terminal-blue: #93cfff;
+    --terminal-red: #ff929a;
+    --terminal-selection-background: #23486a;
+}
+
+/* Team Builder */
+/* Local palette for the setup window and directory. */
+.app-teambuilder .ui-theme {
+    --ui-canvas: rgb(17 24 40 / 100%);
+    --ui-paper: rgb(25 36 57 / 100%);
+    --ui-control: rgb(37 53 82 / 100%);
+    --ui-ink: #edf4ff;
+    --ui-muted: #b1c1d9;
+    --ui-secondary: #b1c1d9;
+    --ui-line: #435979;
+    --ui-edge: #b1c1d9;
+    --ui-link: #2eb7fd;
+    --ui-mark: #2eb7fd;
+    --accent-ink: #0a101d;
+    --ui-good: #79e4bd;
+    --ui-bad: #ff929a;
+}
