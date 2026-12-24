@@ -124,7 +124,7 @@ internal sealed class Startup(string root)
 
     internal async Task OpenWorkspace(bool import, Action<string> report)
     {
-        await PrepareBuilder(report);
+        await Recover(() => PrepareBuilder(report), report);
         if (import)
         {
             report("Checking team profiles...");
@@ -136,7 +136,7 @@ internal sealed class Startup(string root)
         info.Environment["TERMGRID_INTERACTIVE"] = "0";
         foreach (var arg in new[] { "-B", "-m", "backend.launch_entry", "--config", Path.Combine(Config, "dtu.jsonc") })
             info.ArgumentList.Add(arg);
-        await Run(info).ConfigureAwait(false);
+        await Recover(() => Run(info, seconds: 150), report);
     }
 
     internal Process StartBuilder(string id)
@@ -170,21 +170,45 @@ internal sealed class Startup(string root)
         return info;
     }
 
-    private static async Task Run(ProcessStartInfo info, Action? progress = null)
+    internal static async Task Run(ProcessStartInfo info, Action? progress = null, int seconds = 300)
     {
         using var child = Process.Start(info) ?? throw new InvalidOperationException("Cannot start " + info.FileName);
         child.StandardInput.Close();
         var stdout = child.StandardOutput.ReadToEndAsync();
         var stderr = child.StandardError.ReadToEndAsync();
-        var exit = child.WaitForExitAsync();
-        while (!exit.IsCompleted && progress != null)
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        var exit = child.WaitForExitAsync(timeout.Token);
+        try
         {
-            await Task.WhenAny(exit, Task.Delay(120));
-            progress();
+            while (!exit.IsCompleted && progress != null)
+            {
+                await Task.WhenAny(exit, Task.Delay(120));
+                progress();
+            }
+            await exit.ConfigureAwait(false);
+            if (child.ExitCode != 0)
+            {
+                await Task.WhenAll(stdout, stderr).WaitAsync(timeout.Token).ConfigureAwait(false);
+                throw new InvalidOperationException($"Startup failed (exit {child.ExitCode}).\r\n{stdout.Result}\r\n{stderr.Result}");
+            }
         }
-        await exit.ConfigureAwait(false);
-        if (child.ExitCode != 0)
-            throw new InvalidOperationException($"Startup failed (exit {child.ExitCode}).\r\n{await stdout.ConfigureAwait(false)}\r\n{await stderr.ConfigureAwait(false)}");
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            // Only this launch helper. Its descendants may already serve a healthy team.
+            if (!child.HasExited) child.Kill();
+            throw new TimeoutException($"Startup helper {Path.GetFileName(info.FileName)} stopped responding.");
+        }
+    }
+
+    internal static async Task Recover(Func<Task> launch, Action<string> report)
+    {
+        try { await launch(); }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or IOException or JsonException)
+        {
+            report("Restarting DTU startup...");
+            await Task.Delay(750);
+            await launch();
+        }
     }
 
     public async Task ImportProfiles(params string[] copied)
@@ -203,11 +227,20 @@ internal sealed class Startup(string root)
 
     public async Task Launch(Team? team, bool chatFirst, nint window, Action<string> report)
     {
-        await PrepareDesktop(report);
+        await Recover(() => PrepareDesktop(report), report);
+        await Recover(() => Attempt(team, chatFirst, window, report), report);
+    }
+
+    private async Task Attempt(Team? team, bool chatFirst, nint window, Action<string> report)
+    {
         var batch = Batch(team, chatFirst, window);
         var handoff = Directory.CreateTempSubdirectory("DTU-");
         try { await LaunchTeam(team, batch, handoff.FullName, report); }
-        finally { handoff.Delete(true); }
+        finally
+        {
+            try { handoff.Delete(true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     private async Task LaunchTeam(Team? team, ProcessStartInfo batch, string folder, Action<string> report)
@@ -235,7 +268,7 @@ internal sealed class Startup(string root)
                     }
                     catch (IOException) { /* The reporter may still be writing. */ }
                 }
-                try { await Run(python, ReadProgress); }
+                try { await Run(python, ReadProgress, seconds: 150); }
                 finally { ReadProgress(); }
                 batch.Environment["DTU_CHAT_ENDPOINT"] = File.ReadAllText(chatFile);
                 batch.Environment["DTU_GRID_REPORT"] = gridFile;
@@ -249,28 +282,45 @@ internal sealed class Startup(string root)
         while (!File.Exists(gridFile))
         {
             if (timeout.Elapsed > TimeSpan.FromSeconds(90))
-                throw new TimeoutException("TermGrid did not report its endpoint. Check the TermGrid launcher log.");
+                throw new TimeoutException("TermGrid did not report its endpoint. The workspace did not confirm startup.");
             await Task.Delay(100);
         }
         using var chat = JsonDocument.Parse(File.ReadAllText(chatFile));
         using var grid = JsonDocument.Parse(File.ReadAllText(gridFile));
+        if (grid.RootElement.TryGetProperty("registrationUnavailable", out _))
+        {
+            report("Workspace opened. Registration is unavailable.");
+            return;
+        }
         int chatPort = chat.RootElement.GetProperty("port").GetInt32();
         int chatPid = chat.RootElement.GetProperty("pid").GetInt32();
         int gridPort = grid.RootElement.GetProperty("port").GetInt32();
         int gridPid = grid.RootElement.GetProperty("pid").GetInt32();
         if (grid.RootElement.GetProperty("chatPort").GetInt32() != chatPort)
-            throw new InvalidOperationException("TermGrid connected to a different aiChat port.");
+        {
+            report("Workspace opened. The chat port changed, so registration was skipped.");
+            return;
+        }
         report($"TermGrid PID {gridPid} ready on port {gridPort}");
         var daemon = Hidden(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DLBD", "daemon.exe"));
         foreach (var arg in new[] { "set-dtu", team.Name, chatPid.ToString(), chatPort.ToString(), gridPid.ToString(), gridPort.ToString() })
             daemon.ArgumentList.Add(arg);
-        try { await Run(daemon); }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        await Register(daemon, team.Name, report);
+    }
+
+    internal async Task Register(ProcessStartInfo daemon, string name, Action<string> report, int seconds = 9)
+    {
+        try { await Run(daemon, seconds: seconds); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException or IOException)
         {
-            var warning = $"DTU started, but DLBD registration failed for {team.Name}. {ex.Message}";
+            var warning = $"DTU started, but DLBD registration failed for {name}. {ex.Message}";
             report(warning);
-            Directory.CreateDirectory(Logs);
-            File.AppendAllText(Log, $"{DateTime.Now:u} {warning}{Environment.NewLine}");
+            try
+            {
+                Directory.CreateDirectory(Logs);
+                File.AppendAllText(Log, $"{DateTime.Now:u} {warning}{Environment.NewLine}");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }
 }

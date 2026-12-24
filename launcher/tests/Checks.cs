@@ -44,6 +44,22 @@ internal static class Checks
                 if (name != "Incomplete") File.WriteAllText(Path.Combine(dir.FullName, "config.jsonc"), "{}");
             }
             Directory.CreateDirectory(startup.Config);
+            int attempts = 0;
+            var notices = new List<string>();
+            Startup.Recover(() => ++attempts == 1 ? Task.FromException(new TimeoutException()) :
+                Task.CompletedTask, notices.Add).GetAwaiter().GetResult();
+            if (attempts != 2) throw new Exception("Startup retry count");
+            var hung = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                "/d /c for /L %i in (1,1,2147483647) do @rem")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            notices.Clear();
+            Startup.Recover(() => startup.Register(hung, "fixture", notices.Add, 1), notices.Add)
+                .GetAwaiter().GetResult();
+            if (notices.Count != 1 || !notices[0].Contains("registration failed"))
+                throw new Exception("Registration must only warn");
             // No desktop folder in this fixture. Startup must surface a retryable error.
             using (var feedback = new Picker(startup, workspaceImport: true)
                    { Opacity = 0, ShowInTaskbar = false })
