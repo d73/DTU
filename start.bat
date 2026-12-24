@@ -1,0 +1,1 @@
+@C:\Users\DL\Documents\Github\DTU\launcher\bin\Release\net8.0-windows\DTU.exe
