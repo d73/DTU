@@ -21,6 +21,9 @@ record Options
     public string Mode {get;init;} = "Compact";
     public bool Vertical {get;init;}
     public bool Transparent {get;init;}
+    public bool Light {get;init;}
+    public bool ShowUsed {get;init;}
+    public Dictionary<string,string> Icons {get;init;} = new();
     public bool Pinned {get;init;}
     public bool PassThrough {get;init;}
     public bool Hidden {get;init;}
@@ -28,7 +31,7 @@ record Options
     public double? Y {get;init;}
     static readonly string FileName = Path.Combine(AppContext.BaseDirectory,"settings.json");
     internal bool IsValid() =>
-        ValidSize(Size) && Mode is ("Compact" or "Standard" or "Expanded") &&
+        Icons != null && ValidSize(Size) && Mode is ("Compact" or "Standard" or "Expanded") &&
         Order != null && Order.Length == Defaults.Length && Defaults.All(id => Order.Contains(id, StringComparer.Ordinal)) &&
         new[]{Session,Weekly}.All(c => c != null && Regex.IsMatch(c,@"\A#[a-fA-F0-9]{6}\z"));
 
@@ -72,6 +75,7 @@ class Tray
     readonly Forms.ContextMenuStrip menu = new();
     readonly DispatcherTimer timer = new(){Interval=TimeSpan.FromSeconds(2)};
     readonly UsagePanel panel;
+    internal Style ButtonStyle => (Style)panel.Resources[typeof(System.Windows.Controls.Button)];
 
     [STAThread]
     static void Main()
@@ -86,12 +90,13 @@ class Tray
         app.Run();
     }
 
+    readonly bool preview;
     public Tray(bool preview=false)
     {
+        this.preview=preview;
         panel = new(this);
         Widget = new(this);
         menu.Items.Add("Hide widget",null,(_,_)=>Apply(Settings with {Hidden=!Settings.Hidden}));
-        menu.Items.Add("AI usage",null,(_,_)=>panel.Open(false));
         menu.Items.Add("Refresh",null,(_,_)=>Refresh());
         menu.Items.Add("Settings",null,(_,_)=>panel.Open(true));
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -127,9 +132,9 @@ class Tray
         icon.Icon=Rings.Icon(Rings.Draw(agent.Id,agent.Data,Settings,true));
         previous?.Dispose();
         icon.Text="AI Tray · Click for usage · Right-click for settings";
-        icon.Visible=true;
+        icon.Visible=!preview;
         menu.Items[0].Text=Settings.Hidden?"Show widget":"Hide widget";
-        menu.Items[2].Enabled=!Busy;
+        menu.Items[1].Enabled=!Busy;
         Widget.Render();
         panel.Render();
     }

@@ -23,9 +23,29 @@ static class Rings
         return logo;
     }
 
+    public static BitmapSource Decode(byte[] bytes)
+    {
+        using var stream = new System.IO.MemoryStream(bytes);
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.StreamSource = stream;
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.DecodePixelWidth = 128;
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    static BitmapSource? Custom(string id, Options options)
+    {
+        if (!options.Icons.TryGetValue(id, out var encoded)) return null;
+        try { return Decode(Convert.FromBase64String(encoded)); }
+        catch (Exception) { return null; }
+    }
+
     public static SolidColorBrush Paint(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
 
-    public static BitmapSource Draw(string id, Reading? reading, Options options, bool small=false)
+    public static BitmapSource Draw(string id, Reading? reading, Options options, bool small=false, bool lightSurface=false)
     {
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -52,12 +72,15 @@ static class Rings
                     dc.DrawGeometry(null,pen,path);
                 }
             }
-            Ring(29,small?5:4,options.Session,reading?.Unlimited == true ? 100 : reading?.Session?.Left);
-            Ring(21.8,6,options.Weekly,reading?.Week?.Left);
-            var logo = id switch { "Claude" => Claude, "Codex" => Codex, _ => Gemini };
-            double height = 32.0 * logo.PixelHeight / logo.PixelWidth;
-            var bounds = new Rect(16, 32 - height / 2, 32, height);
-            if (id == "Codex") {
+            double? Value(Quota? q) => options.ShowUsed ? q?.Used : q?.Left;
+            Ring(29,small?5:4,options.Session,reading?.Unlimited == true ? 100 : Value(reading?.Session));
+            Ring(21.8,6,options.Weekly,Value(reading?.Week));
+            var custom = Custom(id, options);
+            var logo = custom ?? (id switch { "Claude" => Claude, "Codex" => Codex, _ => Gemini });
+            double width = Math.Min(32,32.0 * logo.PixelWidth / logo.PixelHeight);
+            double height = width * logo.PixelHeight / logo.PixelWidth;
+            var bounds = new Rect(32 - width / 2, 32 - height / 2, width, height);
+            if (custom == null && id == "Codex" && !lightSurface) {
                 // Keep the original knot's alpha, including the cutouts, and tint it white.
                 dc.PushOpacityMask(new ImageBrush(logo));
                 dc.DrawRectangle(Brushes.White, null, bounds);

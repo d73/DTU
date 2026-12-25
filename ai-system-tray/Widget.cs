@@ -34,7 +34,25 @@ sealed class Widget : Window
             if(e.LeftButton==MouseButtonState.Pressed) DragMove();
             if(start!=new Point(Left,Top)) tray.Apply(tray.Settings with {X=Left,Y=Top});
         };
-        MouseRightButtonUp+=(_,_)=>tray.Open(true);
+        var popup=new System.Windows.Controls.Primitives.Popup {
+            AllowsTransparency=true, StaysOpen=false, Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint
+        };
+        var actions=new StackPanel();
+        var surface=new Border { Background=Rings.Paint("#101827"), CornerRadius=new CornerRadius(12),
+            Padding=new Thickness(5), Child=actions };
+        popup.Child=surface;
+        Button ActionButton(string label, Action action)
+        {
+            var button=new Button {Content=label,Style=tray.ButtonStyle,Margin=new Thickness(2),MinWidth=140};
+            button.Click+=(_,_)=>{ popup.IsOpen=false; action(); };
+            actions.Children.Add(button);
+            return button;
+        }
+        ActionButton("Hide widget",()=>tray.Apply(tray.Settings with {Hidden=true}));
+        var refresh=ActionButton("Refresh",tray.Refresh);
+        ActionButton("Settings",()=>tray.Open(true));
+        popup.Opened+=(_,_)=>refresh.IsEnabled=!tray.Busy;
+        MouseRightButtonUp+=(_,_)=>popup.IsOpen=true;
         PreviewKeyDown+=(_,e)=>{
             if(e.Key==Key.System && e.SystemKey==Key.F4) {
                 e.Handled=true;
@@ -53,7 +71,8 @@ sealed class Widget : Window
         if(o.Hidden) { Hide(); return; }
         items.Children.Clear();
         items.Orientation=o.Vertical?Orientation.Vertical:Orientation.Horizontal;
-        frame.Background=o.Transparent?Brushes.Transparent:Rings.Paint("#EB101827");
+        bool light=o.Light && !o.Transparent;
+        frame.Background=o.Transparent?Brushes.Transparent:Rings.Paint(light?"#F1F5F9":"#EB101827");
         frame.BorderBrush=o.Transparent?Brushes.Transparent:Rings.Paint("#53657E");
         frame.BorderThickness=new Thickness(1);
         frame.Padding=new Thickness(5);
@@ -62,8 +81,8 @@ sealed class Widget : Window
             var a=tray.Agents[id];
             var row=new StackPanel{Orientation=Orientation.Horizontal};
             var cell=new Border{Child=row,Margin=new Thickness(6),CornerRadius=new CornerRadius(o.Size/2+3),
-                Background=o.Mode=="Compact"||o.Transparent?Brushes.Transparent:Rings.Paint("#213049")};
-            var image=new Image{Source=Rings.Draw(id,a.Data,o),Width=o.Size,Height=o.Size};
+                Background=o.Mode=="Compact"||o.Transparent?Brushes.Transparent:Rings.Paint(light?"#FFFFFF":"#213049")};
+            var image=new Image{Source=Rings.Draw(id,a.Data,o,lightSurface:light),Width=o.Size,Height=o.Size};
             RenderOptions.SetBitmapScalingMode(image,BitmapScalingMode.HighQuality);
             row.Children.Add(image);
             if(o.Mode!="Compact") {
@@ -77,6 +96,7 @@ sealed class Widget : Window
                     string session=data?.Unlimited==true?"No limit":Percent(data?.Session);
                     labels.Children.Add(Text($"5h {session}   ·   Week {Percent(data?.Week)} left",12));
                 }
+                if(light) foreach(TextBlock label in labels.Children) label.Foreground=Rings.Paint("#172338");
                 if(o.Transparent) {
                     foreach(TextBlock label in labels.Children)
                         label.Effect=new System.Windows.Media.Effects.DropShadowEffect{ShadowDepth=1,BlurRadius=4};

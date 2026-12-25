@@ -45,7 +45,15 @@ public partial class UsagePanel : Window
         var choice=(RadioButton)sender;
         var value=(string)choice.Content;
         var o=tray.Settings;
-        Apply(choice.GroupName=="Mode" ? o with {Mode=value} : o with {Vertical=value=="Vertical"});
+        Apply(choice.GroupName switch {
+            nameof(LayoutChoices)=>o with {Mode=value},
+            nameof(Direction)=>o with {Vertical=value=="Vertical"},
+            nameof(QuotaMode)=>o with {ShowUsed=value=="% Used"},
+            nameof(Backdrop)=>o with {Transparent=value=="Transparent",Light=value=="Light"},
+            nameof(Pass)=>o with {PassThrough=value=="On"},
+            nameof(Pin)=>o with {Pinned=value=="On"},
+            _=>o
+        });
     }
     void SizeKey(object sender,KeyEventArgs e)
     {
@@ -58,16 +66,6 @@ public partial class UsagePanel : Window
         if(int.TryParse(PixelSize.Text,out int size) && Options.ValidSize(size) && size!=tray.Settings.Size)
             Apply(tray.Settings with {Size=size});
         PixelSize.Text=tray.Settings.Size.ToString();
-    }
-    void Change(object sender,RoutedEventArgs e)
-    {
-        var o=tray.Settings;
-        Apply(((Button)sender).Name switch {
-            nameof(Backdrop)=>o with {Transparent=!o.Transparent},
-            nameof(Pin)=>o with {Pinned=!o.Pinned},
-            nameof(Pass)=>o with {PassThrough=!o.PassThrough},
-            _=>o with {Hidden=!o.Hidden}
-        });
     }
     void Choose(object sender,RoutedEventArgs e)
     {
@@ -96,13 +94,23 @@ public partial class UsagePanel : Window
     {
         var o=tray.Settings;
         if(!PixelSize.IsKeyboardFocused) PixelSize.Text=o.Size.ToString();
-        foreach(var child in LayoutChoices.Children)
-            if(child is RadioButton choice)
-                choice.IsChecked=(string)choice.Content==(choice.GroupName=="Mode"?o.Mode:o.Vertical?"Vertical":"Horizontal");
-        Backdrop.Content=o.Transparent?"Transparent":"Dark background";
-        Pin.Content="Always on top · "+(o.Pinned?"On":"Off");
-        Pass.Content="Click-through · "+(o.PassThrough?"On":"Off");
-        VisibleButton.Content=o.Hidden?"Show widget":"Hide widget";
+        static void SelectChoice(System.Windows.Controls.Primitives.UniformGrid group,string value)
+        {
+            foreach(RadioButton choice in group.Children) choice.IsChecked=(string)choice.Content==value;
+        }
+        SelectChoice(LayoutChoices,o.Mode);
+        SelectChoice(Direction,o.Vertical?"Vertical":"Horizontal");
+        SelectChoice(QuotaMode,o.ShowUsed?"% Used":"% Remaining");
+        SelectChoice(Backdrop,o.Transparent?"Transparent":o.Light?"Light":"Dark");
+        SelectChoice(Pass,o.PassThrough?"On":"Off");
+        SelectChoice(Pin,o.Pinned?"On":"Off");
+        Width=editing?560:438;
+        Rows.Columns=editing?3:1;
+        IconsLabel.Visibility=editing?Visibility.Visible:Visibility.Collapsed;
+        Footer.Visibility=editing?Visibility.Collapsed:Visibility.Visible;
+        Heading.Text=editing?"Desktop widget settings":"AI usage";
+        Hint.Text=editing?"Drag to reorder. Click an icon to choose a custom image.":
+            o.ShowUsed?"Rings show used quota":"Rings show remaining quota";
         Edit.Content=editing?"Done":"Settings";
         ColorsPanel.Visibility=editing?Visibility.Visible:Visibility.Collapsed;
         Outer.Content=Swatch("Session",o.Session);
@@ -115,9 +123,11 @@ public partial class UsagePanel : Window
     }
     int moving=-1;
     Point origin;
+    bool dragged;
     internal void BeginMove(int index,Point point)
     {
         origin=point;
+        dragged=false;
         moving=index;
         var card=(Border)Rows.Children[index];
         Panel.SetZIndex(card,1);
@@ -126,17 +136,18 @@ public partial class UsagePanel : Window
     int Target(Point point)
     {
         if(!new Rect(Rows.RenderSize).Contains(point)) return moving;
-        return Math.Clamp((int)(point.Y/Rows.ActualHeight*Rows.Children.Count),0,Rows.Children.Count-1);
+        return Math.Clamp((int)(point.X/Rows.ActualWidth*Rows.Children.Count),0,Rows.Children.Count-1);
     }
     internal void PreviewMove(Point point)
     {
         if(moving<0) return;
+        dragged |= (point-origin).Length>=SystemParameters.MinimumHorizontalDragDistance;
         int target=Target(point);
-        double step=Rows.ActualHeight/Rows.Children.Count;
+        double step=Rows.ActualWidth/Rows.Children.Count;
         for(int i=0;i<Rows.Children.Count;i++) {
-            double offset=i==moving ? Math.Clamp(point.Y-origin.Y,-moving*step,(Rows.Children.Count-1-moving)*step)
+            double offset=i==moving ? Math.Clamp(point.X-origin.X,-moving*step,(Rows.Children.Count-1-moving)*step)
                 : i>moving && i<=target ? -step : i<moving && i>=target ? step : 0;
-            Rows.Children[i].RenderTransform=new TranslateTransform(0,offset);
+            Rows.Children[i].RenderTransform=new TranslateTransform(offset,0);
         }
     }
     void CancelMove()
@@ -152,12 +163,33 @@ public partial class UsagePanel : Window
         if(moving<0) return;
         int from=moving, to=Target(point);
         CancelMove();
-        if(from==to) return;
+        if(from==to) {
+            if(!dragged && new Rect(Rows.RenderSize).Contains(point)) PickIcon(tray.Settings.Order[from]);
+            return;
+        }
         var order=new System.Collections.Generic.List<string>(tray.Settings.Order);
         var item=order[from];
         order.RemoveAt(from);
         order.Insert(to,item);
         Apply(tray.Settings with {Order=order.ToArray()});
+    }
+    void PickIcon(string id)
+    {
+        var picker=new Microsoft.Win32.OpenFileDialog {Filter="Images|*.png;*.jpg;*.jpeg;*.bmp",Title="Choose "+id+" icon"};
+        if(picker.ShowDialog(this)!=true) return;
+        try {
+            var image=Rings.Decode(System.IO.File.ReadAllBytes(picker.FileName));
+            var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+            using var buffer=new System.IO.MemoryStream();
+            encoder.Save(buffer);
+            var icons=new System.Collections.Generic.Dictionary<string,string>(tray.Settings.Icons) {
+                [id]=Convert.ToBase64String(buffer.ToArray())
+            };
+            Apply(tray.Settings with {Icons=icons});
+        } catch(Exception) {
+            MessageBox.Show(this,"Choose a readable PNG, JPEG or BMP image.","AI Tray");
+        }
     }
     void AddRow(int index)
     {
@@ -171,13 +203,11 @@ public partial class UsagePanel : Window
         var image=new Image{Source=Rings.Draw(a.Id,data,o),Width=54,Height=54,Margin=new Thickness(0,0,13,0)};
         row.Children.Add(image);
         if(editing) {
-            var grip=new System.Windows.Controls.Primitives.UniformGrid{
-                Columns=2,Rows=3,Width=16,Height=24,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,4,0)};
-            for(int i=0;i<6;i++) grip.Children.Add(new System.Windows.Shapes.Ellipse{
-                Width=4,Height=4,Fill=Rings.Paint("#A9BBD3")});
-            DockPanel.SetDock(grip,Dock.Right);
-            row.Children.Add(grip);
-            card.Cursor=Cursors.SizeNS;
+            card.Margin=new Thickness(2);
+            card.Padding=new Thickness(6);
+            image.Width=image.Height=32;
+            image.Margin=new Thickness(0,0,5,0);
+            card.Cursor=Cursors.Hand;
             card.MouseLeftButtonDown+=(_,e)=>{
                 if(card.CaptureMouse()) BeginMove(index,e.GetPosition(Rows));
             };
@@ -194,7 +224,7 @@ public partial class UsagePanel : Window
         var title=Label(a.Id,15,"#F1F6FF");
         title.FontWeight=FontWeights.SemiBold;
         details.Children.Add(title);
-        details.Children.Add(Label(a.Caption));
+        if(!editing) details.Children.Add(Label(a.Caption));
         if(data==null || editing) return;
         void Line(string name,Quota? quota,string color,bool unlimited=false)
         {

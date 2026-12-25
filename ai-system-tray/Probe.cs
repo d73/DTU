@@ -85,7 +85,8 @@ class Probe {
  if(args is ["--settings-only"]) { Console.WriteLine("PASS"); return; }
  var app=new Application();
  var t=new Tray(true);
- var p=new UsagePanel(t);
+ var p=new UsagePanel(t) {Opacity=0, ShowActivated=false};
+ t.Widget.Opacity=0;
  t.Settings=new Options();
  var week=new Quota(67.1,DateTimeOffset.Now.AddDays(3));
  t.Agents["Claude"].Data=new("Haiku 5.5","",new(0,null),week);
@@ -93,10 +94,10 @@ class Probe {
  t.Agents["Gemini"].Data=new("Gemini 4 Hydrogen","Medium",new(2.94,DateTimeOffset.Now.AddHours(2)),week);
  void Snap(string file){
  p.Render(); p.Show(); p.UpdateLayout();
- var root=(Border)p.Content; root.Measure(new Size(438,1000));
- root.Arrange(new Rect(0,0,438,root.DesiredSize.Height));
+ var root=(Border)p.Content; root.Measure(new Size((int)p.Width,1000));
+ root.Arrange(new Rect(0,0,(int)p.Width,root.DesiredSize.Height));
  p.UpdateLayout();
- var b=new RenderTargetBitmap(438,(int)root.ActualHeight+1,96,96,PixelFormats.Pbgra32);
+ var b=new RenderTargetBitmap((int)p.Width,(int)root.ActualHeight+1,96,96,PixelFormats.Pbgra32);
  b.Render(root);
  var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(b));
  using var output=File.Create("obj/"+file+".png"); png.Save(output);
@@ -136,16 +137,26 @@ class Probe {
  t.Settings=new Options();
  if(logosOnly) { t.Widget.Close(); t.Dispose(); Console.WriteLine("PASS"); return; }
  if(t.Agents["Claude"].EffortLabel!="default" || t.Agents["Codex"].EffortLabel!="Medium effort") throw new Exception();
+ var custom=new Options {Icons=new() {["Claude"]=Convert.ToBase64String(File.ReadAllBytes("Logos/Gemini.png"))}};
+ custom.Save();
+ byte[] Pixels(string id,Options options) {
+    var bytes=new byte[64*64*4];
+    Rings.Draw(id,t.Agents["Claude"].Data,options).CopyPixels(bytes,256,0);
+    return bytes;
+ }
+ if(!Pixels("Claude",Options.Load()).AsSpan().SequenceEqual(Pixels("Gemini",new()))) throw new Exception("Custom icon");
+ if(Pixels("Claude",new()).AsSpan().SequenceEqual(Pixels("Claude",new Options {ShowUsed=true}))) throw new Exception("Ring direction");
  Snap("view");
  foreach(Border card in p.Rows.Children) if(card.ToolTip!=null) throw new Exception();
  p.Edit.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
  Snap("edit");
- foreach(int i in new[]{2,5,1,4,0}) {
-    var choice=(RadioButton)p.LayoutChoices.Children[i];
+ foreach(var (group,i) in new[]{(p.LayoutChoices,2),(p.Direction,1),(p.LayoutChoices,1),(p.Direction,0),(p.LayoutChoices,0),(p.QuotaMode,0),(p.Backdrop,1),(p.Pass,0),(p.Pin,0)}) {
+    var choice=(RadioButton)group.Children[i];
     choice.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
     p.Render();
     if(choice.IsChecked!=true) throw new Exception("Layout selection");
  }
+ if(!Options.Load().ShowUsed || !Options.Load().Light || !Options.Load().Pinned) throw new Exception("Widget settings");
  foreach(var input in new[]{"93","999","abc",""}) {
     p.PixelSize.Text=input;
     p.CommitSize();
@@ -153,7 +164,7 @@ class Probe {
  }
  void Move(int from,int to,string expected){
     p.Render(); p.UpdateLayout();
-    Point Center(int i)=>new Point(50,(i+.5)*p.Rows.ActualHeight/3);
+    Point Center(int i)=>new Point((i+.5)*p.Rows.ActualWidth/3,15);
     p.BeginMove(from,Center(from));
     p.PreviewMove(Center(to));
     p.Render();

@@ -23,30 +23,7 @@
     </Setter.Value>
    </Setter>
   </Style>
- </Window.Resources>
- <Border Background="#101827" BorderThickness="1" BorderBrush="#394961" CornerRadius="17" Padding="18,15">
-  <StackPanel>
-   <DockPanel MouseLeftButtonDown="Drag">
-    <Button DockPanel.Dock="Right" Content="✕" Click="ClosePanel" ToolTip="Hide in tray" Padding="9,5"/>
-    <Button DockPanel.Dock="Right" x:Name="Edit" Content="Settings" Click="Toggle" Margin="0,0,8,0"/>
-    <TextBlock Text="AI usage" FontSize="21" FontWeight="SemiBold"/>
-   </DockPanel>
-   <TextBlock Text="Rings show remaining quota" Foreground="#A9BBD3" Margin="0,4,0,6" FontSize="13"/>
-   <StackPanel x:Name="Rows"/>
-   <StackPanel x:Name="ColorsPanel" Visibility="Collapsed" Margin="0,16,0,0">
-    <DockPanel>
-     <Button DockPanel.Dock="Right" Content="Reset defaults" Click="Reset"/>
-     <TextBlock Text="Ring colors" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-    </DockPanel>
-    <UniformGrid Columns="2" Margin="0,10,0,6">
-     <Button x:Name="Outer" Click="Choose" Margin="0,0,4,0"/>
-     <Button x:Name="Inner" Click="Choose" Margin="4,0,0,0"/>
-    </UniformGrid>
-    <TextBlock Text="Drag rows to reorder the widget icons." Foreground="#A9BBD3"/>
-    <TextBlock Text="Desktop widget" FontSize="15" FontWeight="SemiBold" Margin="0,12,0,6"/>
-    <UniformGrid Columns="3" x:Name="LayoutChoices">
-     <UniformGrid.Resources>
-      <Style TargetType="RadioButton">
+ <Style TargetType="RadioButton">
        <Setter Property="Cursor" Value="Hand"/>
        <Setter Property="Foreground" Value="#E0ECFD"/>
        <Setter Property="Template">
@@ -67,10 +44,71 @@
         </Setter.Value>
        </Setter>
       </Style>
-     </UniformGrid.Resources>
-     <RadioButton Content="Compact" GroupName="Mode" Click="LayoutChoice"/>
-     <RadioButton Content="Standard" GroupName="Mode" Click="LayoutChoice"/>
-     <RadioButton Content="Expanded" GroupName="Mode" Click="LayoutChoice"/>
+ </Window.Resources>
+ <Border Background="#101827" BorderThickness="1" BorderBrush="#394961" CornerRadius="17" Padding="18,15">
+  <StackPanel>
+   <DockPanel MouseLeftButtonDown="Drag">
+    <Button DockPanel.Dock="Right" Content="✕" Click="ClosePanel" ToolTip="Hide in tray" Padding="9,5"/>
+    <Button DockPanel.Dock="Right" x:Name="Edit" Content="Settings" Click="Toggle" Margin="0,0,8,0"/>
+    <TextBlock Name="Heading" Text="AI usage" FontSize="21" FontWeight="SemiBold"/>
+   </DockPanel>
+   <TextBlock Name="Hint" Foreground="#A9BBD3" Margin="0,6" FontSize="13"/>
+   <DockPanel>
+    <TextBlock Name="IconsLabel" Width="130" VerticalAlignment="Center" Text="AI Icons"/>
+    <UniformGrid Name="Rows" Columns="1"/>
+   </DockPanel>
+   <StackPanel Name="ColorsPanel" Visibility="Collapsed">
+    <DockPanel Margin="0,6,0,0">
+     <TextBlock Width="130" VerticalAlignment="Center" Text="Rings Show"/>
+     <UniformGrid Columns="2" Name="QuotaMode">
+      <RadioButton Content="% Used" GroupName="QuotaMode" Click="LayoutChoice"/>
+      <RadioButton Content="% Remaining" GroupName="QuotaMode" Click="LayoutChoice"/>
+     </UniformGrid>
+    </DockPanel>
+    <UniformGrid Columns="2" Margin="130,4,0,8">
+     <Button x:Name="Outer" Click="Choose" Margin="2"/>
+     <Button x:Name="Inner" Click="Choose" Margin="2"/>
+    </UniformGrid>
+    <DockPanel Margin="0,6,0,0">
+     <TextBlock Width="130" VerticalAlignment="Center" Text="Orientation"/>
+     <UniformGrid Columns="2" Name="Direction">
+      <RadioButton Content="Horizontal" GroupName="Direction" Click="LayoutChoice"/>
+      <RadioButton Content="Vertical" GroupName="Direction" Click="LayoutChoice"/>
+     </UniformGrid>
+    </DockPanel>
+    <DockPanel Margin="0,6,0,0">
+     <TextBlock Width="130" VerticalAlignment="Center" Text="Display Mode"/>
+     <UniformGrid Columns="3" Name="LayoutChoices">
+      <RadioButton Content="Compact" GroupName="LayoutChoices" Click="LayoutChoice"/>
+      <RadioButton Content="Standard" GroupName="LayoutChoices" Click="LayoutChoice"/>
+      <RadioButton Content="Expanded" GroupName="LayoutChoices" Click="LayoutChoice"/>
+     </UniformGrid>
+    </DockPanel>
+    <DockPanel Margin="0,6,0,0">
+     <TextBlock Width="130" VerticalAlignment="Center" Text="Background"/>
+     <UniformGrid Columns="3" Name="Backdrop">
+      <RadioButton Content="Transparent" GroupName="Backdrop" Click="LayoutChoice"/>
+      <RadioButton Content="Light" GroupName="Backdrop" Click="LayoutChoice"/>
+      <RadioButton Content="Dark" GroupName="Backdrop" Click="LayoutChoice"/>
+     </UniformGrid>
+    </DockPanel>
+    <DockPanel Margin="0,6,0,0">
+     <TextBlock Width="130" VerticalAlignment="Center" Text="Click-Through"/>
+     <UniformGrid Columns="2" Name="Pass">
+      <RadioButton Content="On" GroupName="Pass" Click="LayoutChoice"/>
+      <RadioButton Content="Off" GroupName="Pass" Click="LayoutChoice"/>
+     </UniformGrid>
+    </DockPanel>
+    <DockPanel Margin="0,6,0,0">
+     <TextBlock Width="130" VerticalAlignment="Center" Text="Always On Top"/>
+     <UniformGrid Columns="2" Name="Pin">
+      <RadioButton Content="On" GroupName="Pin" Click="LayoutChoice"/>
+      <RadioButton Content="Off" GroupName="Pin" Click="LayoutChoice"/>
+     </UniformGrid>
+    </DockPanel>
+    <DockPanel Margin="0,10,0,0">
+     <TextBlock Width="130" VerticalAlignment="Center" Text="Icon size"/>
+     <Button DockPanel.Dock="Right" Content="Reset defaults" Click="Reset" Margin="8,0,0,0"/>
      <Border Margin="2" BorderThickness="1" BorderBrush="#53657E" CornerRadius="7" Background="#101827">
       <DockPanel Margin="8,0">
        <TextBlock DockPanel.Dock="Right" Text="px" VerticalAlignment="Center" Foreground="#A9BBD3"/>
@@ -79,17 +117,9 @@
         VerticalContentAlignment="Center" FontSize="14" LostKeyboardFocus="SaveSize" KeyDown="SizeKey"/>
       </DockPanel>
      </Border>
-     <RadioButton Content="Horizontal" GroupName="Orientation" Click="LayoutChoice"/>
-     <RadioButton Content="Vertical" GroupName="Orientation" Click="LayoutChoice"/>
-    </UniformGrid>
-    <UniformGrid Columns="2">
-     <Button Name="Backdrop" Click="Change" Margin="2"/>
-     <Button Name="Pin" Click="Change" Margin="2"/>
-     <Button Name="Pass" Click="Change" Margin="2" ToolTip="Disables hover and dragging. Use the tray icon to turn it off."/>
-     <Button Name="VisibleButton" Click="Change" Margin="2"/>
-    </UniformGrid>
+    </DockPanel>
    </StackPanel>
-   <DockPanel Margin="0,16,0,0">
+   <DockPanel Name="Footer" Margin="0,16,0,0">
     <Button DockPanel.Dock="Right" x:Name="RefreshButton" Content="Refresh" Click="Refresh"/>
     <TextBlock x:Name="Status" VerticalAlignment="Center" Foreground="#A9BBD3" FontSize="13"/>
    </DockPanel>
