@@ -49,7 +49,7 @@
   <StackPanel>
    <DockPanel MouseLeftButtonDown="Drag">
     <Button DockPanel.Dock="Right" Content="✕" Click="ClosePanel" ToolTip="Hide in tray" Padding="9,5"/>
-    <Button DockPanel.Dock="Right" x:Name="Edit" Content="Settings" Click="Toggle" Margin="0,0,8,0"/>
+    <Button DockPanel.Dock="Right" x:Name="Edit" Content="Settings" Click="ShowSettings" Margin="0,0,8,0"/>
     <TextBlock Name="Heading" Text="AI usage" FontSize="21" FontWeight="SemiBold"/>
    </DockPanel>
    <TextBlock Name="Hint" Foreground="#A9BBD3" Margin="0,6" FontSize="13"/>

@@ -36,7 +36,7 @@ public partial class UsagePanel : Window
     }
     void Drag(object sender,MouseButtonEventArgs e) { if(e.LeftButton==MouseButtonState.Pressed) DragMove(); }
     void ClosePanel(object sender,RoutedEventArgs e)=>Hide();
-    void Toggle(object sender,RoutedEventArgs e) { editing=!editing; Render(); Fit(); }
+    void ShowSettings(object sender,RoutedEventArgs e) { editing=true; Render(); Fit(); }
     void Refresh(object sender,RoutedEventArgs e)=>tray.Refresh();
     void Reset(object sender,RoutedEventArgs e)=>Apply(new());
     void Apply(Options next)=>tray.Apply(next);
@@ -111,7 +111,7 @@ public partial class UsagePanel : Window
         Heading.Text=editing?"Desktop widget settings":"AI usage";
         Hint.Text=editing?"Drag to reorder. Click an icon to choose a custom image.":
             o.ShowUsed?"Rings show used quota":"Rings show remaining quota";
-        Edit.Content=editing?"Done":"Settings";
+        Edit.Visibility=editing?Visibility.Collapsed:Visibility.Visible;
         ColorsPanel.Visibility=editing?Visibility.Visible:Visibility.Collapsed;
         Outer.Content=Swatch("Session",o.Session);
         Inner.Content=Swatch("Weekly",o.Weekly);

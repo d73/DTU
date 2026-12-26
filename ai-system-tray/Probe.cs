@@ -150,6 +150,7 @@ class Probe {
  foreach(Border card in p.Rows.Children) if(card.ToolTip!=null) throw new Exception();
  p.Edit.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
  Snap("edit");
+ if(p.Edit.Visibility!=Visibility.Collapsed) throw new Exception("Settings must only show X in the header");
  foreach(var (group,i) in new[]{(p.LayoutChoices,2),(p.Direction,1),(p.LayoutChoices,1),(p.Direction,0),(p.LayoutChoices,0),(p.QuotaMode,0),(p.Backdrop,1),(p.Pass,0),(p.Pin,0)}) {
     var choice=(RadioButton)group.Children[i];
     choice.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
