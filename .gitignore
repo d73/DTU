@@ -1,3 +1,4 @@
 /profiles/
 Temp/
 Temp/*
+/themes/*/*.css
