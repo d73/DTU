@@ -48,7 +48,7 @@
  <Border Background="#101827" BorderThickness="1" BorderBrush="#394961" CornerRadius="17" Padding="18,15">
   <StackPanel>
    <DockPanel MouseLeftButtonDown="Drag">
-    <Button DockPanel.Dock="Right" Content="✕" Click="ClosePanel" ToolTip="Hide in tray" Padding="9,5"/>
+    <Button DockPanel.Dock="Right" Content="✕" Click="ClosePanel" ToolTip="Hide in tray" Padding="9,6"/>
     <Button DockPanel.Dock="Right" x:Name="Edit" Content="Settings" Click="ShowSettings" Margin="0,0,8,0"/>
     <TextBlock Name="Heading" Text="AI usage" FontSize="21" FontWeight="SemiBold"/>
    </DockPanel>
@@ -108,15 +108,22 @@
     </DockPanel>
     <DockPanel Margin="0,10,0,0">
      <TextBlock Width="130" VerticalAlignment="Center" Text="Icon size"/>
-     <Button DockPanel.Dock="Right" Content="Reset defaults" Click="Reset" Margin="8,0,0,0"/>
-     <Border Margin="2" BorderThickness="1" BorderBrush="#53657E" CornerRadius="7" Background="#101827">
-      <DockPanel Margin="8,0">
-       <TextBlock DockPanel.Dock="Right" Text="px" VerticalAlignment="Center" Foreground="#A9BBD3"/>
-       <TextBox x:Name="PixelSize" AutomationProperties.Name="Icon size in pixels" ToolTip="16–256 px" MaxLength="3"
-        Foreground="White" Background="Transparent" CaretBrush="White" BorderThickness="0" TextAlignment="Center"
-        VerticalContentAlignment="Center" FontSize="14" LostKeyboardFocus="SaveSize" KeyDown="SizeKey"/>
-      </DockPanel>
-     </Border>
+     <Grid>
+      <Grid.ColumnDefinitions>
+       <ColumnDefinition/>
+       <ColumnDefinition/>
+       <ColumnDefinition/>
+      </Grid.ColumnDefinitions>
+      <Button Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" Content="Reset defaults" Click="Reset" Margin="8,0,0,0"/>
+      <Border Margin="2" BorderThickness="1" BorderBrush="#53657E" CornerRadius="7" Background="#101827">
+       <DockPanel Margin="8,0">
+        <TextBlock DockPanel.Dock="Right" Text="px" VerticalAlignment="Center" Foreground="#A9BBD3"/>
+        <TextBox x:Name="PixelSize" AutomationProperties.Name="Icon size in pixels" ToolTip="16–256 px" MaxLength="3"
+         Foreground="White" Background="Transparent" CaretBrush="White" BorderThickness="0" TextAlignment="Center"
+         VerticalContentAlignment="Center" FontSize="14" LostKeyboardFocus="SaveSize" KeyDown="SizeKey"/>
+       </DockPanel>
+      </Border>
+     </Grid>
     </DockPanel>
    </StackPanel>
    <DockPanel Name="Footer" Margin="0,16,0,0">
