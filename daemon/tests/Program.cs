@@ -48,6 +48,16 @@ try
         using var reader = new StreamReader(client);
         return await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
     }
+    using (var partial = Connect())
+    {
+        partial.WriteByte((byte)'[');
+        await Task.Delay(100);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var status = await Dtu("dtu-status");
+        Console.WriteLine($"Report during partial control request: {elapsed.ElapsedMilliseconds} ms");
+        if (status != "[]" || elapsed.ElapsedMilliseconds >= 1000)
+            throw new Exception("Partial control request delayed independent reporting");
+    }
     using (var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
         Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /q") {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true

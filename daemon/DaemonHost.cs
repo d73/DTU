@@ -13,19 +13,18 @@ static class DaemonHost
         using var journal = new Journal(root, false);
         var manager = new Manager(journal, root);
         manager.Recover();
-        using var controls = new Listener(() => new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
+        await using var controls = new Listener(() => new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly), stop);
-        using var reports = new Listener(() => OpenReports(pipe + AiReports.PipeSuffix), stop);
-        var buffer = new byte[MaxRequest];
+        await using var reports = new Listener(() => OpenReports(pipe + AiReports.PipeSuffix), stop);
         while (!stop.IsCancellationRequested)
         {
             manager.Tick();
             var ready = await Task.WhenAny(controls.Ready, reports.Ready, Task.Delay(150, stop));
             if (stop.IsCancellationRequested) return;
             if (ready == controls.Ready)
-                await controls.Reply(buffer, manager.Handle);
+                await controls.Reply(manager.Handle);
             else if (ready == reports.Ready)
-                await reports.Reply(buffer, manager.Report);
+                await reports.Reply(manager.Report);
         }
     }
 
@@ -43,30 +42,39 @@ static class DaemonHost
     }
 
     // Wait independently, but dispatch both endpoints on the same journal owner.
-    sealed class Listener : IDisposable
+    sealed class Listener : IAsyncDisposable
     {
         readonly Func<NamedPipeServerStream> open;
         readonly CancellationToken stop;
         NamedPipeServerStream server;
-        public Task Ready { get; private set; }
+        readonly byte[] buffer = new byte[MaxRequest];
+        readonly CancellationTokenSource lifetime;
+        CancellationTokenSource timeout;
+        public Task<string[]> Ready { get; private set; }
 
         public Listener(Func<NamedPipeServerStream> open, CancellationToken stop)
         {
             this.open = open;
             this.stop = stop;
             server = open();
-            Ready = server.WaitForConnectionAsync(stop);
+            lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            Ready = Receive();
         }
 
-        public async Task Reply(byte[] buffer, Func<string[], string> handle)
+        async Task<string[]> Receive()
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            await server.WaitForConnectionAsync(lifetime.Token);
             timeout.CancelAfter(1500);
+            return await ReadRequest(server, buffer, timeout.Token);
+        }
+
+        public async Task Reply(Func<string[], string> handle)
+        {
             try
             {
-                await Ready;
-                var request = await ReadRequest(server, buffer, timeout.Token);
-                if (stop.IsCancellationRequested) return;
+                var request = await Ready;
+                timeout.Token.ThrowIfCancellationRequested();
                 var reply = handle(request);
                 await server.WriteAsync(Encoding.UTF8.GetBytes(reply + "\n"), timeout.Token);
             }
@@ -74,10 +82,23 @@ static class DaemonHost
             if (stop.IsCancellationRequested) return;
             server.Dispose();
             server = open();
-            Ready = server.WaitForConnectionAsync(stop);
+            timeout.Dispose();
+            timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            Ready = Receive();
         }
 
-        public void Dispose() => server.Dispose();
+        public async ValueTask DisposeAsync()
+        {
+            lifetime.Cancel();
+            try { await Ready; }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or JsonException) { }
+            finally
+            {
+                server.Dispose();
+                timeout.Dispose();
+                lifetime.Dispose();
+            }
+        }
     }
 
     public const int MaxRequest = 64 * 1024;
