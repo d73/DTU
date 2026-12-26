@@ -42,14 +42,14 @@ static class DaemonHost
     }
 
     // Wait independently, but dispatch both endpoints on the same journal owner.
-    sealed class Listener : IAsyncDisposable
+    internal sealed class Listener : IAsyncDisposable
     {
         readonly Func<NamedPipeServerStream> open;
         readonly CancellationToken stop;
         NamedPipeServerStream server;
         readonly byte[] buffer = new byte[MaxRequest];
         readonly CancellationTokenSource lifetime;
-        CancellationTokenSource timeout;
+        const int TimeoutMs = 1500;
         public Task<string[]> Ready { get; private set; }
 
         public Listener(Func<NamedPipeServerStream> open, CancellationToken stop)
@@ -58,14 +58,14 @@ static class DaemonHost
             this.stop = stop;
             server = open();
             lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             Ready = Receive();
         }
 
         async Task<string[]> Receive()
         {
             await server.WaitForConnectionAsync(lifetime.Token);
-            timeout.CancelAfter(1500);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            timeout.CancelAfter(TimeoutMs);
             return await ReadRequest(server, buffer, timeout.Token);
         }
 
@@ -74,7 +74,10 @@ static class DaemonHost
             try
             {
                 var request = await Ready;
-                timeout.Token.ThrowIfCancellationRequested();
+                if (stop.IsCancellationRequested) return;
+                // Waiting for the journal owner must not consume the reply deadline.
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                timeout.CancelAfter(TimeoutMs);
                 var reply = handle(request);
                 await server.WriteAsync(Encoding.UTF8.GetBytes(reply + "\n"), timeout.Token);
             }
@@ -82,8 +85,6 @@ static class DaemonHost
             if (stop.IsCancellationRequested) return;
             server.Dispose();
             server = open();
-            timeout.Dispose();
-            timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             Ready = Receive();
         }
 
@@ -95,7 +96,6 @@ static class DaemonHost
             finally
             {
                 server.Dispose();
-                timeout.Dispose();
                 lifetime.Dispose();
             }
         }

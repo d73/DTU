@@ -11,6 +11,22 @@ try
 
     if (service.ServiceName != "DLBD" || !service.CanStop || !service.CanShutdown)
         throw new Exception("Service metadata");
+    // Simulate the journal owner handling another request after a full frame arrived.
+    await using (var listener = new DaemonHost.Listener(() => new NamedPipeServerStream(
+        pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly), CancellationToken.None))
+    using (var queued = Connect())
+    {
+        await queued.WriteAsync("[\"status\"]\n"u8.ToArray());
+        await listener.Ready.WaitAsync(TimeSpan.FromSeconds(3));
+        await Task.Delay(1700);
+        using var reader = new StreamReader(queued);
+        var response = reader.ReadLineAsync();
+        bool dispatched = false;
+        await listener.Reply(request => { dispatched = true; return request.Single(); });
+        if (!dispatched || await response.WaitAsync(TimeSpan.FromSeconds(3)) != "status")
+            throw new Exception("Complete request expired while waiting for dispatch");
+    }
     service.StartHost();
     using var duplicate = new DlbdService(root, pipe);
     try
