@@ -20,7 +20,7 @@ def _fields(row, *names):
     return {k: row[k] for k in names if isinstance(row.get(k), (str, int, float))}
 
 
-def load_profile(profile_dir, teams_path):
+def load_profile(profile_dir, teams_path, *, metadata_only=False):
     root = Path(profile_dir)
     grid = root / "TermGrid"
     data = root / "aiChat/data"
@@ -127,7 +127,9 @@ def load_profile(profile_dir, teams_path):
         local = {}
         for row in rows:
             ref = add("Message", owner, row.get("uid") or row["id"],
-                      _fields(row, "id", "sender", "text", "time"), attachments=[])
+                      _fields(row, "id", "sender", "time", "type"), attachments=[])
+            if not metadata_only:
+                objects[ref]["fields"].update(_fields(row, "text"))
             items.append(ref)
             local[row["id"]] = ref
             message_refs[owner, row["id"]] = ref
@@ -163,7 +165,11 @@ def load_profile(profile_dir, teams_path):
                       authorId=row.get("created_by"), waitingOn=waiting,
                       assignee=row.get("assignee"), title=row.get("title", ""),
                       stage=life.get("stage_id"), outcome=life.get("close_outcome"),
+                      lifecycleVersion=life.get("version", 0),
                       workRevision=row.get("work_revision", 1), id=row["id"])
+        review = row.get("review")
+        if isinstance(review, dict) and review.get("stage") == "Review":
+            fields.update(_fields(review, "stage", "authorId", "reviewRevision", "workRevision"))
         job = add("Job", profile, row.get("uid") or row["id"], fields,
                   channel=ch, lifecycleEvents=[])
         links(links(ch)["jobs"])["items"].append(job)

@@ -3,6 +3,18 @@ const $ = id => document.getElementById(id);
 const json = value => JSON.stringify(value, null, 2);
 let objects, current, ref, trail = [], position = -1, epoch = 0;
 const context = new Set();
+const live = location.pathname.startsWith("/inspector/");
+const embedded = live && window.parent !== window;
+const inChat = embedded && Boolean(window.parent.SESSION_TOKEN);
+let gridToken;
+if (live) {
+  $("mode").textContent = "Live profile";
+  $("close").hidden = !embedded;
+  $("close").onclick = () => parent.postMessage({type:"dtu-close"},location.origin);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !picking && embedded) $("close").click();
+  });
+}
 
 function add(parent, tag, text, className) {
   const el = document.createElement(tag);
@@ -27,8 +39,19 @@ function details(parent, name, value) {
   add(box, "pre", json(value));
 }
 async function api(operation, payload) {
-  const response = await fetch("/api/" + operation, {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: json(payload)
+  const headers = {"Content-Type": "application/json"};
+  if (live && new URLSearchParams(location.search).has("directory")) payload = {...payload,directory:true};
+  if (inChat) headers["X-Session-Token"] = window.parent.SESSION_TOKEN;
+  else if (live) {
+    if (!gridToken) {
+      const response = await fetch("/api/bootstrap",{cache:"no-store"});
+      if (!response.ok) throw Error("Open Inspector from the active app.");
+      gridToken = (await response.json()).sessionToken;
+    }
+    headers["X-TermGrid-Token"] = gridToken;
+  }
+  const response = await fetch((live ? "/api/inspector/" : "/api/") + operation, {
+    method: "POST", headers, body: json(payload)
   });
   const data = await response.json();
   if (!response.ok || data.error) throw Error(data.error || "Request failed");
@@ -47,15 +70,18 @@ function invalidate() {
   $("result").hidden = true;
   $("result").replaceChildren();
 }
-function explore() {
+function explore(limit = 150) {
   const nav = $("objects");
   nav.replaceChildren();
+  let displayed = 0;
   for (const item of objects) {
     const title = item.label === item.ref ? item.ref : item.label + " · " + item.ref;
     if (!title.toLowerCase().includes($("search").value.toLowerCase())) continue;
+    if (++displayed > limit && item.ref !== ref) continue;
     const el = inspectable(button(nav, title, () => openRef(item.ref)), item.ref);
     el.setAttribute("aria-current", item.ref === ref);
   }
+  if (displayed > limit) button(nav,"Load more · "+(displayed-limit)+" remaining", () => explore(limit+150));
 }
 function attach(key) {
   context.add(key);
@@ -69,7 +95,13 @@ function attach(key) {
 }
 const copy = text => run(() => navigator.clipboard.writeText(text));
 $("copy").onclick = () => copy(json({refs: [...context], request: $("note").value}));
-$("search").oninput = explore;
+if (inChat) {
+  $("copy").textContent = "Add to chat draft";
+  $("copy").onclick = () => parent.postMessage({
+    type:"dtu-context",refs:[...context],request:$("note").value
+  },location.origin);
+}
+$("search").oninput = () => explore();
 $("theme").onclick = () => {
   $("theme").textContent = document.body.classList.toggle("night") ? "Day" : "Night";
 };
@@ -92,6 +124,7 @@ function lens(state) {
 }
 function render(data) {
   current = data;
+  if (data.live) $("mode").textContent = "Live · " + data.live.host + (data.actions.length ? "" : " · Read only");
   invalidate();
   explore();
   lens(true);
@@ -102,7 +135,13 @@ function render(data) {
   add(head, "h1", (objects.find(x => x.ref === ref)?.label || data.type) + " · " + ref + " @rev " + data.revision);
   button(head, "Back", () => openRef(trail[position-1], position-1)).disabled = position < 1;
   button(head, "Forward", () => openRef(trail[position+1], position+1)).disabled = position >= trail.length-1;
-  button(head, "Refresh", () => openRef(ref));
+  button(head, "Refresh", () => run(async valid => {
+    const items = await api("list",{});
+    if (!valid()) return;
+    objects = items;
+    explore();
+    openRef(ref);
+  }));
   button(head, "Copy Ref", () => copy(ref));
   button(head, "Copy dump()", () => copy(json(data)));
   button(head, "Reveal", () => {
@@ -149,7 +188,7 @@ function showState(data) {
     if (name === "work_folder") add(label,"small","Context only · Not an access grant");
   }
   if (data.type === "Workspace" && data.fields.connected == null)
-    add(panel,"p","Telemetry unknown");
+    add(panel,"p",live ? "Telemetry unknown · Automatic handoff is off" : "Telemetry unknown");
   add(panel,"h2","Relations");
   for (const [name,links] of Object.entries(data.relations)) {
     const box = add(panel,"div",null,"links");
@@ -183,8 +222,8 @@ function showState(data) {
     log.replaceChildren();
     for (const event of events)
       if (!category || event.category === category) {
-        details(log,[event.time,event.actor,event.action || event.eventId || "Trace",event.outcome].filter(Boolean).join(" · "),event);
-        if (event.action) button(log,"Replay event " + event.eventId, () => perform(true,event.eventId));
+        details(log,[event.time,event.actor,event.action || event.event || event.eventId || "Trace",event.outcome].filter(Boolean).join(" · "),event);
+        if (!live && event.action) button(log,"Replay event " + event.eventId, () => perform(true,event.eventId));
       }
   }
   for (const category of new Set(["", ...events.map(e => e.category || "")]))
@@ -195,6 +234,7 @@ function stage(rules) {
   invalidate();
   $("editor").hidden = false;
   $("rules").value = json(rules);
+  if (live) $("execute").disabled = true;
   $("rules").focus();
 }
 function showDefinition(def) {
@@ -203,7 +243,9 @@ function showDefinition(def) {
   add(panel,"h2","Hooks & Workflows · v"+String(def.version).slice(0,12));
   add(panel,"p","Shipped → Pack → User → Team → Channel → View");
   add(panel,"small","User and View · Presentation only");
-  if (current.type === "Job") add(panel,"p","Scope · Channel Job rules");
+  if (current.type === "Job") add(panel,"p",live && current.actions.length
+    ? "Scope · #" + current.live.channel + " · Review " + (current.live.review ? "on" : "off")
+    : "Scope · Channel Job rules");
   details(panel,"Scope origins",def.origins);
   details(panel,"Effective schema",def.schema);
   details(panel,"View spec",def.view);
@@ -211,18 +253,21 @@ function showDefinition(def) {
   if (!current.actions.length) return;
   button(panel,"Fork / Edit draft", () => stage(def.rules));
   if (["Job","Workspace"].includes(current.type))
-    button(panel,"Load example", () => run(async valid => {
+    button(panel,live ? (current.live.review ? "Disable channel Review" : "Enable channel Review") : "Load example", () => run(async valid => {
       const example = await api("examples",{ref});
       if (valid()) stage(example.rules);
     }));
+  if (live) { add(panel,"p","Custom drafts are preview only. Only the channel Review policy can be activated."); return; }
   button(panel,"Undo (new revision)", () => publish("undo"));
   button(panel,"Reset to parent scope", () => publish("reset"));
 }
-function publish(op, rules) {
-  if (!confirm(op + " definition for " + ref + "?")) return;
+function publish(op, rules, preview) {
+  const prompt = live ? (current.live.review ? "Disable" : "Enable") +
+    " Review for all Jobs in #" + current.live.channel + "?" : op + " definition for " + ref + "?";
+  if (!confirm(prompt)) return;
   invalidate();
   run(async valid => {
-    const dump = await api(op,{ref,version:current.definition.version,rules});
+    const dump = await api(op,{ref,version:current.definition.version,rules,preview});
     if (valid()) render(dump);
   });
 }
@@ -267,12 +312,12 @@ function selectAction() {
       catch { control.value = ""; }
     }, {signal: actionFields.signal});
   }
-  $("execute").disabled = !a.allowed;
+  $("execute").disabled = !a.allowed || (live && !$("editor").hidden);
   if (!a.allowed) button($("schema"),a.blockedReason || "Blocked", () => lens(false));
 }
 $("action").onchange = selectAction;
 $("rules").oninput = $("input").oninput = invalidate;
-$("discard").onclick = () => { invalidate(); $("editor").hidden = true; };
+$("discard").onclick = () => { invalidate(); $("editor").hidden = true; selectAction(); };
 $("preview").onclick = () => perform(true);
 $("execute").onclick = () => perform(false);
 function perform(dry,eventId) {
@@ -286,7 +331,7 @@ function perform(dry,eventId) {
       if (!Array.isArray(payload.rules)) throw Error("Expected a JSON array of rules");
     }
     if (!dry) {
-      if (!confirm("Execute "+action+" on "+ref+" with active rules?")) return;
+      if (!confirm("Execute " + action + " on " + (live ? "live Job #" + current.fields.id : ref) + "?")) return;
       payload.requestId = crypto.randomUUID();
     }
     const result = await api(dry ? "preview" : "invoke",payload);
@@ -306,6 +351,8 @@ function preview(data,rules) {
   add(panel,"h2","DRY-RUN PREVIEW");
   if (data.request?.eventId) add(panel,"p","Replay of event " + data.request.eventId);
   if (data.partial) add(panel,"p","Partial replay · Missing inputs unknown","warning");
+  if (live && rules && !data.preview && !data.partial)
+    add(panel,"p","Preview only. To activate channel Review, select an Active Job outside Review and preview complete using the supplied policy.","warning");
   if (data.reason) add(panel,"p",data.reason);
   if (rules) {
     const active = current.definition.rules;
@@ -328,7 +375,8 @@ function preview(data,rules) {
     add(panel,"h3",title);
     add(panel,"pre",json(value));
   }
-  if (rules) button(panel,"Activate", () => publish("activate",rules)).disabled =
+  if (rules) button(panel,"Activate", () => publish("activate",rules,data.preview)).disabled =
+    (live && !data.preview) ||
     Boolean(data.partial || data.before?.some(x => x.decision?.toUpperCase() === "DENY"));
   panel.scrollIntoView({block:"start"});
 }
@@ -370,6 +418,10 @@ run(async valid => {
   objects = await api("list",{});
   if (!valid()) return;
   explore();
-  if (objects.length) openRef(objects.find(o => o.ref === "Job:112")?.ref || objects[0].ref);
+  const target = Object.fromEntries(new URLSearchParams(location.search));
+  if (live && target.kind && target.id) {
+    const found = await api("locate",target);
+    if (valid()) openRef(found.ref);
+  } else if (objects.length) openRef(objects.find(o => o.ref === "Job:112")?.ref || objects[0].ref);
   else $("heading").textContent = "No objects available";
 });

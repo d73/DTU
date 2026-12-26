@@ -1,4 +1,16 @@
-# DTU object kernel proof
+# DTU object Inspector
+
+## In the app
+
+Open **Inspector** in aiChat, TermGrid or Team Builder. In aiChat use **Pick** inside the dialog to target a Job, message or channel. TermGrid and Team Builder have a Pick button beside Inspector. Right-click the target and choose the object. Escape ends picking. The explorer reads a fresh snapshot on open, navigation and refresh. Context added to the aiChat draft is never auto-sent.
+
+The aiChat operator can select an Active Job, open Definition, choose Enable channel Review, run a completion preview and confirm activation. This changes that channel only. A subsequent completion request enters Review and posts a thread message. The operator can approve another author's work or reject the request. Existing pending reviews survive disabling the policy. Cancellation remains separate. The Job store checks the Job UID, lifecycle version and policy again when writing. Review defaults to off. The per-profile channel choices live beside jobs.json in jobs.json.review.json.
+
+Only the channel Review definition is available for live activation. Other JSON drafts can be previewed. TermGrid and Team Builder are read-only. The saved team directory is available offline. Presence is unknown without verified per-pane registrations, so the live app does not post automatic workspace handoffs. The authenticated host supplies the profile and actor. Private message bodies, launch arguments and web addresses are excluded from the live adapter.
+
+Restart the source aiChat and TermGrid services and reopen any standalone Builder window after updating. Reload open pages. No separate proof server is needed.
+
+## Standalone proof
 
 Run `python -B -m object_kernel` from the repository root with Python 3.11 or newer. Open the printed loopback address on the same machine. Stop with Ctrl+C. The default database is in memory. No launcher or live chat service is involved.
 
@@ -26,4 +38,4 @@ Run `python -B -m unittest discover -s object_kernel/tests`. Browser checks requ
 
 ## Boundaries
 
-This is the isolated proof stage. The browser runs as owner against copied state. Deployment still needs authenticated adapters, per-audience enforcement, grant management, subscriptions and server-side paging, full Jobs compatibility and live host integration. The Inspector has local context and draft editing. Live agent authoring, quota and away providers, alternative view packages, and live profile migration remain separate. No script escape hatch or portable build is included.
+The standalone server runs as owner against copied state. Its example actions and definition history stay in that database. Live agent authoring, general rule activation, server-side paging, quota and away providers and alternative view packages remain separate. No script escape hatch or portable build is included.
