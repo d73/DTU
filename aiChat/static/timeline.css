@@ -843,7 +843,18 @@ main#timeline {
 
 .msg-text ul, .msg-text ol {
     margin: 4px 0;
+}
+
+.msg-text ul {
     padding-left: 20px;
+}
+
+.msg-text ol {
+    padding-inline-start: 3ch;
+}
+
+.msg-text ol:has(> li:nth-child(10)) {
+    padding-inline-start: 4ch;
 }
 
 .msg-text li { margin: 2px 0; }
