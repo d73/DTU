@@ -51,7 +51,7 @@ function explore() {
   const nav = $("objects");
   nav.replaceChildren();
   for (const item of objects) {
-    const title = item.label + " · " + item.ref;
+    const title = item.label === item.ref ? item.ref : item.label + " · " + item.ref;
     if (!title.toLowerCase().includes($("search").value.toLowerCase())) continue;
     const el = inspectable(button(nav, title, () => openRef(item.ref)), item.ref);
     el.setAttribute("aria-current", item.ref === ref);
@@ -87,6 +87,8 @@ function openRef(key, index) {
 function lens(state) {
   $("state").hidden = !state;
   $("definition").hidden = state;
+  for (const tab of $("trail").querySelectorAll(".tab"))
+    tab.setAttribute("aria-pressed",String((tab.textContent === "Definition") !== state));
 }
 function render(data) {
   current = data;
@@ -96,6 +98,7 @@ function render(data) {
   $("editor").hidden = true;
   const head = inspectable($("heading"), ref);
   head.replaceChildren();
+  add(head,"small",data.type,"badge");
   add(head, "h1", (objects.find(x => x.ref === ref)?.label || data.type) + " · " + ref + " @rev " + data.revision);
   button(head, "Back", () => openRef(trail[position-1], position-1)).disabled = position < 1;
   button(head, "Forward", () => openRef(trail[position+1], position+1)).disabled = position >= trail.length-1;
@@ -107,13 +110,14 @@ function render(data) {
     explore();
     document.querySelector("nav [aria-current=true]")?.focus();
   });
-  button(head, "Customize with Agent", () => { attach(ref); $("note").focus(); });
+  button(head, "Customize with Agent", () => { attach(ref); $("note").focus(); }).className = "customize";
   const path = $("trail");
   path.replaceChildren();
   for (const [i,key] of trail.slice(0,position+1).entries())
     inspectable(button(path, key, () => openRef(key,i)),key);
-  button(path,"State (dump)", () => lens(true));
-  button(path,"Definition", () => lens(false));
+  button(path,"State (dump)", () => lens(true)).className = "tab";
+  button(path,"Definition", () => lens(false)).className = "tab";
+  lens(true);
   showState(data);
   showDefinition(data.definition);
   $("commands").hidden = !data.actions.length;
@@ -125,7 +129,7 @@ function render(data) {
 function showState(data) {
   const panel = inspectable($("state"),ref);
   panel.replaceChildren();
-  add(panel,"h2","Fields");
+  add(panel,"h2","Core fields");
   add(panel,"small","Scoped to your permissions");
   const filter = add(panel,"input");
   filter.placeholder = "Search fields";
@@ -148,8 +152,29 @@ function showState(data) {
     add(panel,"p","Telemetry unknown");
   add(panel,"h2","Relations");
   for (const [name,links] of Object.entries(data.relations)) {
-    for (const key of [links].flat().filter(Boolean))
-      inspectable(button(panel,name+" → "+key, () => openRef(key)),key);
+    const box = add(panel,"div",null,"links");
+    const items = [links].flat().filter(Boolean);
+    function page(offset) {
+      box.replaceChildren();
+      if (offset) button(box,"Previous",() => page(offset-25));
+      for (const key of items.slice(offset,offset+25))
+        inspectable(button(box,name+" → "+key, () => openRef(key)),key);
+      if (items.length > offset+25) button(box,"Next · "+items.length+" links",() => page(offset+25));
+    }
+    page(0);
+  }
+  if (data.actions.length) {
+    add(panel,"h2","Actions");
+    for (const [i, action] of data.actions.entries()) {
+      const row = add(panel,"div",null,"availability");
+      button(row,data.type + "." + action.name,() => {
+        $("action").selectedIndex = i;
+        selectAction();
+        $("commands").scrollIntoView({block:"center"});
+      });
+      add(row,"small",action.allowed ? "ALLOW" : "BLOCKED","tag " + (action.allowed ? "ok" : "blocked"));
+      if (action.blockedReason) add(row,"small",action.blockedReason,"reason");
+    }
   }
   add(panel,"h2","History & trace");
   const log = add(panel,"div");
@@ -157,8 +182,10 @@ function showState(data) {
   function historyList(category) {
     log.replaceChildren();
     for (const event of events)
-      if (!category || event.category === category)
+      if (!category || event.category === category) {
         details(log,[event.time,event.actor,event.action || event.eventId || "Trace",event.outcome].filter(Boolean).join(" · "),event);
+        if (event.action) button(log,"Replay event " + event.eventId, () => perform(true,event.eventId));
+      }
   }
   for (const category of new Set(["", ...events.map(e => e.category || "")]))
     panel.insertBefore(button(panel,category || "All", () => historyList(category)),log);
@@ -173,7 +200,7 @@ function stage(rules) {
 function showDefinition(def) {
   const panel = $("definition");
   panel.replaceChildren();
-  add(panel,"h2","Hooks & Workflows · v"+def.version);
+  add(panel,"h2","Hooks & Workflows · v"+String(def.version).slice(0,12));
   add(panel,"p","Shipped → Pack → User → Team → Channel → View");
   add(panel,"small","User and View · Presentation only");
   if (current.type === "Job") add(panel,"p","Scope · Channel Job rules");
@@ -181,6 +208,7 @@ function showDefinition(def) {
   details(panel,"Effective schema",def.schema);
   details(panel,"View spec",def.view);
   details(panel,"Before & after hooks",def.rules);
+  if (!current.actions.length) return;
   button(panel,"Fork / Edit draft", () => stage(def.rules));
   if (["Job","Workspace"].includes(current.type))
     button(panel,"Load example", () => run(async valid => {
@@ -214,6 +242,13 @@ function selectAction() {
     const label = add($("schema"), "label", key);
     const control = add(label, "input");
     control.type = type === "string" ? "text" : "number";
+    if (key === "manager" || key === "channel") {
+      const options = add(label, "datalist");
+      options.id = "managers";
+      for (const {ref:id} of objects)
+        if (key === "channel" ? id.startsWith("Channel:") : /^(HumanManager|Member|Group):/.test(id) && id !== ref) add(options,"option",id).value=id;
+      control.setAttribute("list",options.id);
+    }
     control.value = JSON.parse($("input").value)[key] ?? "";
     control.oninput = () => {
       invalidate();
@@ -240,11 +275,11 @@ $("rules").oninput = $("input").oninput = invalidate;
 $("discard").onclick = () => { invalidate(); $("editor").hidden = true; };
 $("preview").onclick = () => perform(true);
 $("execute").onclick = () => perform(false);
-function perform(dry) {
+function perform(dry,eventId) {
   invalidate();
   run(async valid => {
     const action = $("action").value;
-    const payload = {ref,action,input:JSON.parse($("input").value),
+    const payload = {ref,action,eventId,input:JSON.parse($("input").value),
       revision:current.revision,version:current.definition.version};
     if (dry && !$("editor").hidden) {
       payload.rules = JSON.parse($("rules").value);
@@ -257,13 +292,19 @@ function perform(dry) {
     const result = await api(dry ? "preview" : "invoke",payload);
     if (!valid()) return;
     if (dry) preview(result,payload.rules);
-    else openRef(ref);
+    else {
+      const refreshed = await api("list",{});
+      if (!valid()) return;
+      objects = refreshed;
+      openRef(ref);
+    }
   });
 }
 function preview(data,rules) {
   const panel = $("result");
   panel.hidden = false;
   add(panel,"h2","DRY-RUN PREVIEW");
+  if (data.request?.eventId) add(panel,"p","Replay of event " + data.request.eventId);
   if (data.partial) add(panel,"p","Partial replay · Missing inputs unknown","warning");
   if (data.reason) add(panel,"p",data.reason);
   if (rules) {
@@ -272,7 +313,7 @@ function preview(data,rules) {
     for (const rule of rules) {
       const old = active.find(r => r.id === rule.id);
       if (rule.id && json(old) !== json(rule))
-        add(panel,"p",(old ? "Edit " : "Add ") + rule.id + " � " + rule.phase + " / " + rule.action);
+        add(panel,"p",(old ? "Edit " : "Add ") + rule.id + " · " + rule.phase + " / " + rule.action);
     }
     for (const old of active)
       if (!rules.some(r => r.id === old.id)) add(panel,"p","Remove " + old.id);
@@ -288,7 +329,7 @@ function preview(data,rules) {
     add(panel,"pre",json(value));
   }
   if (rules) button(panel,"Activate", () => publish("activate",rules)).disabled =
-    Boolean(data.partial || data.before?.some(x => x.decision === "deny"));
+    Boolean(data.partial || data.before?.some(x => x.decision?.toUpperCase() === "DENY"));
   panel.scrollIntoView({block:"start"});
 }
 
@@ -329,6 +370,6 @@ run(async valid => {
   objects = await api("list",{});
   if (!valid()) return;
   explore();
-  if (objects.length) openRef(objects[0].ref);
+  if (objects.length) openRef(objects.find(o => o.ref === "Job:112")?.ref || objects[0].ref);
   else $("heading").textContent = "No objects available";
 });

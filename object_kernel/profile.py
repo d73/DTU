@@ -1,7 +1,7 @@
 """Read copied TermGrid and aiChat records without importing either application."""
-from hashlib import sha256
 import json
 import re
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
 
@@ -63,13 +63,13 @@ def load_profile(profile_dir, teams_path):
     links(profile)["team"] = team_ref
     groups = collection("Groups", team_ref)
     members = collection("Members", team_ref)
-    human = add("HumanManager", team_ref, "human", directReports=[])
+    human = add("HumanManager", team_ref, "human", directReports=[], team=team_ref)
     chart = {}
     templates = {}
     by_agent = {}
     for group, row in team.get("groups", {}).items():
         ref = add("Group", team_ref, row.get("id", group), dict(name=group),
-                  members=[], directReports=[])
+                  members=[], directReports=[], team=team_ref)
         groups.append(ref)
         chart[group] = ref
     rows = team.get("members", {})
@@ -103,6 +103,7 @@ def load_profile(profile_dir, teams_path):
     links(profile)["chat"] = chat
     channels = collection("Channels", chat)
     index = {}
+    message_refs = {}
 
     def channel(label):
         if label not in index:
@@ -129,6 +130,8 @@ def load_profile(profile_dir, teams_path):
                       _fields(row, "id", "sender", "text", "time"), attachments=[])
             items.append(ref)
             local[row["id"]] = ref
+            message_refs[owner, row["id"]] = ref
+            links(ref)["owner"] = owner
             decision(ref, row)
             for i, attachment in enumerate(row.get("attachments") or []):
                 fields = _fields(attachment, "mime", "size") if isinstance(attachment, dict) else {}
@@ -191,10 +194,35 @@ def load_profile(profile_dir, teams_path):
     for target, number in dependencies:
         if number in jobs:
             links(target)["job"] = jobs[number]
-    links(chat)["rules"] = [add("RuleProposal", chat, row.get("uid") or row["id"],
+    links(chat)["rules"] = [add("RuleProposal" if row.get("status") == "pending" else "WorkingRule",
+                                chat, row.get("uid") or row["id"],
                                 _fields(row, "text", "status", "author"))
                             for row in _read(data / "rules.json", {}).get("rules", [])]
 
+    receipts = []
+    for i, row in enumerate(_read(data / "mention_receipts.json", [])):
+        owner = index.get(row.get("channel"))
+        if row.get("job_id"):
+            job = jobs.get(row["job_id"])
+            owner = links(job)["thread"] if job else None
+        message = message_refs.get((owner, row.get("message")))
+        fields = _fields(row, "sent", "pending", "delivered", "seen", "replied")
+        receipt = add("MentionReceipt", chat, i, fields)
+        receipts.append(receipt)
+        if message:
+            links(receipt)["message"] = message
+            links(message).setdefault("receipts", []).append(receipt)
+    links(chat)["receipts"] = receipts
+    inbox = _read(data / "messages.jsonl.inbox.json", [])
+    links(chat)["inbox"] = add("Inbox", chat, "inbox", {"count": len(inbox)})
+    links(profile)["themes"] = [add("ThemePack", profile, path.stem, {"name": path.stem})
+                                 for path in sorted((data / "theme-packs").glob("*.css"))]
+    config = _read(grid / "config.jsonc", {})
+    for key, template in config.get("pane_templates", {}).items():
+        if key in templates:
+            public = objects[templates[key]]["fields"]
+            public.update(_fields(template, "template_type", "readyAfter"))
+            public["hasArguments"] = bool(template.get("argsAppend"))
     workspaces = collection("Workspaces", profile)
     spaces = {}
     for source, snapshot in (("launch", start), ("saved", saved)):
@@ -202,7 +230,7 @@ def load_profile(profile_dir, teams_path):
             key = row["id"]
             if key not in spaces:
                 kind = "web" if "url" in row or row.get("type") == "web" else "terminal"
-                ws = add("Workspace", profile, key, dict(kind=kind, connected=None), sessions=[])
+                ws = add("Workspace", profile, key, dict(kind=kind, connected=None, **_fields(row, "workspace")), sessions=[])
                 spaces[key] = ws
                 workspaces.append(ws)
                 if kind == "web":
@@ -216,7 +244,8 @@ def load_profile(profile_dir, teams_path):
                 template = pane.get("template")
                 if template not in templates:
                     templates[template] = add("PaneTemplate", profile, template)
-                placement = add("Pane", layout, pane["id"], template=templates[template])
+                placement = add("Pane", layout, pane["id"], _fields(pane, "name", "job_title", "x", "y", "w", "h"),
+                                template=templates[template], layout=layout, workspace=ws)
                 links(layout)["panes"].append(placement)
     for key, ws in spaces.items():
         sessions = saved.get("sessions", {}).get(key)
@@ -232,4 +261,3 @@ def load_profile(profile_dir, teams_path):
                 active.add(agent)
         objects[ws]["fields"]["connected"] = len(active)
     return objects
-

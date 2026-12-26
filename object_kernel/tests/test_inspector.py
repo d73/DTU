@@ -17,9 +17,9 @@ class InspectorTest(unittest.TestCase):
         def serve(route):
             path = route.request.url.split("localhost/")[1]
             if not path.startswith("api/"):
-                route.fulfill(path=static / (path.split("/")[-1] or "index.html"))
+                route.fulfill(path=static / (path or "index.html"))
                 return
-            op = path.split("/")[-1]
+            op = path[4:]
             body = route.request.post_data_json
             calls.append((op, body))
             ref = body.get("ref", "Job:112")

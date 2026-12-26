@@ -1,24 +1,24 @@
-body{--bg:#f0f4fa;--panel:white;--ink:#1b2a41;--line:#ccd6e5;--accent:#1754bc;--tint:#e6efff;margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui;overflow-wrap:anywhere}
-body.night{color-scheme:dark;--bg:#101624;--panel:#192237;--ink:#e4edff;--line:#394967;--accent:#96c3ff;--tint:#243e62}
+body{--bg:#f1f1f3;--panel:white;--ink:#1a1b1f;--line:#d8d8de;--accent:#a13b00;--tint:#efeff2;--muted:#535864;margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Workspace Sans","Segoe UI",system-ui;overflow-wrap:anywhere}
+body.night{color-scheme:dark;--bg:#101315;--panel:#191e22;--ink:#f2f3f4;--line:#343a41;--accent:#ff904f;--tint:#252a30;--muted:#b5bfcb}
 header,#heading,#trail,#chips{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-header{padding:12px 3%;background:#112446;color:white}
+header{padding:12px 3%;background:#101315;color:white}
 strong{margin-right:auto;font-size:17px}
 main{display:grid;grid-template-columns:minmax(230px,24%) 1fr;gap:18px;max-width:1400px;margin:18px auto;padding:0 3%}
-aside,article,#menu{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0}
+aside,article,#menu{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px;min-width:0}
 aside{align-self:start}
 h1,h2,h3{margin:10px 0;font-weight:620}
 h1{font-size:21px;width:100%}
 h2{font-size:16px}
 h3,small{color:var(--accent);font-size:13px}
 section,#trail,details{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
-button,select,input,textarea{border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--panel);color:var(--ink);max-width:100%;font:inherit;box-sizing:border-box}
+button,select,input,textarea{border:1px solid var(--line);border-radius:3px;padding:8px;background:var(--panel);color:var(--ink);max-width:100%;font:inherit;box-sizing:border-box}
 button,summary,select{cursor:pointer}
 button:hover,button[aria-current=true],button[aria-pressed=true],pre{background:var(--tint);color:var(--accent)}
 button:disabled{opacity:.55;cursor:default}
-.primary{background:#2058bc;color:white}
+.primary{background:#ff5a00;color:#111;font-weight:650}
 input,textarea,nav button,#menu button{width:100%;margin:4px 0;text-align:left}
 textarea,pre{font:13px/1.5 Consolas,monospace}
-pre{white-space:pre-wrap;padding:10px;border-radius:6px}
+pre{white-space:pre-wrap;padding:10px;border-radius:3px}
 nav{max-height:50vh;overflow:auto}
 .row{display:grid;grid-template-columns:1fr 2fr auto;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0}
 #banner,#error:not(:empty),.warning{background:#ffcf8c;color:#522800;padding:10px}
@@ -26,4 +26,25 @@ nav{max-height:50vh;overflow:auto}
 #menu{position:fixed;max-width:75vw;max-height:65vh;overflow:auto;box-shadow:0 10px 36px #0003}
 #result{border:2px solid var(--accent);padding:12px}
 @media(max-width:720px){main{display:block}nav{max-height:150px}aside{margin-bottom:12px}.row{grid-template-columns:1fr 1fr}}
+header strong:before,.badge{background:#ff5a00;color:#101315;font:bold 13px Consolas,monospace;padding:4px 8px;margin-right:10px}
+header strong:before{content:".OO"}
+header small{color:#d1d8df}
+h1{flex:1 1 75%;font-size:18px}
+h2{background:var(--tint);color:var(--muted);border:1px solid var(--line);padding:7px 10px;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+small,.row div div{font:12px "Workspace Mono",Consolas,monospace;color:var(--muted)}
+button{padding:5px 9px;font-size:13px}
+.customize{background:var(--ink);color:var(--panel);border-bottom:2px solid #ff5a00}
+#trail{background:var(--tint);border-block:1px solid var(--line);padding:0;gap:0}
+#trail button{border:0;background:transparent;font-family:Consolas,monospace}
+#trail .tab{padding:9px 12px;font:600 13px "Segoe UI",sans-serif;border-bottom:3px solid transparent}
+#trail .tab[aria-pressed=true]{background:var(--panel);border-bottom-color:#ff5a00;color:var(--ink)}
+.links{display:inline-flex;flex-wrap:wrap;max-width:100%;gap:4px;margin:2px}
+.links button{color:var(--accent);font:13px Consolas,monospace}
+.availability{display:flex;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:5px}
+.availability button{border:none;font-family:Consolas,monospace}
+.tag{margin-left:auto;padding:3px 6px;font-size:11px;font-weight:bold}
+.ok{background:#c8f4de;color:#145338}
+.blocked{background:#ffe2e2;color:#92212c}
+.reason{width:100%;padding:3px 8px}
+nav [aria-current=true]{box-shadow:inset 3px 0 #ff5a00}
 [hidden]{display:none!important}
