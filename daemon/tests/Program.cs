@@ -105,6 +105,10 @@ try
     // Compare every stored batch verbatim below, including nulls, explicit effort and zero.
     var batches = Enumerable.Range(0, 9).Select(i => "[" + sample.Replace("example", $"test{i}") + "]")
         .Concat(new[] { $"[{codex}]", $"[{claude}]", $"[{gemini}]" }).ToArray();
+    // Windows pipe ConnectAsync waits on pool workers. Leave capacity for the
+    // in-process server even when every test client connects at once.
+    ThreadPool.GetMinThreads(out var workers, out var io);
+    ThreadPool.SetMinThreads(Math.Max(workers, batches.Length + 2), io);
     await Task.WhenAll(batches.Select((batch, index) => Submit(batch, control: index % 2 == 0)));
     using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(root, "journal.db")};Pooling=False"))
     {
