@@ -2,3 +2,6 @@
 Temp/
 Temp/*
 /themes/*/*.css
+
+# Local Codex configuration
+/.codex/config.toml

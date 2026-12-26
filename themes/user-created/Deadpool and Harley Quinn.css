@@ -97,11 +97,11 @@
     color: #16070a;
 }
 .chat-bubble {
-    background-color: rgb(5 44 53 / 88%);
+    background-color: rgb(5 44 53 / 80%);
     border-color: #28c6c2;
 }
 .message.self .chat-bubble {
-    background-color: rgb(73 12 33 / 88%);
+    background-color: rgb(73 12 33 / 80%);
     border-color: #ff5268;
 }
 .job-card.idle {
