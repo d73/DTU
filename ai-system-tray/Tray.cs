@@ -10,6 +10,15 @@ using System.Windows;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
+// Keep each write beside its destination for an atomic move. Another Windows
+// session can be writing to the same portable folder at the same time.
+sealed class StagedFile(string destination) : IDisposable
+{
+    public string Temporary { get; } = $"{destination}.{Guid.NewGuid():N}.tmp";
+    public void Commit() => File.Move(Temporary, destination, overwrite: true);
+    public void Dispose() => File.Delete(Temporary);
+}
+
 record Options
 {
     static readonly string[] Defaults = ["Claude","Codex","Gemini"];
@@ -45,8 +54,9 @@ record Options
     }
     public void Save()
     {
-        File.WriteAllText(FileName+".tmp",JsonSerializer.Serialize(this,new JsonSerializerOptions{WriteIndented=true}));
-        File.Move(FileName+".tmp",FileName,true);
+        using var staged = new StagedFile(FileName);
+        File.WriteAllText(staged.Temporary, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        staged.Commit();
     }
 }
 
@@ -163,18 +173,13 @@ class Tray
     static async Task<bool> WriteSnapshotFileAsync(string name, string? content)
     {
         var path = Path.Combine(AppContext.BaseDirectory, name);
-        var temp = path + ".tmp";
         try {
-            try {
-                if (content == null) {
-                    File.Delete(path);
-                } else {
-                    await File.WriteAllTextAsync(temp, content);
-                    File.Move(temp, path, overwrite: true);
-                }
-            } finally {
-                // Raw provider output can contain account details.
-                File.Delete(temp);
+            if (content == null) {
+                File.Delete(path);
+            } else {
+                using var staged = new StagedFile(path);
+                await File.WriteAllTextAsync(staged.Temporary, content);
+                staged.Commit();
             }
             return true;
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {

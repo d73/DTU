@@ -7,3 +7,6 @@ usage.json
 usage.json.tmp
 usage-*.txt
 usage-*.txt.tmp
+usage-*.txt.*.tmp
+usage.json.*.tmp
+settings.json.*.tmp

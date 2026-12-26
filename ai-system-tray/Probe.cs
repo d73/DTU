@@ -72,9 +72,19 @@ class Probe {
         sample.Usage.RawOutput = "replacement";
         Tray.SaveUsageAsync(providers).GetAwaiter().GetResult();
         var locked = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!["Providers"]!["Claude"]!;
-        if (locked["RawOutputFile"] != null || File.ReadAllText(file) != raw || File.Exists(file + ".tmp"))
+        if (locked["RawOutputFile"] != null || File.ReadAllText(file) != raw || Directory.GetFiles(AppContext.BaseDirectory, "usage-Claude.txt*.tmp").Length != 0)
             throw new Exception("Failed replacement exposed stale or temporary usage data");
     }
+    // A different session may have staged its snapshot but not moved it yet.
+    var otherStage = file + ".tmp";
+    using (var writer = new StreamWriter(File.Open(otherStage, FileMode.CreateNew, FileAccess.Write)))
+        writer.Write("other session");
+    try {
+        Tray.SaveUsageAsync(providers).GetAwaiter().GetResult();
+        if (!File.Exists(otherStage) || File.ReadAllText(otherStage) != "other session" ||
+            File.ReadAllText(file) != "replacement")
+            throw new Exception("Snapshot write interfered with another writer");
+    } finally { File.Delete(otherStage); }
     sample.Usage = new();
     sample.Error = "Timed out";
     Tray.SaveUsageAsync(providers).GetAwaiter().GetResult();
