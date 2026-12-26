@@ -68,6 +68,13 @@ class Probe {
     if(!formatted.Contains('\n') || formatted.Contains('\u001b') ||
        System.Text.Json.Nodes.JsonNode.Parse(formatted)!["nested"]!["percent"]!.GetValue<int>() != 25)
         throw new Exception("Formatted JSON usage");
+    using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+        sample.Usage.RawOutput = "replacement";
+        Tray.SaveUsageAsync(providers).GetAwaiter().GetResult();
+        var locked = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!["Providers"]!["Claude"]!;
+        if (locked["RawOutputFile"] != null || File.ReadAllText(file) != raw || File.Exists(file + ".tmp"))
+            throw new Exception("Failed replacement exposed stale or temporary usage data");
+    }
     sample.Usage = new();
     sample.Error = "Timed out";
     Tray.SaveUsageAsync(providers).GetAwaiter().GetResult();

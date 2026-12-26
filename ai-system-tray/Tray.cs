@@ -165,11 +165,16 @@ class Tray
         var path = Path.Combine(AppContext.BaseDirectory, name);
         var temp = path + ".tmp";
         try {
-            if (content == null) {
-                File.Delete(path);
-            } else {
-                await File.WriteAllTextAsync(temp, content);
-                File.Move(temp, path, overwrite: true);
+            try {
+                if (content == null) {
+                    File.Delete(path);
+                } else {
+                    await File.WriteAllTextAsync(temp, content);
+                    File.Move(temp, path, overwrite: true);
+                }
+            } finally {
+                // Raw provider output can contain account details.
+                File.Delete(temp);
             }
             return true;
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
