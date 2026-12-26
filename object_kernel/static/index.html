@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Universal Inspector · DTU</title>
+<link rel="stylesheet" href="/static/inspector.css">
+<script defer src="/static/inspector.js"></script>
+<header><strong>DTU / Universal Inspector</strong>
+<button id="pick" aria-pressed="false">Inspection mode</button>
+<button id="theme">Night</button></header>
+<div id="banner" hidden>Inspection mode · Right-click an object to select it or an ancestor · Esc to exit</div>
+<div id="error" role="alert"></div>
+<main>
+<aside>
+<h2>Object explorer</h2>
+<input type="search" id="search" placeholder="Filter objects" aria-label="Filter objects">
+<nav id="objects"></nav>
+<h2>Composer context</h2>
+<div id="chips"></div>
+<textarea id="note" aria-label="Customization request" placeholder="Describe the change…"></textarea>
+<button id="copy">Copy request with refs</button>
+</aside>
+<article>
+<div id="heading"></div>
+<div id="trail"></div>
+<section id="state"></section>
+<section id="definition" hidden></section>
+<section id="editor" hidden>
+<h2>Staged hook proposal · Inactive</h2>
+<p>Declarative JSON · No new privileges</p>
+<textarea id="rules" rows="9" aria-label="Draft rules"></textarea>
+<button id="discard">Discard</button>
+</section>
+<section id="commands" hidden>
+<h2>Actions</h2>
+<select id="action" aria-label="Action"></select>
+<div id="schema"></div>
+<textarea id="input" rows="4" aria-label="Action input">{}</textarea>
+<button id="preview" class="primary">Dry-run preview</button>
+<button id="execute">Execute</button>
+</section>
+<section id="result" hidden></section>
+</article>
+</main>
+<div id="menu" hidden></div>
+</html>
