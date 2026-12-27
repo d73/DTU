@@ -102,7 +102,16 @@ def check_browser(page, directory, screenshot, picker_only=False):
         workers = row.locator('[data-role="assembly"]')
         grid = page.locator("#recipient-picker")
         draft = page.locator("#input")
-        expect(row.locator(":scope > button")).to_have_count(3)
+        trigger = page.locator("#recipient-trigger")
+        expect(row.locator(".mention-toggle:visible")).to_have_count(9)
+        expect(all_agents).to_be_hidden()
+        draft.fill("@rev-a Review this")
+        trigger.click()
+        expect(row.locator(":scope > button:visible")).to_have_text(["All", "Assembly", "Council"])
+        trigger.click()
+        expect(draft).to_have_value("@rev-a Review this")
+        expect(row.locator('[data-agent="rev-a"]')).to_have_attribute("aria-pressed", "true")
+        trigger.click()
         expect(all_agents).to_have_attribute("aria-pressed", "false")
         expect(leaders).to_have_attribute("aria-pressed", "false")
         expect(workers).to_have_attribute("aria-pressed", "false")
@@ -116,7 +125,7 @@ def check_browser(page, directory, screenshot, picker_only=False):
         expect(grid.locator(".mention-all-toggle")).to_have_text(["All", "Assembly", "Council"])
         expect(grid.locator(".mention-toggle").first).to_have_attribute("data-agent", "builder-a")
         page.keyboard.press("Escape")
-        page.locator("#recipient-trigger").click()
+        all_agents.click()
         everyone = grid.get_by_role("button", name="All", exact=True)
         everyone.click()
         expect(grid.locator(".mention-toggle.active")).to_have_count(9)
@@ -154,7 +163,6 @@ def check_browser(page, directory, screenshot, picker_only=False):
         expect(draft).to_be_focused()
         expect(grid).to_be_hidden()
         draft.fill("Review this")
-        trigger = page.locator("#recipient-trigger")
         page.emulate_media(reduced_motion="no-preference")
         for action in ("Enter", "Send"):
             if action == "Enter":
@@ -182,7 +190,7 @@ def check_browser(page, directory, screenshot, picker_only=False):
                 .map(id => document.getElementById(id).getBoundingClientRect());
             const center = rect => rect.top + rect.height / 2;
             const box = document.querySelector('.message-field').getBoundingClientRect();
-            return at.right < box.left && at.height >= 36 && field.width > 0 && [at, mic, send].every(r => Math.abs(center(r) - center(field)) < 2);
+            return at.bottom <= box.top && at.height >= 36 && field.width > 0 && [mic, send].every(r => Math.abs(center(r) - center(field)) < 2);
         }""")
         grid.locator(".mention-toggle").first.evaluate("el => el.textContent = 'LongAgentName'.repeat(6)")
         assert grid.evaluate("el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth")

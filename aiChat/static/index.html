@@ -178,6 +178,7 @@
             <main id="main-job-view" aria-label="Job conversation" hidden inert></main>
         <footer id="chat-composer">
             <div id="mention-toggles-row">
+                <button id="recipient-trigger" type="button" aria-label="Group shortcuts" aria-controls="mention-toggles" aria-pressed="false">@</button>
                 <div id="mention-toggles"></div>
                 <span id="agent-pill-order-status" class="visually-hidden" role="status"></span>
                 <strong id="job-destination" role="status"></strong>
@@ -192,7 +193,6 @@
                         <polygon points="5 3 19 12 5 21 5 3"/>
                     </svg>
                 </button>
-                <button id="recipient-trigger" type="button" aria-label="Choose agents" aria-haspopup="dialog" aria-controls="recipient-picker" aria-expanded="false">@</button>
                 <div class="message-field">
                     <textarea id="input" aria-label="Message" aria-autocomplete="list" aria-controls="mention-menu"
                         placeholder="Type a message... (use @name to mention agents)"
