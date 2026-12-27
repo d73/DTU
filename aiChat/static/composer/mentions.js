@@ -117,8 +117,7 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
                 button.setAttribute('aria-pressed', full ? 'true' : count ? 'mixed' : 'false');
             }
         }
-        if (!open) return;
-        for (const pill of grid.querySelectorAll('[data-agent]')) {
+        for (const pill of document.querySelectorAll('#mention-toggles [data-agent], #recipient-picker [data-agent]')) {
             const selected = targets.has(pill.dataset.agent);
             pill.classList.toggle('active', selected);
             pill.setAttribute('aria-pressed', String(selected));
@@ -159,29 +158,30 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
         };
     }
 
-    function show(group, source = group.button) {
+    function agentButton(name, cfg) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'mention-toggle';
+        pill.dataset.agent = name;
+        pill.textContent = cfg.label || name;
+        pill.setAttribute('aria-label', pill.textContent);
+        pill.title = '@' + name;
+        pill.style.setProperty('--agent-color', state.colorOverrides[name] || cfg.color);
+        bindPress(pill, () => selectReplyTarget(name), () => {
+            change(new Map([[name, !draftRecipients(input().value).targets.has(name)]]));
+        });
+        return pill;
+    }
+
+    function show(group) {
         close();
         open = group;
-        anchor = source;
+        anchor = group.button;
         anchor.setAttribute('aria-expanded', 'true');
         picker.setAttribute('aria-label', group.label);
         grid.replaceChildren();
         const entries = new Map(orderedAgentEntries());
-        function addAgent(name) {
-            const cfg = entries.get(name);
-            const pill = document.createElement('button');
-            pill.type = 'button';
-            pill.className = 'mention-toggle';
-            pill.dataset.agent = name;
-            pill.textContent = cfg.label || name;
-            pill.setAttribute('aria-label', pill.textContent);
-            pill.title = '@' + name;
-            pill.style.setProperty('--agent-color', state.colorOverrides[name] || cfg.color);
-            bindPress(pill, () => selectReplyTarget(name), () => {
-                change(new Map([[name, !draftRecipients(input().value).targets.has(name)]]));
-            });
-            grid.append(pill);
-        }
+        const addAgent = name => grid.append(agentButton(name, entries.get(name)));
         function addGroup(item) {
             const button = document.createElement('button');
             button.type = 'button';
@@ -221,8 +221,10 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
     }
 
     trigger.onclick = () => {
-        if (anchor === trigger) close();
-        else if (groups.has(null)) show(groups.get(null), trigger);
+        close();
+        const shortcuts = row().classList.toggle('show-groups');
+        trigger.setAttribute('aria-pressed', String(shortcuts));
+        row().scrollTop = 0;
     };
     document.addEventListener('pointerdown', event => {
         if (open && !picker.contains(event.target) && !anchor.contains(event.target)) close();
@@ -239,23 +241,27 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
 
     function buildMentionToggles() {
         const previous = open;
-        const fromTrigger = anchor === trigger;
         const focus = document.activeElement;
         close();
         groups = new Map();
         const all = { label: 'All', members: [] };
+        row().replaceChildren();
         for (const [name, cfg] of orderedAgentEntries()) {
             if (cfg.state === 'pending') continue;
             if (!all.members.length) groups.set(null, all);
             all.members.push(name);
+            const pill = agentButton(name, cfg);
+            row().append(pill);
+            if (focus?.dataset?.agent === name) pill.focus();
             const [alias, label] = roles[name] || [];
             if (!alias) continue;
             if (!groups.has(alias)) groups.set(alias, { label, members: [] });
             groups.get(alias).members.push(name);
         }
         trigger.disabled = !all.members.length;
-        row().replaceChildren();
-        for (const [alias, group] of groups) {
+        const orderedGroups = [...groups].sort(([, a], [, b]) =>
+            a === all ? -1 : b === all ? 1 : a.label.localeCompare(b.label));
+        for (const [alias, group] of orderedGroups) {
             const button = document.createElement('button');
             group.button = button;
             button.textContent = group.label;
@@ -281,7 +287,7 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
             if (focus?.id === button.id && (button.id || focus.dataset.role === alias)) button.focus();
         }
         updateSendButton();
-        if (previous && groups.has(previous.alias)) show(groups.get(previous.alias), fromTrigger ? trigger : undefined);
+        if (previous && groups.has(previous.alias)) show(groups.get(previous.alias));
     }
 
     function updateMentionRoles(status) {

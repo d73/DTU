@@ -86,14 +86,10 @@ def heartbeat(url, agent, name=None):
 def check_order(page, lower, upper=None):
     page.wait_for_function("""([lower, upper]) => {
         const ids = selector => [...document.querySelectorAll(selector)].map(pill => pill.dataset.agent);
-        const all = document.getElementById('mention-all-toggle');
-        const names = all?.textContent === 'All' ?
-            all.dataset.hint.slice(5).split(', ').map(handle => handle.slice(1)) : ids('#mention-toggles .mention-toggle');
+        const names = ids('#mention-toggles .mention-toggle');
         return JSON.stringify(names) === JSON.stringify(lower)
             && JSON.stringify(ids('#agent-status .status-pill')) === JSON.stringify(upper);
     }""", arg=[lower, lower if upper is None else upper])
-    if lower:
-        expect(page.locator("#mention-toggles > :first-child")).to_have_text(re.compile(r"^(?:@all|All)$"))
 
 
 def wait_for_preview_grip(page, source_box, down, pointer):
@@ -200,6 +196,7 @@ def check_browser(page, directory, screenshot):
         check_order(page, names)
         poll = lambda condition: page.wait_for_function(condition)
 
+        page.locator("#recipient-trigger").click()
         page.locator("#mention-all-toggle").click()
         page.locator('#recipient-picker [data-agent="bravo"]').click()
         page.keyboard.press("Escape")

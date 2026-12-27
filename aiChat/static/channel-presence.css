@@ -817,6 +817,16 @@ body.channels-in-sidebar #channel-bar {
     overflow: auto;
     scrollbar-width: thin;
 }
+#mention-toggles.show-groups .mention-toggle,
+#mention-toggles:not(.show-groups) .mention-all-toggle {
+    display: none;
+}
+
+#mention-toggles .mention-toggle {
+    color: var(--agent-color, var(--accent));
+    border-color: currentColor;
+}
+
 #mention-toggles-row:has(#mention-toggles:empty) {
     display: none;
 }
