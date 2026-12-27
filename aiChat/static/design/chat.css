@@ -37,7 +37,14 @@
 .send-group:not(.inactive) :is(#send, .send-clock):enabled {
   background: var(--text);
   color: var(--surface);
-  box-shadow: inset 0 -2px var(--ui-mark);
+}
+.send-group:not(.inactive):has(> #send:enabled)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--ui-mark);
+  pointer-events: none;
 }
 .send-group:not(.inactive) .send-clock:enabled:hover { opacity: .85; }
 #input:focus { border-color: var(--ui-mark); }
