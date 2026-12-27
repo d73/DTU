@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preferences, validatePreferences } from '../static/settings-preferences.js';
 
+test('round trips browser menus independently of terminal right-click', () => {
+  for (const contextMenus of ['on', 'off']) {
+    const settings = { suitePreferences: { contextMenus }, rightClick: 'paste' };
+    assert.deepEqual(validatePreferences({ version: 1, preferences: preferences(settings) }), settings);
+  }
+});
+
 test('exports preferences without workspace or unknown data', () => {
   assert.deepEqual(preferences({ theme: 'dark', workspaces: [{ id: 'private' }], preset: 'stack', fontSize: 14 }), { theme: 'dark', fontSize: 14 });
 });

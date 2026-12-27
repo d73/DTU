@@ -459,7 +459,12 @@ export function installSettings({history, stop, tabs, transport, desktop, applyT
     }
     if (e.key==='showEmergencyStop') window.dispatchEvent(new Event('brake-preference'));
   });
-  window.addEventListener('suite-change',sync);
+  const applyMenus = () => desktop?.contextMenus?.(read('contextMenus','on') !== 'off');
+  applyMenus();
+  window.addEventListener('suite-change',event=>{
+    if (event.detail === 'contextMenus') applyMenus();
+    sync();
+  });
   window.addEventListener('suite-theme',()=>{
     const control = shell.root.querySelector('[data-preference=theme]');
     if (control) control.value = theme();

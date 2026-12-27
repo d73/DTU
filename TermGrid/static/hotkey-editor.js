@@ -1,4 +1,4 @@
-import {save} from './suite/settings.js';
+import {read,save} from './suite/settings.js';
 import {assign,bindings,defaults,record,composerPair} from './hotkeys.js';
 
 const paths = {
@@ -10,7 +10,7 @@ const paths = {
 export function editor(content,spaces,settings,scheduleSave) {
   const labels = {fullscreen:'Toggle fullscreen',settings:'Open Settings',refresh:'Refresh screen',reload:'Reload screen'};
   spaces.slice(0,24).forEach((s,i)=>labels['screen'+(i+1)]='Screen '+(i+1)+' · '+s.name);
-  Object.assign(labels,{zoom:'Zoom in or out',paste:'Terminal right-click',send:'Send message',newline:'New line',close:'Close window',stop:'Emergency Stop'});
+  Object.assign(labels,{zoom:'Zoom in or out',paste:'Terminal right-click',contextMenus:'Browser right-click menus',send:'Send message',newline:'New line',close:'Close window',stop:'Emergency Stop'});
   const box=document.createElement('div');
   box.className='keymap';
   content.append(box);
@@ -56,6 +56,17 @@ export function editor(content,spaces,settings,scheduleSave) {
           draw();
         };
         value.colSpan=4;
+        continue;
+      }
+      if (id==='contextMenus') {
+        value.colSpan=4;
+        const label=node(value,'label','');
+        const checkbox=node(label,'input','');
+        checkbox.type='checkbox';
+        checkbox.checked=read('contextMenus','on')!=='off';
+        checkbox.onchange=()=>save('contextMenus',checkbox.checked?'on':'off');
+        label.append(' Show standard menus');
+        node(value,'div','DTU shortcuts and terminal actions take priority.');
         continue;
       }
       if (id==='paste') {

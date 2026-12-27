@@ -149,7 +149,7 @@ export function createOpenSettings(dialog, { transport, applyTheme, scheduleFit,
       reset.focus();
     });
     body.querySelector('.settings-reset-accept').addEventListener('click', () => {
-      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences({ showEmergencyStop: true, suitePreferences: {hotkeys:'{}',composer:'',landing:'terminal',volume:'100',type:'0',size:'4',provider:''}, managedTurnAction: 'queue', ...store.state.settingsDefaults }) })); }
+      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences({ showEmergencyStop: true, suitePreferences: {hotkeys:'{}',contextMenus:'on',composer:'',landing:'terminal',volume:'100',type:'0',size:'4',provider:''}, managedTurnAction: 'queue', ...store.state.settingsDefaults }) })); }
       catch (error) { utilityStatus.textContent = formatError(error.message); }
     });
     file.addEventListener('change', async () => {

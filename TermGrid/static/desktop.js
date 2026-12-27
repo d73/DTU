@@ -269,6 +269,9 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
       }
       send('select',target);
     },
+    contextMenus(enabled) {
+      bridge.postMessage({ action: 'contextMenus', target: id, enabled });
+    },
     ready(probe) {
       checkInput = probe;
       bridge.postMessage({ action: 'ready', target: id, team: state.managedTeam, ids: spaces.map(s => s.id) });

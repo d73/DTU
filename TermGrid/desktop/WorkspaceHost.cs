@@ -82,7 +82,10 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             var source = new Uri(url + "#desktop=" + Uri.EscapeDataString(id));
             var ready = new TaskCompletionSource<View>(TaskCreationOptions.RunContinuationsAsynchronously);
             web.Settings.AreBrowserAcceleratorKeysEnabled = false;
-            web.Settings.AreDefaultContextMenusEnabled = false;
+            bool showMenus = true;
+            web.ContextMenuRequested += (_, args) => {
+                if (!showMenus) args.Handled = true;
+            };
             web.Settings.IsZoomControlEnabled = false;
             // Keep app accelerators out of browser and OS handlers even when a child frame has focus.
             controller.AcceleratorKeyPressed += (_, e) => {
@@ -120,6 +123,11 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
                     var action = root.GetProperty("action").GetString();
                     var target = root.GetProperty("target").GetString();
                     if (string.IsNullOrEmpty(target)) return;
+                    if (action == "contextMenus")
+                    {
+                        showMenus = root.GetProperty("enabled").GetBoolean();
+                        return;
+                    }
                     if (action == "ready" && !ready.Task.IsCompleted)
                     {
                         var ids = root.GetProperty("ids").Deserialize<string[]>();
