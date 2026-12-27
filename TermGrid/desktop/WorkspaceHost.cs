@@ -4,7 +4,7 @@ using System.IO;
 
 namespace TermGrid;
 
-internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environment, string url, bool hidden = false)
+internal sealed partial class WorkspaceHost(Form main, CoreWebView2Environment environment, string url, bool hidden = false)
 {
     static readonly string Release = typeof(WorkspaceHost).Assembly.GetName().Version!.ToString(3);
 
@@ -54,6 +54,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         main.Move += (_, _) => Active?.Controller.NotifyParentWindowPositionChanged();
         main.FormClosed += (_, _) => {
             closing = true;
+            inspectorWindow?.Close();
             foreach (var view in views.Values)
             {
                 view.Controller.Close();
@@ -122,6 +123,13 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
                     var root = doc.RootElement;
                     var action = root.GetProperty("action").GetString();
                     var target = root.GetProperty("target").GetString();
+                    if (action == "inspector" && ready.Task.IsCompletedSuccessfully)
+                    {
+                        var owner = ready.Task.Result;
+                        if (owner == Active || owner.Window != null)
+                            InspectorAction(owner, root);
+                        return;
+                    }
                     if (string.IsNullOrEmpty(target)) return;
                     if (action == "contextMenus")
                     {
@@ -189,7 +197,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
     void Publish()
     {
         var json = JsonSerializer.Serialize(new {
-            teamTabs = true, deploymentReady = true, order, closed = closedSlots.Values, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
+            inspectorAvailable = true, inspectorAway = inspectorWindow != null, teamTabs = true, deploymentReady = true, order, closed = closedSlots.Values, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
         });
         foreach (var view in views.Values) view.Web.PostWebMessageAsJson(json);
     }

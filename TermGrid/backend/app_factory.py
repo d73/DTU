@@ -180,6 +180,8 @@ async def guard(request, call_next):
     if response.status_code == 200 and request.url.path in ("/", "/static/index.html", "/static/team-builder.html"):
         tools = f"http://{host}{editor} http://{host}/inspector/"
         sources = tools if sources == "'none'" else f"{tools} {sources}"
+    elif response.status_code == 200 and request.url.path == "/static/inspector-window.html":
+        sources = f"http://{host}/inspector/"
     elif response.status_code == 200 and request.url.path == "/inspector/":
         policy = policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
     elif response.status_code == 200 and request.url.path == editor:

@@ -84,6 +84,12 @@ static class Smoke
             """);
         await Until(() => Task.FromResult(host.Active != null && host.Active != initial), "session replacement");
         var shell = host.Active!;
+        await shell.Web.ExecuteScriptAsync("chrome.webview.postMessage({action:'inspector',target:'inspector',command:'tear',query:''})");
+        await Until(async () => host.InspectorWindow != null &&
+            await shell.Web.ExecuteScriptAsync("document.body.classList.contains('inspect-away')") == "true", "Inspector detached");
+        await shell.Web.ExecuteScriptAsync("chrome.webview.postMessage({action:'inspector',target:'inspector',command:'dock',query:''})");
+        await Until(async () => host.InspectorWindow == null &&
+            await shell.Web.ExecuteScriptAsync("!document.body.classList.contains('inspect-away')") == "true", "Inspector returned");
         const string button = "document.querySelector('.tab[aria-selected=true]')";
         const string shortcut = button + ".dispatchEvent(new KeyboardEvent('keydown',{ctrlKey:true,shiftKey:true,code:'KeyD'}))";
         const string floating = "document.querySelectorAll('.tab').length===1 && " + button + ".classList.contains('movable')";
@@ -102,6 +108,12 @@ static class Smoke
             await Until(() => Task.FromResult(pop.IsDisposed && host.Active == view &&
                 view.Controller.ParentWindow == main.Handle), "return");
         }
+        await Click(shell);
+        var remaining = host.Active!;
+        await Until(async () => await remaining.Web.ExecuteScriptAsync(
+            "document.querySelectorAll('.tabs [data-workspace]').length === 1") == "true", "no placeholder");
+        await Home(shell);
+        Console.WriteLine("Inspector tear-off, return and detached workspace removal passed");
         await shell.Web.ExecuteScriptAsync("""
             window.capture = '';
             const write = Terminal.prototype.write;
@@ -139,7 +151,7 @@ static class Smoke
         }
         await SettingsOrder(shell, "tools");
         await SettingsOrder(chat, "chat");
-        await Until(async () => await chat.Web.ExecuteScriptAsync($"!{button}.classList.contains('movable') && document.querySelector('.tab').innerText.includes('↗')") == "true", "last docked");
+        await Until(async () => await chat.Web.ExecuteScriptAsync($"!{button}.classList.contains('movable') && document.querySelectorAll('.tabs [data-workspace]').length === 1") == "true", "last docked");
         await Task.WhenAll(
             shell.Web.ExecuteScriptAsync("document.querySelectorAll('.layout-styles button')[1].click()"),
             chat.Web.ExecuteScriptAsync("document.querySelector('[data-action=theme]').click()"));

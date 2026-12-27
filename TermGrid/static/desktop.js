@@ -142,13 +142,12 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     tabs.replaceChildren();
     for (const key of order) {
       const space = spaces.find(item => item.id === key);
-      if (floating && space.id !== id) continue;
+      if (floating ? space.id !== id : detached.includes(key)) continue;
       const active = space.id === id && tabBar;
       const tab = document.createElement(active ? 'div' : 'button');
-      const away = !floating && detached.includes(space.id);
       tab.className = 'tab';
       tab.dataset.workspace = space.id;
-      if (!away && (floating || spaces.length - detached.length > 1)) {
+      if (floating || spaces.length - detached.length > 1) {
         if (canDrag) enableDrag(tab, space);
         if (space.id === id) {
           tab.setAttribute('aria-keyshortcuts', 'Control+Shift+D');
@@ -160,9 +159,8 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
           };
         }
       }
-      tab.textContent = space.name + (away ? ' ↗' : '');
+      tab.textContent = space.name;
       tab.setAttribute('aria-selected', String(space.id === id));
-      if (away) tab.title = 'Focus detached workspace';
       if (active) {
         tab.tabIndex = 0;
         tab.setAttribute('role', 'button');
@@ -174,6 +172,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     }
   }
   bridge.addEventListener('message', ({ data }) => {
+    if (data.inspector) return;
     if (data.checkInput) {
       bridge.postMessage({ action: 'inputStatus', target: id, ...checkInput() });
       return;

@@ -19,3 +19,15 @@ dialog.inspect-dialog {
 .inspect-dialog::backdrop { background: #0008; }
 .inspect-dialog button { float: right; cursor: pointer; width: 40px; height: 32px; font-size: 20px; }
 .inspect-dialog iframe { display: block; width: 100%; height: calc(100% - 32px); border: none; }
+
+.inspect-away .topbar :is([data-inspect-open],[data-inspect-pick]) { display: none; }
+.inspect-drop .topbar .spacer::after {
+  content: "Inspector   Pick"; float: right; outline: 2px solid #ff9426; padding: 4px 12px;
+}
+.inspector-window { margin: 0; display: flex; flex-direction: column; height: 100vh; }
+.inspector-window header { background: #252a30; color: white; font: 16px system-ui; padding: 6px; }
+.inspector-window strong { display: inline-block; padding: 8px 18px; background: #394049; user-select: none; }
+.inspector-window button { padding: 6px 14px; background: #394049; color: inherit; border: none; cursor: pointer; }
+.inspector-window iframe { width: 100%; border: none; flex: 1; }
+
+.inspect-dialog > strong { display: inline-block; line-height: 32px; padding: 0 16px; user-select: none; }

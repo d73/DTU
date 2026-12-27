@@ -8,6 +8,12 @@
   modal.querySelector('button').onclick = () => modal.close();
   modal.onclose = () => frame.removeAttribute('src');
   window.addEventListener('message', event => {
+    if (modal.open && event.source === frame.contentWindow && event.origin === location.origin &&
+        event.data?.type === 'dtu-selection') {
+      const params = new URLSearchParams(selection);
+      params.set('ref', event.data.ref);
+      selection = params.toString();
+    }
     if (modal.open && event.origin === location.origin && event.source === frame.contentWindow &&
         event.data?.type === 'dtu-close') modal.close();
   });
@@ -16,7 +22,52 @@
   bar.className = 'inspect-bar';
   const menu = document.createElement('div');
   menu.className = 'inspect-menu';
-  let toggle, marked;
+  let toggle, marked, away = false, selection = '';
+  const bridge = window.chrome?.webview;
+  function send(command, query = '') {
+    bridge.postMessage({ action: 'inspector', target: 'inspector', command, query });
+  }
+  const handle = document.querySelector('.topbar [data-inspect-open]');
+  if (bridge && handle) {
+    bridge.addEventListener('message', ({ data }) => {
+      if (data.inspectorAvailable) {
+        away = data.inspectorAway;
+        document.body.classList.toggle('inspect-away', away);
+        if (away && modal.open) modal.close();
+        if (!handle.onpointerdown) {
+          const title = document.createElement('strong');
+          title.textContent = 'Inspector';
+          modal.prepend(title);
+          inspectorDrag(title, event => {
+            const rect = modal.getBoundingClientRect();
+            if (event.clientX < rect.left || event.clientX > rect.right ||
+                event.clientY < rect.top || event.clientY > rect.bottom) send('tear', selection);
+          });
+        }
+        if (!handle.onpointerdown) inspectorDrag(handle, event => {
+          const bounds = handle.closest('.topbar').getBoundingClientRect();
+          if (event.clientY < 0 || event.clientY > bounds.bottom || event.clientX < 0 || event.clientX > innerWidth)
+            send('tear', selection);
+        });
+      }
+      if (data.inspector === 'pick') {
+        const button = document.querySelector('dialog[open] [data-inspect-pick], .topbar [data-inspect-pick]');
+        button?.click();
+      }
+      if (data.inspector === 'preview') {
+        const bounds = handle.closest('.topbar').getBoundingClientRect();
+        const x = data.x / devicePixelRatio, y = data.y / devicePixelRatio;
+        const over = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+        document.body.classList.toggle('inspect-drop', over && data.phase === 'drag');
+        if (over && data.phase === 'drop') send('dock');
+      }
+      if (data.inspector === 'dock') {
+        stop();
+        document.body.classList.remove('inspect-drop');
+        selection = data.query;
+      }
+    });
+  }
 
   function highlight(node) {
     marked?.classList.remove('inspect-highlight');
@@ -25,6 +76,7 @@
   }
 
   function stop() {
+    if (toggle && away) send('stop');
     toggle?.setAttribute('aria-pressed', 'false');
     toggle = null;
     highlight(null);
@@ -38,7 +90,9 @@
     if (kind) { params.set('kind', kind); params.set('id', id); }
     if (directory) params.set('directory', '1');
     if (team) params.set('team', team);
-    frame.src = '/inspector/?' + params;
+    if (kind || directory) selection = params.toString();
+    if (away) return send('show', selection);
+    frame.src = '/inspector/?' + selection;
     modal.showModal();
     frame.focus();
   }
@@ -73,13 +127,21 @@
 
   window.addEventListener('click', event => {
     const button = event.target.closest('[data-inspect-open],[data-inspect-pick]');
-    if (!button) return;
+    if (!button) {
+      if (!away || !toggle || menu.contains(event.target)) return;
+      const target = targets(event.target)[0];
+      if (!target) return;
+      consume(event);
+      const wizard = event.target.closest('.team-wizard');
+      return open(target.kind, target.id, !!wizard, wizard?.dataset.inspectTeam);
+    }
     consume(event);
     if (button.hasAttribute('data-inspect-open')) return open(null, null, !!button.closest('.team-wizard'));
     if (toggle) return stop();
     toggle = button;
+    if (away) send('started');
     toggle.setAttribute('aria-pressed', 'true');
-    bar.textContent = 'Inspection Mode · Right-click an object · Esc to exit';
+    bar.textContent = away ? 'Click to inspect · Right-click for options · Esc to exit' : 'Inspection Mode · Right-click an object · Esc to exit';
     (button.closest('dialog') || document.body).append(bar);
   }, true);
 

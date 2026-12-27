@@ -113,6 +113,7 @@ function openRef(key, index) {
     if (index != null) position = index;
     else if (ref !== key) trail.splice(++position, Infinity, key);
     ref = key;
+    if (embedded && !inChat) parent.postMessage({type:"dtu-selection", ref}, location.origin);
     render(data);
   });
 }
@@ -419,7 +420,8 @@ run(async valid => {
   if (!valid()) return;
   explore();
   const target = Object.fromEntries(new URLSearchParams(location.search));
-  if (live && target.kind && target.id) {
+  if (live && target.ref) openRef(target.ref);
+  else if (live && target.kind && target.id) {
     const found = await api("locate",target);
     if (valid()) openRef(found.ref);
   } else if (objects.length) openRef(objects.find(o => o.ref === "Job:112")?.ref || objects[0].ref);
