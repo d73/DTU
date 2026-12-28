@@ -30,7 +30,7 @@ class PresenceMonitor:
             post_leave(name)
 
         needs = {name for name in online if self._presence.is_needs_input(name)}
-        self._presence.expire_status_activity()
+        self._presence.expire_status_activity(registered)
         changed = (online, active, needs) != (self._online, self._active, self._needs_input)
         self._online, self._active, self._needs_input = online, active, needs
         return frozenset(online), changed

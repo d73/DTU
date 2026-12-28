@@ -142,13 +142,10 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             )
 
         origin = request.headers.get("origin")
-        if path.startswith(("/api/register", "/api/deregister/", "/api/heartbeat/")):
-            if path == "/api/register" and origin and not origin_allowed(origin, self.port):
-                return error_response("forbidden: origin not allowed", 403)
-            return await call_next(request)
-
         if origin and not origin_allowed(origin, self.port):
             return error_response("forbidden: origin not allowed", 403)
+        if path == "/api/register" or path.startswith(("/api/deregister/", "/api/heartbeat/")):
+            return await call_next(request)
         # Iframe navigation and external styles/scripts cannot set custom headers.
         if (request.method == "GET" and path in INSPECTOR_ASSETS
                 and request.headers.get("sec-fetch-site") == "same-origin"):

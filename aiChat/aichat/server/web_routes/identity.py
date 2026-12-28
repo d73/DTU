@@ -336,35 +336,40 @@ class IdentityHandlers:
             return error_response("authenticated agent session required", 403)
 
         current_name = auth_inst["name"] if auth_inst else agent_name
+        try:
+            body = await request.json()
+        except ValueError as exc:
+            # A plain heartbeat has no JSON document. Reject malformed reports.
+            if isinstance(exc, UnicodeError) or (isinstance(exc, json.JSONDecodeError) and exc.doc):
+                self.logger.warning("Rejected malformed heartbeat JSON")
+                return error_response("invalid heartbeat", 400)
+            body = {}
+        if not isinstance(body, dict):
+            return error_response("invalid heartbeat", 400)
         mcp_bridge.presence.touch_presence(current_name)
         # Optional activity report from wrapper's terminal monitor
         _activity_changed = False
-        recovery = None
         runtime_answer = None
         quota_binding = None
-        try:
-            body = await request.json()
-            recovery = body.get("mention_recovery")
-            if auth_inst and "managed_status" in body:
-                _activity_changed = mcp_bridge.presence.report_managed_status(current_name, body["managed_status"])
-                runtime_answer = self.update_runtime_request(auth_inst, body.get("runtime_request"))
-                quota_binding = body.get("quota_binding")
-            if isinstance(body.get("activity_known"), bool):
-                known = body["activity_known"]
-                if mcp_bridge.presence.is_activity_known(current_name) != known:
-                    _activity_changed = True
-                mcp_bridge.presence.set_activity_known(current_name, known)
-            if isinstance(body.get("active"), bool):
-                active_val = bool(body["active"])
-                if mcp_bridge.presence.set_active(current_name, active_val):
-                    _activity_changed = True
-            if "needs_input" in body:
-                needs_val = bool(body["needs_input"])
-                if mcp_bridge.presence.is_needs_input(current_name) != needs_val:
-                    _activity_changed = True
-                mcp_bridge.presence.set_needs_input(current_name, needs_val)
-        except Exception:
-            pass  # No body = plain heartbeat
+        recovery = body.get("mention_recovery")
+        if auth_inst and "managed_status" in body:
+            _activity_changed = mcp_bridge.presence.report_managed_status(current_name, body["managed_status"])
+            runtime_answer = self.update_runtime_request(auth_inst, body.get("runtime_request"))
+            quota_binding = body.get("quota_binding")
+        if isinstance(body.get("activity_known"), bool):
+            known = body["activity_known"]
+            if mcp_bridge.presence.is_activity_known(current_name) != known:
+                _activity_changed = True
+            mcp_bridge.presence.set_activity_known(current_name, known)
+        if isinstance(body.get("active"), bool):
+            active_val = bool(body["active"])
+            if mcp_bridge.presence.set_active(current_name, active_val):
+                _activity_changed = True
+        if "needs_input" in body:
+            needs_val = bool(body["needs_input"])
+            if mcp_bridge.presence.is_needs_input(current_name) != needs_val:
+                _activity_changed = True
+            mcp_bridge.presence.set_needs_input(current_name, needs_val)
         if (quota_binding and auth_inst and agent_name == current_name
                 and is_loopback_request(request)
                 and not any(h in request.headers for h in ("origin", "forwarded", "x-forwarded-for"))

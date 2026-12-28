@@ -90,9 +90,14 @@ class PresenceTracker:
         self._reported_activity.pop(name, None)
         self._idle_since.pop(name, None)
 
-    def expire_status_activity(self):
+    def expire_status_activity(self, registered):
         with self._lock:
             now = time.monotonic()
+            # Registered timestamps are lease evidence for crash recovery.
+            for name in self._last_seen.keys() - registered:
+                if not self._presence_is_fresh(self._last_seen[name], now):
+                    for state in self._presence_maps_locked():
+                        state.pop(name, None)
             for name in tuple(self._reported_activity):
                 observed = self._last_seen.get(name)
                 if observed is None or not self._presence_is_fresh(observed, now):

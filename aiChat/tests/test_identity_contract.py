@@ -241,6 +241,15 @@ class AppAuthEndpointTests(unittest.TestCase):
         )
         self.assertEqual(stale.status_code, 409)
 
+    def test_invalid_heartbeat_does_not_refresh_presence(self):
+        inst = self.registry.register("claude")
+        request = FakeRequest(headers={"authorization": f"Bearer {inst['token']}"})
+        request.json = mock.AsyncMock(side_effect=json.JSONDecodeError("invalid", "{", 0))
+        with mock.patch.object(mcp_bridge.presence, "touch_presence") as touch, self.assertLogs(level="WARNING"):
+            response = asyncio.run(app.heartbeat("claude", request))
+        self.assertEqual(response.status_code, 400)
+        touch.assert_not_called()
+
     def test_timeout_cannot_remove_registration_refreshed_after_snapshot(self):
         instance = self.registry.register("claude")
         initial = self.registry._instances[instance["name"]].last_seen

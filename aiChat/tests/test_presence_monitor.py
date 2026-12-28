@@ -26,6 +26,19 @@ class PresenceMonitorTests(unittest.TestCase):
         self.assertFalse(first.is_active("new"))
         self.assertFalse(first.is_needs_input("new"))
 
+    def test_poll_prunes_stale_unregistered_names_but_keeps_lease_evidence(self):
+        presence = PresenceTracker()
+        with patch("aichat.server.presence.time.monotonic", return_value=100):
+            presence.touch_presence("registered")
+            for index in range(100):
+                presence.touch_presence(str(index))
+                presence.set_active(str(index), True)
+        with patch("aichat.server.presence.time.monotonic", return_value=120):
+            presence.touch_presence("fresh")
+            presence.expire_status_activity({"registered"})
+        self.assertEqual(presence._last_seen, {"fresh": 120, "registered": 100})
+        self.assertFalse(presence._activity)
+
     def test_debounce_rename_crash_and_reconnection(self):
         presence, registry, leave = Mock(), Mock(), Mock()
         monitor = PresenceMonitor(presence)

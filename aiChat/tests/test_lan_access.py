@@ -114,6 +114,10 @@ class WebSecurityHttpTests(LocalServerTestCase):
         )
         self.wait_for_readiness(web_port, server, 200)
         origin = base_url(web_port)
+        for path in ("/api/heartbeat/visitor", "/api/deregister/visitor", "/api/register"):
+            response = self.client.post(origin + path, headers={"Origin": "https://unapproved.invalid"})
+            self.assertEqual(response.status_code, 403, path)
+            self.assertIn("origin not allowed", response.text)
         index = self.client.get(origin)
         match = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', index.text)
         self.assertIsNotNone(match)
