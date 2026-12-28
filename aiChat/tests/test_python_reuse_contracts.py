@@ -128,6 +128,13 @@ class BackgroundLoopTests(unittest.TestCase):
             patch.object(mcp_bridge.presence, "_renamed_from", set()),
             patch.object(mcp_bridge.presence, "is_needs_input", return_value=False),
         ):
+            activity_at_leave = []
+
+            def observe_message(*_args, **kwargs):
+                if kwargs.get("msg_type") == "leave":
+                    activity_at_leave.append(activity.copy())
+
+            add.side_effect = observe_message
             for name, operation in (
                 ("prune", prune), ("expire", expire),
                 ("invitations", agents.dispatch_job_invitations), ("watchdog", tick), ("shutdown", shutdown),
@@ -151,7 +158,8 @@ class BackgroundLoopTests(unittest.TestCase):
         self.assertEqual(add.call_count, 2)
         self.assertIn("sample interrupted", add.call_args_list[0].args[1])
         self.assertEqual(add.call_args_list[1].args, ("sample", "sample disconnected"))
-        self.assertEqual(activity, {"sample": False})
+        self.assertEqual(activity_at_leave, [{"sample": False}])
+        self.assertEqual(activity, {})  # Unregistered presence is pruned after notification.
         self.assertEqual(self.idle.check.call_args_list, [
             call(0, 1, 100, scheduled_work=False),
             call(0, 0, 1000, scheduled_work=False),

@@ -35,7 +35,7 @@ class PresenceMonitorTests(unittest.TestCase):
                 presence.set_active(str(index), True)
         with patch("aichat.server.presence.time.monotonic", return_value=120):
             presence.touch_presence("fresh")
-            presence.expire_status_activity({"registered"})
+            presence.expire_status_activity({"registered"}, 120)
         self.assertEqual(presence._last_seen, {"fresh": 120, "registered": 100})
         self.assertFalse(presence._activity)
 
