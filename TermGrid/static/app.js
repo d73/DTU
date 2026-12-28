@@ -313,11 +313,6 @@ function applyTheme(mode) {
   store.state.settings.theme = mode;
   document.documentElement.dataset.theme = resolvedTheme(mode);
   try { localStorage.setItem('termgrid-theme', mode); } catch { /* storage is optional */ }
-  const names = { system: 'System', light: 'Day', dark: 'Night' };
-  const next = { system: 'light', light: 'dark', dark: 'system' };
-  const control = document.querySelector('[data-action="theme"]');
-  control.dataset.tooltip = `Theme: ${names[mode]}; switch to ${names[next[mode]]}`;
-  control.setAttribute('aria-label', control.dataset.tooltip);
   refreshAppearance();
   window.dispatchEvent(new Event('suite-theme'));
 }
@@ -586,10 +581,6 @@ document.addEventListener('keydown', event => {
 }, true);
 
 document.querySelector('[data-action="add-workspace"]').addEventListener('click', dialogs.openNewWorkspace);
-document.querySelector('[data-action="theme"]').addEventListener('click', () => {
-  applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[store.state.settings.theme] || 'system');
-  scheduleSave();
-});
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => dialogs.openAddPane());
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
 const teamPanel = document.querySelector('#team-panel');

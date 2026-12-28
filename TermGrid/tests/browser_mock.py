@@ -74,14 +74,9 @@ try:
         page.locator('[data-section=appearance]').click()
         assert page.get_by_label("TermGrid terminal font size", exact=True).input_value() == "16"
         page.keyboard.press("Escape")
-        theme = page.locator('[data-action="theme"]')
-        assert "System" in theme.get_attribute("data-tooltip")
-        theme.click()
-        assert "Day" in theme.get_attribute("data-tooltip")
-        theme.click()
-        assert "Night" in theme.get_attribute("data-tooltip")
-        theme.click()
-        assert "System" in theme.get_attribute("data-tooltip")
+        assert page.locator('[data-action="theme"]').count() == 0
+        assert page.locator('[data-inspect-open]').is_visible()
+        assert page.locator('[data-inspect-pick]').is_visible()
         page.get_by_role("button", name="Settings", exact=True).click()
         page.locator('[data-section=appearance]').click()
         page.get_by_label("TermGrid terminal font size", exact=True).fill("9")

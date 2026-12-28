@@ -60,7 +60,7 @@
             <div class="header-right">
                 <div id="agent-status"></div>
                 <div class="room-header-actions">
-                <button type="button" class="settings-btn" id="inspect-object" aria-haspopup="dialog" data-hint="Open object Inspector">Inspector</button>
+                <button type="button" class="settings-btn" id="inspect-object" hidden aria-haspopup="dialog" data-hint="Open object Inspector">Inspector</button>
                 <div id="header-toolbar" role="group" aria-label="Header actions">
                     <button type="button" class="settings-btn" data-reorderable id="settings-toggle" onclick="selectSidePanel('settings')" data-hint="Settings" aria-label="Settings" aria-controls="settings-bar" aria-expanded="false">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -875,7 +875,7 @@
         </div>
     </dialog>
     <button type="button" id="stop-picking" hidden>Pick a Job, message or channel &middot; Esc to cancel</button>
-    <script src="/static/inspector-host.js?v=1"></script>
+    <script src="/static/inspector-host.js?v=2"></script>
     <script src="/static/header-toolbar.js?v=8"></script>
     <script src="/static/visible-controls.js?v=3"></script>
     <script src="/static/timeline.js?v=22"></script>

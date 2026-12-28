@@ -183,7 +183,7 @@ try:
         assert page.get_by_label('Default layout preset').count() == 0
         page.locator('.dialog[open] button[value="confirm"]').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'night'")
-        assert 'Night' in page.locator('[data-action="theme"]').get_attribute('data-tooltip')
+        assert page.evaluate("localStorage.getItem('termgrid-theme')") == 'dark'
         page.evaluate('''() => { const original = Terminal.prototype.paste; Terminal.prototype.paste = function(text) { window.__pasted = text; return original.call(this, text); }; }''')
         page.locator('.tile[data-pane="planner"] textarea').evaluate('''el => {
             const data = new DataTransfer(); data.setData('text/plain', 'one\\ntwo');

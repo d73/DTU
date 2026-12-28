@@ -47,7 +47,14 @@
         dialog.showModal();
     }
 
-    document.getElementById('inspect-object').onclick = () => open();
+    // TermGrid provides Inspector above the embedded chat.
+    const trigger = document.getElementById('inspect-object');
+    if (window.parent === window) {
+        trigger.hidden = false;
+        trigger.onclick = () => open();
+    } else {
+        trigger.remove();
+    }
     document.getElementById('close-inspector').onclick = close;
     dialog.oncancel = close;
     document.getElementById('pick-object').onclick = () => {
