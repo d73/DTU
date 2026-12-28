@@ -116,6 +116,7 @@ DISTRIBUTION = (
     "aichat/server/web_routes/ai_usage.py",
     "aichat/server/web_routes/decision_mail.py",
     "aichat/server/web_routes/identity.py",
+    "aichat/server/web_routes/inspector.py",
     "aichat/server/web_routes/mention_receipts.py",
     "aichat/server/web_routes/jobs.py",
     "aichat/server/web_routes/messaging.py",
