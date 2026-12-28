@@ -49,17 +49,26 @@ class StartupRoleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(self.settings_file.read_text())["custom_roles"], ["Team Lead"])
         self.broadcast_settings.assert_awaited_once()
 
-    async def test_preset_and_unflagged_registration_do_not_add_custom_roles(self):
+    async def test_configured_and_unflagged_registration_do_not_add_custom_roles(self):
         mcp_bridge.roles.set("c1", "Existing")
         status, named = await self.register(name="c1")
         self.assertEqual(status, 200)
         self.assertNotIn("role", named)
         self.assertEqual(mcp_bridge.roles.get("c1"), "Existing")
 
-        status, allocated = await self.register(role="rEVIEWER")
+        self.assertFalse(self.settings_file.exists())
+        with patch("aichat.common.role_labels._configured_titles", ("Reviewer",)):
+            status, allocated = await self.register(role="rEVIEWER")
         self.assertEqual((status, mcp_bridge.roles.get(allocated["name"])), (200, "rEVIEWER"))
         self.assertFalse(self.settings_file.exists())
         self.broadcast_settings.assert_not_awaited()
+
+    async def test_former_preset_is_custom_without_team_configuration(self):
+        with patch("aichat.common.role_labels._configured_titles", None):
+            status, _ = await self.register(role="Reviewer")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(self.settings_file.read_text())["custom_roles"], ["Reviewer"])
+        self.broadcast_settings.assert_awaited_once()
 
     async def test_invalid_role_does_not_allocate_identity(self):
         for invalid in ("", "one\ntwo", "x" * 21, None, 42):

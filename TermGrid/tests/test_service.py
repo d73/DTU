@@ -612,7 +612,9 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(removed.status_code, 200, removed.text)
         self.assertEqual(removed.json()["settings"]["activeWorkspaceId"], original)
 
-    def test_workspace_edits_preserve_selection_in_session_and_reload_authored_layout(self):
+    def test_workspace_edits_restore_profile_selection_without_changing_authored_layout(self):
+        authored = self.directory / "test.jsonc"
+        original_bytes = authored.read_bytes()
         boot = self.client.get("/api/bootstrap").json()
         original = boot["settings"]["activeWorkspaceId"]
         other = {"id": "second", "name": "Second", "layout": {}, "maximized": None}
@@ -645,5 +647,6 @@ class ServiceSecurityTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         with TestClient(self.app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 12345)) as relaunched:
             restored = relaunched.get("/api/bootstrap").json()
-            self.assertEqual(restored["settings"]["activeWorkspaceId"], original)
-            self.assertEqual([space["id"] for space in restored["settings"]["workspaces"]], [original])
+            self.assertEqual(restored["settings"]["activeWorkspaceId"], "second")
+            self.assertEqual([space["id"] for space in restored["settings"]["workspaces"]], ["second", original])
+            self.assertEqual(authored.read_bytes(), original_bytes)
