@@ -16,7 +16,7 @@ static class Smoke
         async void Start(object? sender, EventArgs args2)
         {
             Application.Idle -= Start;
-            try { await Test(args[0], args[1], args.Contains("--teams")); Console.WriteLine("PASS"); }
+            try { await Test(args[0], args[1], args.Contains("--teams"), args.Contains("--parallel")); Console.WriteLine("PASS"); }
             catch (Exception e) { Console.Error.WriteLine(e); Environment.ExitCode = 1; }
             finally { Application.ExitThread(); }
         }
@@ -60,11 +60,11 @@ static class Smoke
         if (host.Active != builder || main.Text.Contains("Beta")) throw new Exception("Builder replaced");
     }
 
-    static async Task Test(string port, string directory, bool teams)
+    static async Task Test(string port, string directory, bool teams, bool parallel)
     {
         using var main = new Form { ClientSize = new Size(1280, 800) };
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(directory, "webview"));
-        bool visible = Environment.GetEnvironmentVariable("TERMGRID_VISIBLE_SMOKE") == "1";
+        bool visible = !parallel && Environment.GetEnvironmentVariable("TERMGRID_VISIBLE_SMOKE") == "1";
         if (visible)
         {
             main.Text = "TermGrid drag test";
@@ -72,6 +72,19 @@ static class Smoke
         }
         var host = new WorkspaceHost(main, env, $"http://127.0.0.1:{ushort.Parse(port)}/", hidden: !visible);
         await host.Start();
+        if (parallel)
+        {
+            var builder = host.Active!;
+            await builder.Web.ExecuteScriptAsync("deploy()");
+            await Until(() => Task.FromResult(host.Active?.Id == "fast"), "selected workspace");
+            await Until(async () => await builder.Web.ExecuteScriptAsync("!!summary") == "true", "deployment result");
+            var result = await builder.Web.ExecuteScriptAsync("summary");
+            Console.WriteLine(result);
+            using var report = JsonDocument.Parse(result);
+            if (!report.RootElement.GetProperty("passed").GetBoolean())
+                throw new Exception("Workspace checks did not overlap or final readiness was skipped");
+            return;
+        }
         if (teams) { await TeamTabs(host, main); return; }
         var version = typeof(Smoke).Assembly.GetName().Version!.ToString(3);
         if (main.Text != $"Derek's TeamUp v{version}" ||

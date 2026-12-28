@@ -23,13 +23,13 @@ def exercise():
           const builder = {id:'builder', name:'Builder'};
           const bots = {id:'bots', name:'Bots', layout:{a:{}, b:{}}};
           const panes = [{id:'a', title:'A', status:'running'}, {id:'b', title:'B', status:'running'}];
-          const state = {settings:{workspaces:[builder,bots], activeWorkspaceId:'bots'}};
+          const state = {settings:{workspaces:[builder,bots,{id:'slow',name:'Slow'}], activeWorkspaceId:'bots'}};
           const bridge = new EventTarget();
           window.chrome ??= {}; window.chrome.webview = bridge;
           window.receive = data => bridge.dispatchEvent(new MessageEvent('message', {data}));
           bridge.postMessage = msg => { window.request = msg; };
           const host = desktopWorkspace(document.querySelector('.tabs'), state);
-          receive({teamTabs:true, deploymentReady:true, order:['builder','bots'], detached:[]});
+          receive({teamTabs:true, deploymentReady:true, order:['builder','bots','slow'], detached:[]});
           const ui = {request: async () => ({instance:'x', rows:[{status:'Done'}]})};
           window.start = () => {
             window.done = deployWithProgress(ui, {confirm:{deployment:[{label:'Start Bots'}],
@@ -37,7 +37,10 @@ def exercise():
           };
           window.report = ready => {
             const deployment = request.deployment;
-            receive({deployment, loading:'bots'});
+            if (!ready) {
+              receive({deployment, loading:'bots'});
+              receive({deployment, loading:'slow'});
+            }
             receive({deployment, result:{target:'bots',
               ...workspaceInputStatus(bots,panes,id => ready || id === 'a')}});
           };
@@ -46,9 +49,11 @@ def exercise():
         panel = page.locator("dialog.deployment")
         panel.get_by_text("Load Bots workspace", exact=True).wait_for()
         page.evaluate("report(false)")
+        assert panel.locator("section b").all_text_contents()[-3:] == ["Running", "Running", "Running"]
         assert "1 of 2 panes ready" in panel.inner_text()
         assert "Waiting for B" in panel.locator("pre").text_content()
         page.evaluate("report(true); receive({deployment:'old',finished:true})")
+        assert panel.locator("section b").all_text_contents()[-3:] == ["Done", "Running", "Running"]
         assert "2 of 2 panes ready" in panel.inner_text()
         assert panel.locator("section b").last.inner_text() == "Running"
         page.evaluate("receive({deployment:request.deployment,finished:true})")

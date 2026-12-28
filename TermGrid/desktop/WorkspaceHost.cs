@@ -290,25 +290,46 @@ internal sealed partial class WorkspaceHost(Form main, CoreWebView2Environment e
         Publish();
     }
 
-    async Task CheckInputs(View builder, string deployment, string[] targets)
+    async Task LoadWorkspaces(View builder, string deployment, string[] targets)
     {
-        // Recheck earlier workspaces while other terminals finish attaching.
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var timeout = new CancellationTokenSource();
+
+        async Task<bool> CheckInput(View view)
+        {
+            view.Probe = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                view.Web.PostWebMessageAsJson("""{"checkInput":true}""");
+                var result = await view.Probe.Task.WaitAsync(timeout.Token);
+                builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { deployment, result }));
+                return result.GetProperty("usable").GetBoolean();
+            }
+            finally { view.Probe = null; }
+        }
+
+        // Keep WebView2 calls on the UI thread. Each page can report input
+        // readiness as soon as it loads, independent of the other pages.
+        var remaining = targets.Length;
+        await Task.WhenAll(targets.Select(async target => {
+            try
+            {
+                builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { deployment, loading = target }));
+                var view = await Load(target);
+                // Keep the full input timeout after the last page opens.
+                if (--remaining == 0) timeout.CancelAfter(TimeSpan.FromSeconds(90));
+                await CheckInput(view);
+            }
+            catch
+            {
+                timeout.Cancel();
+                throw;
+            }
+        }));
+
+        // An early workspace can disconnect while a later one is opening.
         while (!closing)
         {
-            var checks = targets.Select(async id => {
-                var view = views[id];
-                view.Probe = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                try
-                {
-                    view.Web.PostWebMessageAsJson("{\"checkInput\":true}");
-                    var result = await view.Probe.Task.WaitAsync(timeout.Token);
-                    builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { deployment, result }));
-                    return result.GetProperty("usable").GetBoolean();
-                }
-                finally { view.Probe = null; }
-            });
-            if ((await Task.WhenAll(checks)).All(ok => ok)) return;
+            if ((await Task.WhenAll(targets.Select(id => CheckInput(views[id])))).All(ok => ok)) return;
             await Task.Delay(250, timeout.Token);
         }
         throw new OperationCanceledException();
@@ -341,12 +362,7 @@ internal sealed partial class WorkspaceHost(Form main, CoreWebView2Environment e
             if (deployment != null)
             {
                 var targets = ids.Where(id => id != builder.Id).ToArray();
-                foreach (var target in targets)
-                {
-                    builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { deployment, loading = target }));
-                    await Load(target);
-                }
-                await CheckInputs(builder, deployment, targets);
+                await LoadWorkspaces(builder, deployment, targets);
             }
             if (selected != builder.Id) Select(await Load(selected));
             Publish();

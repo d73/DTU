@@ -83,7 +83,6 @@ export async function deployWithProgress(ui, payload, refresh) {
     draw(rows);
     refreshing = true;
     const workspaces = new Map();
-    let opening;
     function append(label) {
       const step = { label };
       steps.push(step);
@@ -100,16 +99,11 @@ export async function deployWithProgress(ui, payload, refresh) {
       }
       if (loading) {
         desktop[0].status = 'Done';
-        if (opening) {
-          opening.status = 'Pending';
-          opening.details = ['Waiting for input checks'];
-        }
-        opening = workspaces.get(loading);
+        const opening = workspaces.get(loading);
         opening.status = 'Running';
         opening.details = ['Opening workspace'];
       }
       if (result) {
-        opening = null;
         const row = workspaces.get(result.target);
         row.status = result.usable ? 'Done' : 'Running';
         row.details = result.waiting.map(name => 'Waiting for ' + name);
