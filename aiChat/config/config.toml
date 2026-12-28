@@ -1,8 +1,8 @@
 [server]
 port = 8338
 host = "127.0.0.1"
-# Listen on all interfaces so the UI works at localhost, 127.0.0.1 and the PC's LAN IP.
-# Only this PC gets the session token; other LAN devices are refused.
+# allow_lan overrides host and binds 0.0.0.0 so this PC can use its LAN IP.
+# Middleware restricts session tokens and protected API access to this PC.
 allow_lan = true
 # Use AICHAT_DATA_DIR to select a different data directory at launch.
 data_dir = "./data"

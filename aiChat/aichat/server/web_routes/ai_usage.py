@@ -1,6 +1,7 @@
 """Authorized checks and operator-only readings for the header rings."""
 
 import json
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -25,7 +26,14 @@ async def _empty_options(request):
 
 
 def build_router(coordinator, is_operator, resolve_agent):
-    router = APIRouter()
+    @asynccontextmanager
+    async def lifespan(_app):
+        try:
+            yield
+        finally:
+            await coordinator.close()
+
+    router = APIRouter(lifespan=lifespan)
 
     @router.get(_BASE)
     async def get_usage(request: Request):

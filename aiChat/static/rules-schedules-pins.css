@@ -19,6 +19,15 @@
 
 .todo-item .msg-sender { font-weight: 600; font-size: var(--fs-sm); }
 .todo-item .msg-text { flex: 1; }
+.todo-item button.msg-text, :where(button).rule-text {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    text-align: left;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
 
 .todo-check {
     background: none;

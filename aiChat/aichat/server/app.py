@@ -291,7 +291,6 @@ class Application(AppContext):
             lambda: getattr(self.app.state, "quota_producers", None), self._quota_report_changed, self._away_operator,
         ))
         self._ai_usage = UsageCoordinator(USAGE_PROBES, store=UsageStore())
-        self.app.on_event("shutdown")(self._ai_usage.close)
         self.app.include_router(ai_usage.build_router(
             self._ai_usage, self._away_operator, self._resolve_authenticated_agent,
         ))

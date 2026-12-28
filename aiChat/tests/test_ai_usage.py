@@ -369,6 +369,17 @@ class ProbeParserTests(unittest.TestCase):
 
 
 class MiddlewareTests(unittest.TestCase):
+    def test_router_closes_coordinator_on_shutdown(self):
+        from unittest.mock import AsyncMock
+
+        coordinator = Mock(close=AsyncMock())
+        app = FastAPI()
+        app.include_router(build_router(coordinator, Mock(), Mock()))
+        with TestClient(app):
+            coordinator.close.assert_not_awaited()
+        coordinator.close.assert_awaited_once()
+
+
     def test_only_authenticated_callers_can_trigger_and_only_operator_can_read(self):
         from unittest.mock import AsyncMock
 

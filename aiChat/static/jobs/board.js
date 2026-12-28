@@ -298,8 +298,17 @@ export function createJobsBoard({
             header.textContent = isEmpty ? group.label : `${group.label} (${group.items.length})`;
             if (isEmpty) header.classList.add('empty-group');
             if (isCollapsible) {
+                header.setAttribute('role', 'button');
+                header.tabIndex = 0;
+                header.setAttribute('aria-expanded', String(!isCollapsed));
+                header.addEventListener('keydown', event => {
+                    if (event.target !== header || !['Enter', ' '].includes(event.key)) return;
+                    event.preventDefault();
+                    header.click();
+                });
                 header.onclick = () => {
-                    header.classList.toggle('collapsed');
+                    const collapsed = header.classList.toggle('collapsed');
+                    header.setAttribute('aria-expanded', String(!collapsed));
                     const container = header.nextElementSibling;
                     if (container) container.classList.toggle('collapsed');
                     if (header.classList.contains('collapsed')) {

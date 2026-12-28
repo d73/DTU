@@ -404,7 +404,7 @@ function renderRulesPanel() {
             card.innerHTML = `
                 <div class="rule-card-header">
                     <span class="rule-status-dot ${displayStatus}"></span>
-                    <div class="rule-text">${window.escapeHtml(d.text || d.decision || '')}</div>
+                    <button type="button" class="rule-text">${window.escapeHtml(d.text || d.decision || '')}</button>
                 </div>
             `;
             const activeNumber = activeNumbers.get(d.id);
