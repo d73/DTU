@@ -231,6 +231,20 @@
     transition: border-color var(--duration-fast), background var(--duration-fast);
 }
 
+.session-tmpl-card[data-template-id] { padding: 0; }
+.session-tmpl-preview {
+    display: block;
+    width: 100%;
+    padding: 10px var(--space-md);
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.session-tmpl-preview > .session-tmpl-name,
+.session-tmpl-preview > .session-tmpl-desc { display: block; }
+
 .session-tmpl-card:hover {
     border-color: var(--accent);
     background: var(--bg-elevated);

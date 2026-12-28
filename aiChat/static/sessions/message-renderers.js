@@ -18,8 +18,9 @@ function session_start(el, msg) {
 function session_end(el, msg) {
     el.classList.add('system-msg', 'session-banner', 'session-banner-end');
     const outputId = msg.metadata?.output_message_id;
-    const jumpLink = outputId ? ` <span class="session-output-link" onclick="scrollToSessionOutput(${outputId})">View output</span>` : '';
+    const jumpLink = outputId ? ` <button type="button" class="session-output-link">View output</button>` : '';
     el.innerHTML = `<span class="session-banner-icon">&#9632;</span> <strong>${window.escapeHtml(msg.text)}</strong>${jumpLink}`;
+    el.querySelector('.session-output-link')?.addEventListener('click', () => window.scrollToSessionOutput(outputId));
 }
 
 function session_phase(el, msg) {
@@ -61,7 +62,7 @@ function session_draft(el, msg) {
                 <div class="proposal-body session-proposal-desc">This draft needs changes before it can be run or saved.</div>
                 <ul class="session-draft-errors">${errorList}</ul>
                 <div class="proposal-actions">
-                    <button class="proposal-request-changes" onclick="requestDraftChanges('${window.escapeHtml(draftId)}', '${window.escapeHtml(proposedBy)}', ${msg.id})">Request Changes</button>
+                    <button class="proposal-request-changes" data-request-changes>Request Changes</button>
                     <button class="proposal-dismiss" onclick="dismissDraft(${msg.id})">Dismiss</button>
                 </div>
             </div>`;
@@ -101,7 +102,7 @@ function session_draft(el, msg) {
                 <div class="proposal-actions">
                     <button class="proposal-accept" onclick="runDraft(${msg.id})">Run</button>
                     <button class="proposal-request-changes session-draft-btn-save" onclick="saveDraft(${msg.id}, this)">Save Template</button>
-                    <button class="proposal-request-changes" onclick="requestDraftChanges('${window.escapeHtml(draftId)}', '${window.escapeHtml(proposedBy)}', ${msg.id})">Request Changes</button>
+                    <button class="proposal-request-changes" data-request-changes>Request Changes</button>
                     <button class="proposal-dismiss" onclick="dismissDraft(${msg.id})">Dismiss</button>
                 </div>
             </div>`;
@@ -110,6 +111,9 @@ function session_draft(el, msg) {
             setTimeout(() => _supersedePreviousDrafts(draftId, revision), 0);
         }
     }
+    el.querySelector('[data-request-changes]')?.addEventListener('click', () => {
+        window.requestDraftChanges(draftId, proposedBy, msg.id);
+    });
 }
 
 function _isSupersededDraft(draftId, revision) {

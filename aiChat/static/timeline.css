@@ -676,6 +676,11 @@ main#timeline {
 /* --- Reply quotes --- */
 
 .reply-quote {
+    display: block;
+    background: transparent;
+    text-align: left;
+    font-family: inherit;
+    border: 0;
     font-size: var(--fs-sm);
     color: var(--text-dim);
     padding: 3px 0 3px 8px;

@@ -86,10 +86,11 @@ export function requestDraftChanges(draftId, proposedBy, msgId) {
     inputRow.innerHTML = `
         <textarea class="draft-changes-textarea" rows="2" placeholder="What changes do you want?"></textarea>
         <div class="draft-changes-btns">
-            <button class="session-draft-btn run" onclick="submitDraftChanges('${window.escapeHtml(draftId)}', '${window.escapeHtml(proposedBy)}', ${msgId})">Send</button>
+            <button class="session-draft-btn run">Send</button>
             <button class="session-draft-btn dismiss" onclick="dismissDraftChanges(this)">Cancel</button>
         </div>
     `;
+    inputRow.querySelector('.run').addEventListener('click', () => submitDraftChanges(draftId, proposedBy, msgId));
     actions.after(inputRow);
     const ta = inputRow.querySelector('textarea');
     ta.focus();

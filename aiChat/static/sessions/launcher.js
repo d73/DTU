@@ -16,11 +16,13 @@ export function showSessionLauncher() {
     const modal = createSessionModal();
 
     let templateOptions = sessionTemplates.map(t =>
-        `<div class="session-tmpl-card" onclick="showCastPreview('${window.escapeHtml(t.id)}')" data-hint="${window.escapeHtml(t.description || '')}">
-            ${t.is_custom ? `<span class="session-tmpl-delete-wrap"><button class="session-tmpl-delete" onclick="toggleDeleteSessionTemplateConfirm(this, '${window.escapeHtml(t.id)}', event)">Delete</button></span>` : ''}
-            <div class="session-tmpl-name">${window.escapeHtml(t.name)}</div>
-            <div class="session-tmpl-desc">${window.escapeHtml(t.description || '')}</div>
-            <div class="session-tmpl-roles">${(t.roles || []).map(r => `<span class="session-role-pill">${window.escapeHtml(r)}</span>`).join(' ')}</div>
+        `<div class="session-tmpl-card" data-template-id="${window.escapeHtml(t.id)}" data-hint="${window.escapeHtml(t.description || '')}">
+            ${t.is_custom ? `<span class="session-tmpl-delete-wrap"><button class="session-tmpl-delete">Delete</button></span>` : ''}
+            <button type="button" class="session-tmpl-preview">
+                <span class="session-tmpl-name">${window.escapeHtml(t.name)}</span>
+                <span class="session-tmpl-desc">${window.escapeHtml(t.description || '')}</span>
+                <span class="session-tmpl-roles">${(t.roles || []).map(r => `<span class="session-role-pill">${window.escapeHtml(r)}</span>`).join(' ')}</span>
+            </button>
         </div>`
     ).join('');
 
@@ -55,6 +57,12 @@ export function showSessionLauncher() {
             <div id="session-step-cast" class="hidden"></div>
         </div>
     `;
+    for (const card of modal.querySelectorAll('[data-template-id]')) {
+        const id = card.dataset.templateId;
+        card.querySelector('.session-tmpl-preview').addEventListener('click', () => showCastPreview(id));
+        const remove = card.querySelector('.session-tmpl-delete');
+        remove?.addEventListener('click', event => toggleDeleteSessionTemplateConfirm(remove, id, event));
+    }
     document.body.appendChild(modal);
     document.getElementById('session-goal-input')?.focus();
 }
@@ -102,8 +110,9 @@ export function showCastPreview(templateId) {
             <span>${window.escapeHtml(tmpl.name)} -- Cast</span>
         </div>
         <div class="session-cast-list">${roleRows}</div>
-        <button class="session-start-btn" onclick="launchSessionWithCast('${window.escapeHtml(templateId)}')">Start Session</button>
+        <button class="session-start-btn">Start Session</button>
     `;
+    castStep.querySelector('.session-start-btn').addEventListener('click', () => launchSessionWithCast(templateId));
 }
 
 export function sessionCastBack() {

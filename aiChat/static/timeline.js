@@ -605,7 +605,7 @@ window.createChatTimeline = function createChatTimeline({
                 const parentText = parentEl.dataset.rawText || parentEl.querySelector('.msg-text')?.textContent || '';
                 const truncated = parentText.length > 80 ? parentText.slice(0, 80) + '...' : parentText;
                 const parentColor = parentEl.querySelector('.msg-sender')?.style.color || 'var(--text-dim)';
-                replyHtml = `<div class="reply-quote" onclick="scrollToMessage(${msg.reply_to})"><span class="reply-sender" style="color: ${parentColor}">${escapeHtml(parentSender)}</span> ${escapeHtml(truncated)}</div>`;
+                replyHtml = `<button type="button" class="reply-quote"><span class="reply-sender" style="color: ${parentColor}">${escapeHtml(parentSender)}</span> ${escapeHtml(truncated)}</button>`;
             }
         }
 
@@ -637,6 +637,9 @@ window.createChatTimeline = function createChatTimeline({
                     ${window.MessageToolbar.render()}
                 </div>
             </div>`;
+        if (replyHtml) {
+            el.querySelector('.reply-quote').addEventListener('click', () => window.scrollToMessage(msg.reply_to));
+        }
         window.MessageToolbar.bind(el.querySelector('.bubble-actions'), {
             copy: event => window.copyMessage(msg.id, event),
             reply: event => window.startReply(msg.id, event),
