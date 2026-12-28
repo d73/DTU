@@ -34,3 +34,4 @@ body, .team-wizard { background-image: var(--ui-grid); background-size: var(--ui
 .team-wizard button.primary:enabled:hover, .builder-home #new-team:hover {
   box-shadow: inset 0 -3px var(--ui-mark), var(--ui-shadow);
 }
+.team-wizard button.team-icon[data-do=new] { color: var(--muted); }
