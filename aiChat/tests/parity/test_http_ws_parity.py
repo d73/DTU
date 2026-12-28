@@ -13,9 +13,9 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from http_ws_fixtures import web_server, web_socket
 from aichat.jobs.jobs import JobStore
 from aichat.server.store import MessageStore
+from http_ws_fixtures import web_server, web_socket
 
 SCRATCH = os.environ.get("AICHAT_PARITY_TEMP")
 SNAPSHOT = (

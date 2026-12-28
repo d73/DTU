@@ -1,23 +1,21 @@
 """Verify the startup role in a connected Chromium tab and in wrapper prompts."""
 
 import argparse
-from contextlib import contextmanager
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from urllib.parse import urlsplit
 from urllib.request import urlopen
-from unittest.mock import patch
-
-from playwright.sync_api import expect, sync_playwright
 
 from agent_pill_order import ROOT, free_ports, server
-
+from playwright.sync_api import expect, sync_playwright
 
 ROLE = "Release Reviewer"
 EDITED_ROLE = "Builder"

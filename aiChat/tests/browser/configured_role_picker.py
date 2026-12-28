@@ -3,21 +3,19 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from playwright.sync_api import expect, sync_playwright
-
 import agent_pill_order
 from agent_pill_order import free_ports, post, server
+from playwright.sync_api import expect, sync_playwright
 from role_mentions import fixture_install
 
 sys.path.insert(0, str(agent_pill_order.ROOT))
 from aichat.wrappers.wrapper import _register_instance
-
 
 TITLES = ["Architect", "Builder", "Designer", "Orchestrator", "QA", "Reviewer", "Support", "Warden"]
 

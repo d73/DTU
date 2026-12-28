@@ -1,21 +1,21 @@
 import asyncio
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
-from threading import Thread
 import unittest
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aichat.server import app
 from aichat.common import atomic_io
+from aichat.server import app
 from aichat.server.registry import RuntimeRegistry
 
 

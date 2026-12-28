@@ -10,9 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from playwright.sync_api import expect, sync_playwright
-
 from agent_pill_order import free_ports, server
+from playwright.sync_api import expect, sync_playwright
 from side_panels import QuietHandler, mock_chat_routes
 
 
@@ -119,7 +118,7 @@ def check_rule_roles(page, url):
     active_count = panel.locator("#rules-counter")
 
     def groups(*labels):
-        expect(headings).to_have_text([re.compile(rf"^active\s*\|\s*{label}$", re.I) for label in labels])
+        expect(headings).to_have_text([re.compile(rf"^active\s*\|\s*{label}$", re.IGNORECASE) for label in labels])
 
     groups(r"All\s*\(1\)", r"Leader\s*\(1\)", r"Reviewer\s*\(1\)")
     expect(active_count).to_have_text("2 active")
@@ -283,7 +282,7 @@ def check_saved_roles(page, url):
     for role in ("Leader", "Reviewer"):
         editor.get_by_role("button", name=f"Remove {role}").click()
     editor.get_by_role("button", name="Save", exact=True).click()
-    expect(panel.locator(".rules-group-header.active")).to_have_text([re.compile(r"All\s*\(1\)", re.I)])
+    expect(panel.locator(".rules-group-header.active")).to_have_text([re.compile(r"All\s*\(1\)", re.IGNORECASE)])
     expect(copies).to_have_count(1)
 
 

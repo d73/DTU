@@ -1,10 +1,10 @@
 from contextlib import contextmanager
 from copy import deepcopy
 
-from backend.team_store import TeamStore
-from backend.team_profiles import CompiledTeamProfile, seating
-from backend.state_io import write_bytes
 from backend.layout_config import load_layout
+from backend.state_io import write_bytes
+from backend.team_profiles import CompiledTeamProfile, seating
+from backend.team_store import TeamStore
 
 
 def rename_spaces(team, changes):

@@ -1,21 +1,19 @@
 """Exercise verified Job assignment over MCP and through a server restart."""
 
 import asyncio
-from contextlib import ExitStack
 import json
-from pathlib import Path
 import re
 import shutil
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
 import httpx
+from aichat.jobs.jobs import JobStore
+from aichat.server.agents import take_identity_trigger
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-
-from aichat.server.agents import take_identity_trigger
-from aichat.jobs.jobs import JobStore
 from test_readiness import LocalServerTestCase, base_url, reserve_ports
-
 
 _LOOPBACK_SERVER = """
 from pathlib import Path
@@ -98,15 +96,14 @@ class JobAssignmentIntegrationTests(LocalServerTestCase):
                 headers=self.headers(agent), trust_env=False,
             ) as client, streamable_http_client(
                 f"{base_url(self.mcp)}/mcp", http_client=client,
-            ) as (reader, writer, _):
-                async with ClientSession(reader, writer) as session:
-                    await session.initialize()
-                    result = await session.call_tool(tool_name, arguments)
-                    if discard_response:
-                        return None
-                    self.assertFalse(result.isError, result.content)
-                    self.assertEqual(len(result.content), 1, result.content)
-                    return result.content[0].text
+            ) as (reader, writer, _), ClientSession(reader, writer) as session:
+                await session.initialize()
+                result = await session.call_tool(tool_name, arguments)
+                if discard_response:
+                    return None
+                self.assertFalse(result.isError, result.content)
+                self.assertEqual(len(result.content), 1, result.content)
+                return result.content[0].text
 
         return asyncio.run(call())
 

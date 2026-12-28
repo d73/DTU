@@ -11,14 +11,19 @@ from fastapi import APIRouter, File, Form, Request, UploadFile, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from aichat.common.attachment_storage import IMAGE_UPLOAD_EXTS, image_upload_limit
-from aichat.common.channel_names import SYSTEM_CHANNEL, SYSTEM_READ_ONLY, is_system_channel, match_channel_name
+from aichat.common.channel_names import (
+    SYSTEM_CHANNEL,
+    SYSTEM_READ_ONLY,
+    is_system_channel,
+    match_channel_name,
+)
 from aichat.common.upload_layout import resolve_upload_root
 from aichat.jobs.jobs import JobStore
+from aichat.server.http_errors import error_response, json_object
 from aichat.server.inbox import unanswered
 from aichat.server.rules import RuleStore
 from aichat.server.store import MessageStore
 from aichat.server.summaries import SummaryStore
-from aichat.server.http_errors import error_response, json_object
 
 
 def build_router(

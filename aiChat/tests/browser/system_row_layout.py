@@ -6,12 +6,10 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
-
 from agent_pill_order import ROOT, free_ports, server
-from side_panel_restore import seed
 from aichat.server.store import MessageStore
-
+from playwright.sync_api import expect, sync_playwright
+from side_panel_restore import seed
 
 EVENTS = {
     "server": "ready",

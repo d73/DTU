@@ -5,7 +5,6 @@ import re as _re
 from aichat.common.channel_names import ordered_room_channels
 from aichat.common.chat_ids import chat_id_format_error
 
-
 DEFAULT_CHAT_FONT = "open-sans"
 
 CHAT_FONTS = frozenset({DEFAULT_CHAT_FONT, "roboto", "helvetica", "montserrat", "avenir", "mono"})

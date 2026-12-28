@@ -1,15 +1,19 @@
 """Verify the stored uploads of a decision before exposing them to a sender."""
 
+import os
+import re
+import stat
 from dataclasses import dataclass
 from hashlib import sha256
 from ipaddress import ip_address
-import os
 from pathlib import Path
-import re
-import stat
 from urllib.parse import unquote, urlsplit
 
-from aichat.common.attachment_storage import COPY_CHUNK_BYTES, UPLOAD_URL_PREFIX, upload_references
+from aichat.common.attachment_storage import (
+    COPY_CHUNK_BYTES,
+    UPLOAD_URL_PREFIX,
+    upload_references,
+)
 from aichat.common.email_client import MailAttachment
 
 MAX_ATTACHMENTS = 4

@@ -1,10 +1,10 @@
 """Exercise real child-process timeouts without hanging a real tmux server."""
 import os
-from pathlib import Path
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from aichat.wrappers import wrapper_unix

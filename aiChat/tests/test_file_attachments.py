@@ -6,13 +6,11 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+from aichat.jobs.jobs import JobStore
+from aichat.server import app, mcp_bridge
+from aichat.server.store import MessageStore
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from aichat.server import app
-from aichat.server import mcp_bridge
-from aichat.jobs.jobs import JobStore
-from aichat.server.store import MessageStore
 
 
 class FileAttachmentTests(unittest.TestCase):

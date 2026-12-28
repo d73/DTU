@@ -27,18 +27,27 @@ import threading
 import time
 from pathlib import Path
 
-from aichat.paths import INSTALL_ROOT
-
-from aichat.jobs.wake_queue import dispatch_managed, take_trigger
-from aichat.common.config_loader import configured_port
 from aichat.common.chat_ids import sanitize_chat_id
+from aichat.common.config_loader import configured_port
 from aichat.common.role_labels import validate_role_label
+from aichat.jobs.wake_queue import dispatch_managed, take_trigger
+from aichat.paths import INSTALL_ROOT
 from aichat.wrappers.wrapper_mcp import (
     SERVER_NAME as SERVER_NAME,
+)
+from aichat.wrappers.wrapper_mcp import (
     VALID_INJECT_MODES as _VALID_INJECT_MODES,
+)
+from aichat.wrappers.wrapper_mcp import (
     _write_json_mcp_settings as _write_json_mcp_settings,
+)
+from aichat.wrappers.wrapper_mcp import (
     apply_mcp_inject as _apply_mcp_inject,
+)
+from aichat.wrappers.wrapper_mcp import (
     get_server_url as _get_server_url,
+)
+from aichat.wrappers.wrapper_mcp import (
     resolve_mcp_inject as _resolve_mcp_inject,
 )
 

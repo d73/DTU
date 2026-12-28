@@ -1,19 +1,18 @@
-from contextlib import redirect_stderr
 import io
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
 from unittest.mock import patch
 
 from aichat.server import run
 from aichat.server.rules import RuleStore
 from aichat.server.startup_rules_import import MAX_RULE_BYTES, apply_rules_file
 from aichat.server.store import MessageStore
-
 
 FIXTURE = Path(__file__).with_name("fixtures") / "startup-rules-v1.txt"
 

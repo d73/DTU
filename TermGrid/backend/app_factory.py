@@ -21,7 +21,6 @@ from backend.pane_autostart import start_automatic
 from backend.pane_start import close_pane_bridge
 from backend.pane_sync import create_runtime_pane
 from backend.panes import starts_automatically
-from backend.shutdown_progress import ShutdownProgress
 from backend.paths import (
     INSTALL_ROOT,
     PARSER_DIAGNOSTICS_LOG,
@@ -30,6 +29,7 @@ from backend.paths import (
     managed_team,
     runtime_log_path,
 )
+from backend.shutdown_progress import ShutdownProgress
 
 
 async def presence_watch(state: AppState):

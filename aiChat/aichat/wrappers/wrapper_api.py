@@ -23,13 +23,13 @@ import json
 import sys
 import threading
 import time
-from pathlib import Path
 import urllib.error
 import urllib.request
-from aichat.common.config_loader import PROVIDER_CREDENTIALS, config_file
-from aichat.paths import INSTALL_ROOT
+from pathlib import Path
 
+from aichat.common.config_loader import PROVIDER_CREDENTIALS, config_file
 from aichat.jobs.wake_queue import take_trigger
+from aichat.paths import INSTALL_ROOT
 
 ROOT = INSTALL_ROOT
 
@@ -89,7 +89,11 @@ def _format_transcript(chat_msgs, *, my_name, online, my_role, system_prompt):
 
 
 def main():
-    from aichat.common.config_loader import apply_cli_overrides, configured_port, load_config
+    from aichat.common.config_loader import (
+        apply_cli_overrides,
+        configured_port,
+        load_config,
+    )
     from aichat.wrappers.wrapper import _register_instance, _retire_registration
 
     # Apply AICHAT_* overrides (from CLI flags or env) BEFORE loading
@@ -144,8 +148,7 @@ def main():
         # Keep the temperature positive and within the supported API range.
         if temperature <= 0:
             temperature = 0.01
-        if temperature > 2.0:
-            temperature = 2.0
+        temperature = min(temperature, 2.0)
     context_messages = int(agent_cfg.get("context_messages", 20))
     system_prompt = agent_cfg.get("system_prompt",
         f"You are {agent_cfg.get('label', agent)}, a helpful AI assistant participating "

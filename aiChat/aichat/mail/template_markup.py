@@ -1,14 +1,13 @@
 """Check HTML structure without rendering operator-supplied markup."""
 
-from html.parser import HTMLParser
 import re
+from html.parser import HTMLParser
 
-
-_VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
-_NON_BODY_TEXT = frozenset("head title style script template noscript textarea select".split())
+_VOID = frozenset(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"])
+_NON_BODY_TEXT = frozenset(["head", "title", "style", "script", "template", "noscript", "textarea", "select"])
 _MARKUP_START = re.compile(r"<[a-zA-Z/!?]")
 _OPTIONAL_END = frozenset(
-    "html head body li dt dd p rt rp optgroup option colgroup thead tbody tfoot tr td th".split()
+    ["html", "head", "body", "li", "dt", "dd", "p", "rt", "rp", "optgroup", "option", "colgroup", "thead", "tbody", "tfoot", "tr", "td", "th"]
 )
 _IMPLICIT_END = {
     "li": {"li"}, "dt": {"dt", "dd"}, "dd": {"dt", "dd"},

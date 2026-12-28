@@ -2,11 +2,12 @@
 import asyncio
 import json
 import unittest
-from starlette.datastructures import Headers
 from types import SimpleNamespace
 
-from fastapi import WebSocketDisconnect
 import test_history_delivery as history_fixture
+from fastapi import WebSocketDisconnect
+from starlette.datastructures import Headers
+
 app = history_fixture.app
 
 

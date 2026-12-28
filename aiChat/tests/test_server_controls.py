@@ -1,15 +1,14 @@
 """Server actions require a local operator and a supported launch."""
 import asyncio
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
 from unittest.mock import AsyncMock, patch
-
-from fastapi import FastAPI
-from starlette.testclient import TestClient
 
 from aichat.server.server_controls import ServerControls
 from aichat.server.web_routes.runtime import RuntimeHandlers, build_router
+from fastapi import FastAPI
+from starlette.testclient import TestClient
 
 
 class ServerControlTests(unittest.TestCase):

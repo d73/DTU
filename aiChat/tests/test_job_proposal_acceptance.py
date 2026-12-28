@@ -8,16 +8,13 @@ from pathlib import Path
 from threading import Barrier
 from unittest.mock import AsyncMock, Mock, patch
 
-from fastapi.testclient import TestClient
-
-from aichat.server import app
-from aichat.server import archive
-from aichat.server import mcp_bridge
 from aichat.jobs.job_service import JobService
 from aichat.jobs.jobs import JobStore
+from aichat.server import app, archive, mcp_bridge
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.router import Router
 from aichat.server.store import MessageStore
+from fastapi.testclient import TestClient
 
 
 class BrowserRequest:

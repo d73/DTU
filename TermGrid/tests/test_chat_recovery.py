@@ -9,7 +9,6 @@ from unittest.mock import patch
 from backend.chat_recovery import recover_chat
 from backend.instance_lock import lock_owner, locked
 
-
 SERVER = r"""
 import ctypes, msvcrt, os, sys, time, _winapi
 from backend.instance_lock import InstanceLock

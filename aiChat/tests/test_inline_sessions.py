@@ -1,19 +1,18 @@
 import asyncio
-from copy import deepcopy
 import json
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from copy import deepcopy
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from aichat.server.web_routes.sessions import SessionHandlers
 from aichat.common.atomic_io import atomic_write_text
 from aichat.server.registry import RuntimeRegistry
+from aichat.server.store import MessageStore
+from aichat.server.web_routes.sessions import SessionHandlers
 from aichat.sessions.session_engine import SessionEngine
 from aichat.sessions.session_store import SessionStore
-from aichat.server.store import MessageStore
-
 
 TEMPLATE = {
     "id": "fixture-template",

@@ -4,8 +4,8 @@ import re
 from dataclasses import dataclass
 
 from aichat.common.mention_text import without_code
-from aichat.common.role_labels import profile_mention, role_memberships
 from aichat.common.profile_groups import active_groups
+from aichat.common.role_labels import profile_mention, role_memberships
 
 _TARGET_COMMAND = re.compile(
     r"^\s*/(?:summary|summarise|ping|status)(?![\w-])", re.IGNORECASE

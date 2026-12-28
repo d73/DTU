@@ -14,7 +14,7 @@ from backend.pane_catalog import Catalog
 from backend.pane_instructions import Instruction, digest, regular_file_bytes, update
 from backend.pane_workspace import check_workspace_directory, pane_workspace_paths
 from backend.paths import _checked_layout_exists
-from backend.team_config import profile_name, directory_document, generation_for
+from backend.team_config import directory_document, generation_for, profile_name
 from backend.team_folders import prepare_folders
 from backend.team_instructions import InstructionGenerator
 from backend.team_providers import PROVIDERS

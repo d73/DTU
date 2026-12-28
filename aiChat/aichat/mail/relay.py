@@ -1,19 +1,36 @@
 """Schedule identity-bound decision mail work without opening a mailbox."""
 
-from dataclasses import asdict, replace
-from hashlib import sha256
 import logging
 import re
 import threading
 from contextlib import nullcontext
+from dataclasses import asdict, replace
+from hashlib import sha256
 from uuid import uuid4
 
 from .attachments import AttachmentHold
 from .coordinator import DecisionMailCoordinator, _choices, chat_mail_closed
-from .request_cleanup import CLEANUP_KINDS, MAX_CLEANUP_ATTEMPTS, RELABEL_REQUEST, DecisionRequestCleanup
-from .replies import DECISION_PENDING, DECISION_RESOLVED, _new_lines, _render_confirmation, matches_reply
+from .replies import (
+    DECISION_PENDING,
+    DECISION_RESOLVED,
+    _new_lines,
+    _render_confirmation,
+    matches_reply,
+)
+from .request_cleanup import (
+    CLEANUP_KINDS,
+    MAX_CLEANUP_ATTEMPTS,
+    RELABEL_REQUEST,
+    DecisionRequestCleanup,
+)
 from .store import RETENTION_SECONDS, RelayTask
-from .subjects import confirmation_subject, legacy_prefix, legacy_request_subject, native_subject_matches, safe_received_subject
+from .subjects import (
+    confirmation_subject,
+    legacy_prefix,
+    legacy_request_subject,
+    native_subject_matches,
+    safe_received_subject,
+)
 from .transport import InboundMessage
 
 log = logging.getLogger(__name__)
@@ -80,9 +97,7 @@ class DecisionMailRelayCoordinator(DecisionMailCoordinator):
             for task in self.store.relay_tasks():
                 if should_stop():
                     break
-                if not self._task_current(task, now):
-                    self.store.finish_relay_task(task.task_id)
-                elif (task.kind == "check"
+                if not self._task_current(task, now) or (task.kind == "check"
                         and (task.lease_until <= now or not _check_claim_issued(task))
                         and not self._check_targets(now, task.target_ids)):
                     self.store.finish_relay_task(task.task_id)

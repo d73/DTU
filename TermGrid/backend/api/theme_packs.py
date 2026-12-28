@@ -14,8 +14,8 @@ MAX_BYTES = 10 * 1024 * 1024
 
 def valid_name(name: str) -> bool:
     return bool(
-        re.fullmatch(r'[^. <>:"/\\|?*\x00-\x1f][^<>:"/\\|?*\x00-\x1f]{0,175}\.css', name, re.I)
-        and not re.match(r"^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *\.", name, re.I)
+        re.fullmatch(r'[^. <>:"/\\|?*\x00-\x1f][^<>:"/\\|?*\x00-\x1f]{0,175}\.css', name, re.IGNORECASE)
+        and not re.match(r"^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *\.", name, re.IGNORECASE)
     )
 
 

@@ -9,9 +9,9 @@ from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from aichat.common.atomic_io import atomic_write_text
 from aichat.jobs.wake_queue import WAKE_CLAIM_SECONDS
 from aichat.server.mention_history import MentionHistory
-from aichat.common.atomic_io import atomic_write_text
 
 log = logging.getLogger(__name__)
 RECENT_RECEIPTS = 4096

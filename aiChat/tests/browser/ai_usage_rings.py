@@ -1,16 +1,14 @@
 """Verify usage rings against synthetic readings using the real aiChat header."""
 
-import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
-
 from quota_pause import FixtureServer
 from side_panels import QuietHandler, mock_chat_routes
 
@@ -39,7 +37,7 @@ def _contrast(foreground, background):
 
 def check(browser, url, width, theme, captures):
     page = browser.new_page(viewport={"width": width, "height": 740})
-    page.clock.set_fixed_time(datetime.fromtimestamp(_EPOCH, timezone.utc))
+    page.clock.set_fixed_time(datetime.fromtimestamp(_EPOCH, UTC))
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     mock_chat_routes(page, lambda socket: socket.on_message(lambda _: None))
@@ -159,14 +157,14 @@ def check(browser, url, width, theme, captures):
     refresh.click()
     expect(popover.get_by_role("status")).to_have_text("Couldn't check usage.")
     expect(popover).to_contain_text("50% left")
-    page.clock.set_fixed_time(datetime.fromtimestamp(_EPOCH + 301, timezone.utc))
+    page.clock.set_fixed_time(datetime.fromtimestamp(_EPOCH + 301, UTC))
     refresh.press("Enter")
     expect(codex).to_have_attribute("data-state", "stale")
     expect(popover).to_contain_text("5h Session: unknown")
     expect(popover).not_to_contain_text("no 5h limit")
     expect(popover).to_contain_text("Weekly: 50% left")
     expect(refresh).to_have_attribute("aria-disabled", "false")
-    page.clock.set_fixed_time(datetime.fromtimestamp(_EPOCH, timezone.utc))
+    page.clock.set_fixed_time(datetime.fromtimestamp(_EPOCH, UTC))
     mode["status"] = "partial"
     refresh.press("Enter")
     expect(popover.get_by_role("status")).to_have_text("Some usage readings could not be refreshed.")

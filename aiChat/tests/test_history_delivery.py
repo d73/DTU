@@ -4,16 +4,17 @@ import json
 import sys
 import tempfile
 import unittest
-from starlette.datastructures import Headers
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from starlette.datastructures import Headers
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aichat.server import app
-from fastapi import WebSocketDisconnect
 from aichat.server.store import MessageStore
+from fastapi import WebSocketDisconnect
 
 
 class HistoryDeliveryTests(unittest.TestCase):

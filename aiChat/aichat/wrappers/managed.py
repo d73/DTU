@@ -3,8 +3,8 @@ import os
 import secrets
 import time
 
-from aichat.common.pty_bridge import BridgeClient, send_frame, receive_frame
 from aichat.common.activity_labels import WAITING_FOR_APPROVAL, WORKING_ACTIVITY_LABELS
+from aichat.common.pty_bridge import BridgeClient, receive_frame, send_frame
 
 
 class Managed:

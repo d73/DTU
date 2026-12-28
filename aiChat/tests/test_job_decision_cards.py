@@ -5,10 +5,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
-from fastapi.testclient import TestClient
-
 from aichat.jobs.job_lifecycle import ACTIVE, CLOSED
 from aichat.jobs.jobs import JobStore
 from aichat.mail.replies import ReplyHandler
@@ -18,6 +14,9 @@ from aichat.mail.transport import InboundMessage
 from aichat.server import mcp_bridge
 from aichat.server.store import MessageStore
 from aichat.server.web_routes.jobs import JobWriteHandlers, build_router
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
 
 
 class JobDecisionCardTests(unittest.TestCase):

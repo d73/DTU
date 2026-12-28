@@ -9,9 +9,9 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aichat.server import app
+from aichat.server.store import MessageStore
 from aichat.sessions.session_engine import SessionEngine
 from aichat.sessions.session_store import SessionStore
-from aichat.server.store import MessageStore
 
 
 def setup_session(tmp_path, stack):

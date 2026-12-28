@@ -1,27 +1,29 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
 import zipfile
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-from fastapi.testclient import TestClient
-
-from aichat.server import app
+from aichat.common import rotation
+from aichat.common.rotation import (
+    DAY,
+    SERVER_OUTPUT,
+    RotationLimits,
+    ServerLogStream,
+    job_expiry_journal,
+    maintain,
+    maintain_logs,
+)
 from aichat.jobs.job_service import JobService
 from aichat.jobs.jobs import JobStore
-from aichat.server import mcp_bridge
-from aichat.common import rotation
-from aichat.server import run
-from aichat.common.rotation import (
-    DAY, SERVER_OUTPUT, RotationLimits, ServerLogStream, job_expiry_journal, maintain, maintain_logs,
-)
 from aichat.jobs.retention import eligible_job_archives
+from aichat.server import app, mcp_bridge, run
 from aichat.server.store import MessageStore
-
+from fastapi.testclient import TestClient
 
 NOW = 1_800_000_000
 

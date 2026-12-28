@@ -3,9 +3,9 @@
 import asyncio
 import errno
 import io
-import random
 import json
 import os
+import random
 import socket
 import subprocess
 import sys
@@ -18,12 +18,11 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
+from aichat.server.readiness import McpReadiness
+from aichat.wrappers.mcp_proxy import McpIdentityProxy
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from starlette.requests import Request
-
-from aichat.server.readiness import McpReadiness
-from aichat.wrappers.mcp_proxy import McpIdentityProxy
 
 ROOT = Path(__file__).resolve().parents[1]
 NOT_READY = {"service": "aichat", "ready": False}

@@ -1,87 +1,118 @@
 """aiChat — FastAPI web UI + agent auto-trigger."""
 
 import asyncio
-from datetime import datetime, timezone
 import json
-from aichat.common.upload_layout import resolve_upload_root
-from aichat.common.atomic_io import atomic_write_text
-import threading
-import uuid
 import logging
+import threading
 import time
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
-
-from aichat.paths import INSTALL_ROOT, config_dir, logs_dir
 
 from fastapi import FastAPI, WebSocket
 from fastapi.requests import Request
 from fastapi.responses import JSONResponse
 
+from aichat.common.atomic_io import atomic_write_text
 from aichat.common.attachment_storage import DEFAULT_IMAGE_LIMIT_MB, IMAGE_UPLOAD_EXTS
+from aichat.common.channel_names import (
+    BUILT_IN_CHANNELS,
+    SYSTEM_READ_ONLY,
+    is_system_channel,
+)
+from aichat.common.chat_ids import chat_id_format_error, sanitize_chat_id
+from aichat.common.config_loader import configured_port
+from aichat.common.loop_guard_state import GuardScope
+from aichat.common.role_labels import configure_role_groups, configured_role_titles
+from aichat.common.rotation import (
+    CHECK_INTERVAL,
+    SERVER_LOGS,
+    RotationJournalError,
+    RotationLimits,
+    maintain,
+    missing_record,
+    rotation_pending,
+)
+from aichat.common.subprocess_helpers import git_probe as _git_probe
+from aichat.common.upload_layout import resolve_upload_root
 from aichat.jobs.job_lifecycle import ACTIVE
-from aichat.server.message_dispatch import MessageDispatcher
-from aichat.server.store import MessageStore
-from aichat.server.rules import RuleStore
-from aichat.server.summaries import SummaryStore
-from aichat.jobs.jobs import JobStore
 from aichat.jobs.job_service import JobService
-from aichat.server.quota_policy import configure_handoffs
 from aichat.jobs.job_watchdog import JobWatchdog, interval_seconds
+from aichat.jobs.jobs import JobStore
 from aichat.mail import away
 from aichat.mail.templates import DECISION_TEMPLATE_FILENAME, check_decision_template
-from aichat.server.schedules import ScheduleStore
-from aichat.server.router import Router
-from aichat.server.agents import AgentTrigger
+from aichat.paths import INSTALL_ROOT, config_dir, logs_dir
+from aichat.server import channel_work_folders, idle_shutdown
 from aichat.server import room_settings as settings
-from aichat.server.room_settings import (
-    DEFAULT_CHAT_FONT, DEFAULT_CHAT_FONT_SIZE, DEFAULT_THEME_MODE, DEFAULT_THEME_PALETTE,
-    DEFAULT_TOOLBAR_ORDER, ROOM_SUBTITLE_MAX as ROOM_SUBTITLE_MAX, THEME_MODES as THEME_MODES, THEME_PALETTES as THEME_PALETTES,
-    CHAT_FONTS as CHAT_FONTS, _HEX_COLOR_RE,
-)
-from aichat.server.registry import RuntimeRegistry
-from aichat.common.chat_ids import chat_id_format_error, sanitize_chat_id
-from aichat.common.role_labels import configure_role_groups, configured_role_titles
-from aichat.sessions.session_drafts import store_session_draft
-from aichat.sessions.session_store import SessionStore
-from aichat.sessions.session_engine import SessionEngine
-from aichat.server.http_errors import error_response, operator_required
-from aichat.server.plugin_host import ASSET_PREFIX
-from aichat.server.quota_reports import QuotaProducers
+from aichat.server.agents import AgentTrigger
 from aichat.server.ai_usage import UsageCoordinator
 from aichat.server.ai_usage_dlbd import UsageStore
 from aichat.server.ai_usage_probes import PROBES as USAGE_PROBES
+from aichat.server.http_errors import error_response, operator_required
+from aichat.server.message_dispatch import MessageDispatcher
 from aichat.server.operator_auth import verify_operator
-from aichat.server import channel_work_folders
-from aichat.server.security import SecurityMiddleware, is_local_client, origin_allowed
+from aichat.server.plugin_host import ASSET_PREFIX
+from aichat.server.quota_policy import configure_handoffs
+from aichat.server.quota_reports import QuotaProducers
 from aichat.server.readiness import WEB_READY_PATH
-from aichat.common.rotation import (
-    CHECK_INTERVAL, SERVER_LOGS, RotationJournalError, RotationLimits,
-    maintain, missing_record, rotation_pending,
+from aichat.server.registry import RuntimeRegistry
+from aichat.server.room_settings import (
+    _HEX_COLOR_RE,
+    DEFAULT_CHAT_FONT,
+    DEFAULT_CHAT_FONT_SIZE,
+    DEFAULT_THEME_MODE,
+    DEFAULT_THEME_PALETTE,
+    DEFAULT_TOOLBAR_ORDER,
 )
-from aichat.server import idle_shutdown
-from aichat.common.subprocess_helpers import git_probe as _git_probe
-from aichat.common.channel_names import (
-    BUILT_IN_CHANNELS, SYSTEM_READ_ONLY, is_system_channel,
+from aichat.server.room_settings import (
+    CHAT_FONTS as CHAT_FONTS,
 )
-from aichat.common.config_loader import configured_port
+from aichat.server.room_settings import (
+    ROOM_SUBTITLE_MAX as ROOM_SUBTITLE_MAX,
+)
+from aichat.server.room_settings import (
+    THEME_MODES as THEME_MODES,
+)
+from aichat.server.room_settings import (
+    THEME_PALETTES as THEME_PALETTES,
+)
+from aichat.server.router import Router
+from aichat.server.rules import RuleStore
+from aichat.server.schedules import ScheduleStore
+from aichat.server.security import SecurityMiddleware, is_local_client, origin_allowed
 from aichat.server.server_runtime import start_background_runners
+from aichat.server.socket_session import SocketIdentity, SocketSession, SocketSettings
+from aichat.server.store import MessageStore
+from aichat.server.summaries import SummaryStore
 from aichat.server.system_event_producers import BootEvents, record_system_event
 from aichat.server.system_events import build_system_event
-from aichat.common.loop_guard_state import GuardScope
 from aichat.server.wake_delivery import WakeDelivery
+from aichat.server.web_routes import (
+    ai_usage,
+    decision_mail,
+    inspector,
+    messaging,
+    quota_pause,
+    runtime,
+    sessions,
+    theme_packs,
+)
+from aichat.server.web_routes import identity as identity_routes
+from aichat.server.web_routes import jobs as job_routes
+from aichat.server.web_routes import schedules as schedule_routes
 from aichat.server.web_socket import WebSocketTransport
-from aichat.server.socket_session import SocketIdentity, SocketSession, SocketSettings
-from aichat.server.web_routes import ai_usage, decision_mail, quota_pause, theme_packs
-from aichat.server.web_routes import identity as identity_routes, inspector, jobs as job_routes, messaging, runtime, schedules as schedule_routes, sessions
+from aichat.sessions.session_drafts import store_session_draft
+from aichat.sessions.session_engine import SessionEngine
+from aichat.sessions.session_store import SessionStore
 
 _SERVER_BOOT_ID = uuid.uuid4().hex
 log = logging.getLogger(__name__)
 
-from aichat.server.presence_monitor import PresenceMonitor
+from aichat.server.agent_hats import AgentHats
 from aichat.server.channel_editor import ChannelEditor, ReservedChannel
 from aichat.server.context import AppContext
-from aichat.server.agent_hats import AgentHats
 from aichat.server.decision_mail_wiring import DecisionMailWiring
+from aichat.server.presence_monitor import PresenceMonitor
 from aichat.server.state_files import read_object
 
 # --- REST endpoints ---
@@ -826,11 +857,11 @@ class Application(AppContext):
         if path is None:
             return JSONResponse({"error": "Server data directory unavailable"}, status_code=503, headers=headers)
         result = await asyncio.to_thread(check_decision_template, path)
-        saved_at = datetime.fromtimestamp(result.saved_at, timezone.utc) if result.saved_at is not None else None
+        saved_at = datetime.fromtimestamp(result.saved_at, UTC) if result.saved_at is not None else None
         return JSONResponse({
             "state": result.state,
             "path": str(path),
-            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "checked_at": datetime.now(UTC).isoformat(),
             "saved_at": saved_at.isoformat() if saved_at else None,
             "diagnostics": [{"line": result.line, "message": result.message}] if result.message else [],
         }, headers=headers)
@@ -1435,8 +1466,8 @@ _default_context = app.state.context
 
 # Legacy launchers import the configured services directly. Test fixtures also
 # replace and restore them on this module. Forward only instance-owned names.
-from types import ModuleType
 import sys as _sys
+from types import ModuleType
 
 
 class _DefaultApplicationModule(ModuleType):

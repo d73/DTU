@@ -1,10 +1,10 @@
 """Transport-neutral MIME construction and authenticated SMTP delivery."""
 
+import smtplib
+import ssl
 from dataclasses import dataclass
 from email import policy
 from email.message import EmailMessage
-import smtplib
-import ssl
 
 
 @dataclass(frozen=True)

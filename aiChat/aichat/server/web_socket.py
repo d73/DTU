@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
-import json
-import logging
 from typing import TYPE_CHECKING
 
 from fastapi import WebSocket, WebSocketDisconnect
 
 from aichat.common.channel_names import match_channel_name
-from aichat.server.security import is_local_client, origin_allowed, request_host_allowed, token_matches
+from aichat.server.security import (
+    is_local_client,
+    origin_allowed,
+    request_host_allowed,
+    token_matches,
+)
 
 if TYPE_CHECKING:
     from aichat.jobs.jobs import JobStore

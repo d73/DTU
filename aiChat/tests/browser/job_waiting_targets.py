@@ -7,7 +7,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-
 from side_panels import mock_chat_routes
 
 ORIGIN = "http://aichat.test"

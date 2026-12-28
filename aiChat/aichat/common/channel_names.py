@@ -3,7 +3,6 @@
 import re
 from collections.abc import Collection
 
-
 # Names are interpolated into terminal wake prompts. Keep the ASCII allowlist.
 _CHANNEL_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 SYSTEM_CHANNEL = "system"

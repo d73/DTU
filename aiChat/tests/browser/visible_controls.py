@@ -6,12 +6,10 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
-
 from agent_pill_order import free_ports, server
+from playwright.sync_api import expect, sync_playwright
 from side_panel_restore import FIXTURES, KEY, mock_markdown, saved_panel, seed
 from toolbar_reorder import DEFAULT_ORDER, drag_before, wait_for_order
-
 
 EXTRA = ["session-launch-btn", "mic", "schedule-btn", "composer-hints", "add-channel", "clear-chat-btn"]
 ALL = [*DEFAULT_ORDER[1:], *EXTRA]

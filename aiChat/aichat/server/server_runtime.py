@@ -1,10 +1,10 @@
 """Wire the web application to its MCP listener and server lifecycle."""
 
 import asyncio
-from contextlib import suppress
 import logging
 import threading
 import time
+from contextlib import suppress
 
 from aichat.common.config_loader import configured_port
 from aichat.server.readiness import McpReadiness

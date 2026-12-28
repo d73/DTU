@@ -1,12 +1,11 @@
 """Resolve and write MCP launch configuration for wrapper providers."""
 
-from aichat.paths import config_dir as instance_config_dir
 import json
 from pathlib import Path
 
 from aichat.common.config_loader import configured_port
 from aichat.common.mcp_settings import SERVER_NAME, read_json_settings, write_settings
-
+from aichat.paths import config_dir as instance_config_dir
 
 # ---------------------------------------------------------------------------
 # Per-instance provider config

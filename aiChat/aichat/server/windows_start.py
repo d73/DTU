@@ -2,15 +2,16 @@
 
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from aichat.common.config_loader import configured_port, load_config
 from aichat.common.web_ports import WebPortError, WebPortStore
-from aichat.paths import INSTALL_ROOT as ROOT, logs_dir
+from aichat.paths import INSTALL_ROOT as ROOT
+from aichat.paths import logs_dir
 
 if sys.platform != "win32":
     raise ImportError("windows_start only works on Windows")

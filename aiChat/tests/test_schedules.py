@@ -3,8 +3,8 @@ import datetime
 import json
 import os
 import sys
-import time
 import tempfile
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -379,11 +379,10 @@ class PastSendTimeIsRejectedTests(unittest.TestCase):
         store = _store()
 
         for bad in (float("nan"), float("inf"), float("-inf")):
-            with self.subTest(value=bad):
-                with self.assertRaises(ValueError):
-                    store.create(
-                        prompt="ping", targets=["claude"], one_shot=True, send_at=bad
-                    )
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                store.create(
+                    prompt="ping", targets=["claude"], one_shot=True, send_at=bad
+                )
 
         self.assertEqual(store.list_all(), [])
 

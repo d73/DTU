@@ -10,13 +10,12 @@ from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-
 from aichat.jobs.job_lifecycle import ACTIVE, CLOSED
 from aichat.jobs.job_service import JobService
 from aichat.jobs.jobs import AssignmentConflict, JobStore, WaitPermissionError
 from aichat.server.agents import take_identity_trigger
 from aichat.server.app import Application
+from fastapi.testclient import TestClient
 from tests.test_readiness import LocalServerTestCase, base_url, reserve_ports
 
 

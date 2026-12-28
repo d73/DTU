@@ -1,19 +1,18 @@
 """Exercise role selection and message routing in an isolated browser session."""
 
 import argparse
-from contextlib import contextmanager
 import json
 import os
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from shutil import copy2, copytree, ignore_patterns
 from tempfile import TemporaryDirectory
-import time
 from unittest.mock import patch
-
-from playwright.sync_api import expect, sync_playwright
 
 import agent_pill_order
 from agent_pill_order import free_ports, post, server
+from playwright.sync_api import expect, sync_playwright
 
 
 def fixture_install(directory):

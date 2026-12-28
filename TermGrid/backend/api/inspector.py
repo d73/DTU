@@ -6,9 +6,8 @@ from pathlib import Path
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from backend.inspector_handoff import connected_counts
-
 from backend.api.dependencies import ServiceState, layout_runtime
+from backend.inspector_handoff import connected_counts
 from backend.paths import managed_team
 
 REPO = Path(__file__).resolve().parents[3]

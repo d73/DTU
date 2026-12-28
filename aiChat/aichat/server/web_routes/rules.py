@@ -8,10 +8,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from aichat.common.channel_names import SYSTEM_READ_ONLY, is_system_channel
+from aichat.server.http_errors import error_response, json_object
 from aichat.server.rules import RuleStore
 from aichat.server.rules_text import RuleTextError, StaleRulePreview
-from aichat.server.http_errors import error_response, json_object
-
 
 log = logging.getLogger(__name__)
 

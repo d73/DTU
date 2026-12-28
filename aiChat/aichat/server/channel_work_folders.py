@@ -18,7 +18,6 @@ from fastapi.responses import JSONResponse
 from aichat.common.channel_names import is_system_channel
 from aichat.common.subprocess_helpers import run_hidden
 
-
 SETTING = "work_folder"
 INVALID = "Path must be an existing folder."
 MISSING = "Folder not found."

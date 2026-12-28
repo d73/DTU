@@ -7,7 +7,7 @@ import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -113,7 +113,7 @@ class TeamTests(unittest.TestCase):
         manage_team(self.store, dict(team="Alpha", action="delete", revision=revision))
         archived, = folder.parent.glob("Alpha *.deleted_*")
         stamp = archived.name.removeprefix(folder.name + ".deleted_")
-        boundary = datetime.strptime(stamp, STAMP).replace(tzinfo=timezone.utc) + timedelta(days=7)
+        boundary = datetime.strptime(stamp, STAMP).replace(tzinfo=UTC) + timedelta(days=7)
         unrelated = folder.parent / ("Other.deleted_" + stamp)
         unrelated.mkdir()
         folder.mkdir()  # Re-created with the original name.

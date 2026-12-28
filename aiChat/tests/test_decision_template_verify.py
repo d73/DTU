@@ -2,10 +2,12 @@ import os
 import re
 from contextlib import ExitStack
 
+from aichat.mail.templates import (
+    check_decision_template,
+    render_decision_email,
+    validate_decision_html,
+)
 from test_readiness import LocalServerTestCase, base_url, reserve_ports
-
-from aichat.mail.templates import check_decision_template, render_decision_email, validate_decision_html
-
 
 FRAGMENT = "<h1>{{question}}</h1>{{choices}}{{reference}}"
 FULL_DOCUMENT = (

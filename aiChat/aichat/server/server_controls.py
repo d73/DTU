@@ -1,11 +1,11 @@
 """Local operator actions for the running aiChat process."""
 import asyncio
-from contextlib import suppress
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from contextlib import suppress
+from pathlib import Path
 
 
 class ServerControls:

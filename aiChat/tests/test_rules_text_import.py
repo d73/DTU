@@ -6,15 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from aichat.server import app, rules
 from aichat.server.rules import RuleStore
 from aichat.server.rules_text import StaleRulePreview
 from aichat.server.security import SecurityMiddleware
 from aichat.server.web_routes import sessions
-
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 BROWSER = {"x-session-token": "fixture-browser"}
 AGENT = {"authorization": "Bearer fixture-agent"}

@@ -21,12 +21,13 @@ from dataclasses import dataclass, field
 from itertools import chain, count
 from pathlib import Path
 
-from aichat.common.chat_ids import sanitize_chat_id as sanitize_chat_id, chat_id_format_error
 from aichat.common.atomic_io import atomic_write_text, repair_corrupt_json
+from aichat.common.chat_ids import chat_id_format_error
+from aichat.common.chat_ids import sanitize_chat_id as sanitize_chat_id
 from aichat.common.listeners import Listeners
-from aichat.server.quota_reports import initialize_quota_registry, sync_quota_registry
 from aichat.common.profile_groups import active_agents
 from aichat.common.role_labels import WORKER_SUBTYPES, role_audit_log
+from aichat.server.quota_reports import initialize_quota_registry, sync_quota_registry
 
 log = logging.getLogger(__name__)
 

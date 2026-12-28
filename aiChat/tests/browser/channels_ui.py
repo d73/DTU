@@ -10,7 +10,6 @@ from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import TimeoutError, expect, sync_playwright
-
 from side_panels import QuietHandler, mock_chat_routes
 
 

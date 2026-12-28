@@ -1,16 +1,14 @@
 """Local web access policy for HTTP and browser WebSockets."""
 
-from collections.abc import Callable
 import hmac
-from inspect import isawaitable
-from ipaddress import IPv4Address, IPv6Address, ip_address
 import logging
-from pathlib import Path
-
-from aichat.server.web_routes.inspector import ASSETS as INSPECTOR_ASSETS
 import re
 import socket
 import time
+from collections.abc import Callable
+from inspect import isawaitable
+from ipaddress import IPv4Address, IPv6Address, ip_address
+from pathlib import Path
 
 from starlette.datastructures import Headers
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -19,9 +17,9 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp
 
 from aichat.common.attachment_storage import IMAGE_UPLOAD_EXTS
-from aichat.server.quota_reports import QUOTA_REPORT_PATH
 from aichat.server.http_errors import error_response
-
+from aichat.server.quota_reports import QUOTA_REPORT_PATH
+from aichat.server.web_routes.inspector import ASSETS as INSPECTOR_ASSETS
 
 log = logging.getLogger(__name__)
 _local_ips_cache: tuple[float, frozenset[str]] = (0.0, frozenset())

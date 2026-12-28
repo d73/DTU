@@ -9,8 +9,8 @@ import time
 import uuid
 import zipfile
 import zlib
-from lzma import LZMAError
 from collections.abc import Callable
+from lzma import LZMAError
 
 from aichat.common.channel_names import is_system_channel, normalize_channel_name
 from aichat.common.rotation import history_maintenance_lock as _import_lock

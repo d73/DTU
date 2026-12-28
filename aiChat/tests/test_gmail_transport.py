@@ -9,14 +9,16 @@ from importlib.util import find_spec
 from pathlib import Path
 
 import httpx
-
 from aichat.common.email_client import MailAttachment
 from aichat.mail.gmail import (
-    DECISION_PENDING, DECISION_RESOLVED, GMAIL_SCOPE,
-    GmailCredentials, GmailError, GmailTransport,
+    DECISION_PENDING,
+    DECISION_RESOLVED,
+    GMAIL_SCOPE,
+    GmailCredentials,
+    GmailError,
+    GmailTransport,
 )
 from tools.gmail_auth import _exchange
-
 
 HAS_CONTRACT = find_spec("aichat.mail.transport") is not None
 ACCOUNT = "owner@example.test"

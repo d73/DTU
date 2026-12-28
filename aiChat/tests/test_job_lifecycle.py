@@ -6,8 +6,8 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from aichat.server import archive
 from aichat.jobs.jobs import JobStore
+from aichat.server import archive
 from aichat.server.store import MessageStore
 
 

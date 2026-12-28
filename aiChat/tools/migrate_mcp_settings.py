@@ -6,8 +6,11 @@ import sys
 from pathlib import Path
 
 import tomlkit
-
-from aichat.common.mcp_settings import migrate_room_key, read_json_settings, write_settings
+from aichat.common.mcp_settings import (
+    migrate_room_key,
+    read_json_settings,
+    write_settings,
+)
 
 
 def _read(path: Path) -> str:

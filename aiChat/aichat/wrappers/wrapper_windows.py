@@ -4,14 +4,14 @@ Called by wrapper.py on Windows. Not imported on other platforms.
 """
 
 import ctypes
-from ctypes import wintypes
 import subprocess
 import sys
 import time
+from ctypes import wintypes
 
 from aichat.wrappers.pattern_loader import PatternStore
-from aichat.wrappers.screen_state import ActivityChecker
 from aichat.wrappers.restart_policy import RestartPolicy
+from aichat.wrappers.screen_state import ActivityChecker
 
 if sys.platform != "win32":
     raise ImportError("wrapper_windows only works on Windows")

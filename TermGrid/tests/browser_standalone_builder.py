@@ -12,8 +12,8 @@ from playwright.sync_api import sync_playwright
 
 from backend.team_builder import serve_builder
 from backend.team_store import TeamStore
-from tests.test_teams import directory
 from tests._test_paths import ROOT, TEMP
+from tests.test_teams import directory
 
 
 def exercise(url, profile):

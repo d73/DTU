@@ -6,8 +6,8 @@ from unittest.mock import patch
 from aichat.jobs.jobs import JobStore
 from aichat.server.rules import RuleStore
 from aichat.server.schedules import ScheduleStore
-from aichat.sessions.session_store import SessionStore
 from aichat.server.store import MessageStore
+from aichat.sessions.session_store import SessionStore
 
 
 class ErrorHandlingTests(unittest.TestCase):

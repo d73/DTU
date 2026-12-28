@@ -6,25 +6,31 @@ import importlib.util
 import json
 import os
 import platform
-from pathlib import Path
 import re
 import shutil
 import socket
 import subprocess
 import sys
 import time
-from contextlib import closing, contextmanager
 import urllib.error
-from urllib.parse import urlsplit
 import urllib.request
 import webbrowser
+from contextlib import closing, contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from aichat.common.config_loader import app_env, apply_cli_overrides, configured_port, load_config, web_ui_url
+from aichat.common.config_loader import (
+    app_env,
+    apply_cli_overrides,
+    configured_port,
+    load_config,
+    web_ui_url,
+)
 from aichat.common.rotation import TEAM_OUTPUT
-from aichat.paths import logs_dir
 from aichat.common.subprocess_helpers import run_hidden
+from aichat.paths import logs_dir
 
 AGENTS = ("codex", "claude", "antigravity")
 LABELS = {"codex": "Codex", "claude": "Claude", "antigravity": "Agy"}

@@ -4,9 +4,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from aichat.common.channel_names import SYSTEM_READ_ONLY, is_system_channel
-
-from aichat.server.schedules import parse_schedule_spec
 from aichat.server.http_errors import error_response
+from aichat.server.schedules import parse_schedule_spec
 
 
 async def get_schedules(request: Request):

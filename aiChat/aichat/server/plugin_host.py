@@ -1,15 +1,14 @@
 """Startup registration for trusted local aiChat plugins."""
 
-from aichat.paths import logs_dir
+import logging
+import re
+import sys
 from collections.abc import Callable
 from copy import copy, deepcopy
 from dataclasses import dataclass
 from html import escape
 from importlib.util import module_from_spec, spec_from_file_location
-import logging
 from pathlib import Path, PurePosixPath
-import re
-import sys
 from uuid import uuid4
 
 from fastapi import APIRouter, Request
@@ -17,8 +16,9 @@ from fastapi.responses import FileResponse, Response
 from fastapi.routing import APIRoute
 from mcp.server.fastmcp.tools import Tool
 from starlette.routing import Match, compile_path
-from aichat.common.rotation import PLUGIN_OUTPUT, ServerLogStream
 
+from aichat.common.rotation import PLUGIN_OUTPUT, ServerLogStream
+from aichat.paths import logs_dir
 
 API_VERSION = 1
 ASSET_PREFIX = "/plugin-assets/"

@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 import subprocess
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -17,10 +17,10 @@ _MAX_OUTPUT = 256 * 1024
 _CODEX_MAX = 2 * 1024 * 1024
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _CLAUDE_WINDOW = re.compile(
-    r"^\s*(Current session|Current week(?: \(all models\))?):\s*(\d+(?:\.\d+)?)% used(.*)$", re.I,
+    r"^\s*(Current session|Current week(?: \(all models\))?):\s*(\d+(?:\.\d+)?)% used(.*)$", re.IGNORECASE,
 )
 _CLAUDE_RESET = re.compile(
-    r"([a-z]{3}) (\d{1,2})(?:, (\d{4}))?,\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([^)]+)\)", re.I,
+    r"([a-z]{3}) (\d{1,2})(?:, (\d{4}))?,\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([^)]+)\)", re.IGNORECASE,
 )
 
 
@@ -75,14 +75,14 @@ def _claude_reset(value, now):
 
 
 def parse_claude(output, now=None):
-    now = now if now is not None else datetime.now(timezone.utc)
+    now = now if now is not None else datetime.now(UTC)
     result = {}
     for line in _ANSI.sub("", output).splitlines():
         match = _CLAUDE_WINDOW.fullmatch(line)
         if match:
             label, used, reset = match.groups()
             key = "fiveHour" if label.lower() == "current session" else "weekly"
-            match_reset = re.search(r"\bresets\s+(.+)", reset, re.I)
+            match_reset = re.search(r"\bresets\s+(.+)", reset, re.IGNORECASE)
             try:
                 when = _claude_reset(match_reset[1], now) if match_reset else None
             except (ValueError, ZoneInfoNotFoundError, OverflowError, OSError):
@@ -261,7 +261,7 @@ async def claude():
     async def model_info():
         output = await _run("claude", ("--print", "/model", "--output-format", "json"), _command_output)
         label = json.loads(_ANSI.sub("", output))["result"]
-        match = re.search(r"Current model:\s*\x60([^\x60]+)\x60(?:\s*\(effort:\s*([\w-]+)\))?", label, re.I)
+        match = re.search(r"Current model:\s*\x60([^\x60]+)\x60(?:\s*\(effort:\s*([\w-]+)\))?", label, re.IGNORECASE)
         return (match[1], match[2] or effort) if match else (model, effort)
 
     reading = await _decorate(windows, model_info, (model, effort))
@@ -281,14 +281,14 @@ async def antigravity():
     model = _settings(".gemini/antigravity-cli/settings.json").get("model")
     ids.append(model)
     await asyncio.to_thread(_remember_models, "agy", ids)
-    suffix = re.search(r"(?: \(|-)(none|minimal|low|medium|high|xhigh|max|ultra)\)?$", model, re.I) if isinstance(model, str) else None
+    suffix = re.search(r"(?: \(|-)(none|minimal|low|medium|high|xhigh|max|ultra)\)?$", model, re.IGNORECASE) if isinstance(model, str) else None
     effort = suffix[1] if suffix else None
     if isinstance(model, str) and suffix:
         model = model[:suffix.start()]
 
     async def model_info():
         text = await _run("agy", ("--print", "/effort"), _command_output)
-        match = re.search(r"^\s*reasoning effort\s+(\w+)", _ANSI.sub("", text), re.I | re.M)
+        match = re.search(r"^\s*reasoning effort\s+(\w+)", _ANSI.sub("", text), re.IGNORECASE | re.MULTILINE)
         return model, match[1] if match else effort
 
     return await _decorate(windows, model_info, (model, effort))

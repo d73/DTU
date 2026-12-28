@@ -1,7 +1,7 @@
 """Rules store — shared working style for agents. Agents propose, humans approve."""
 
-import time
 import threading
+import time
 import uuid
 from copy import deepcopy
 from pathlib import Path
@@ -11,7 +11,11 @@ from aichat.common.listeners import Listeners
 from aichat.common.profile_groups import active_groups
 from aichat.common.role_labels import normalize_role, rule_audience
 from aichat.server.rules_text import (
-    StaleRulePreview, active_rule_lines, parse_rules_text, plan_rule_import, set_rule_tag,
+    StaleRulePreview,
+    active_rule_lines,
+    parse_rules_text,
+    plan_rule_import,
+    set_rule_tag,
 )
 
 MAX_TEXT_CHARS = 160
@@ -358,7 +362,6 @@ class RuleStore:
 
     def clear_remind(self):
         """No-op — remind is now epoch-based, not flag-based."""
-        pass
 
     # --- Agent sync tracking ---
 

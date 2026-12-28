@@ -1,11 +1,11 @@
 """Verify trusted operational events without calling the live room or Gmail."""
 
-from contextlib import ExitStack, nullcontext
 import json
-from pathlib import Path
 import socket
 import tempfile
 import unittest
+from contextlib import ExitStack, nullcontext
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from aichat.jobs.job_lifecycle import ACTIVE, CLOSED
@@ -14,8 +14,11 @@ from aichat.mail.away import AwayState
 from aichat.server import app
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.store import MessageStore
-from aichat.server.system_event_producers import BootEvents, RECONNECT_WINDOW, record_system_event
-
+from aichat.server.system_event_producers import (
+    RECONNECT_WINDOW,
+    BootEvents,
+    record_system_event,
+)
 from test_readiness import LocalServerTestCase, reserve_ports
 
 

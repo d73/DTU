@@ -5,8 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from aichat.common.role_labels import configure_role_groups
-from aichat.server import app
-from aichat.server import mcp_bridge
+from aichat.server import app, mcp_bridge
 from aichat.server.registry import RuntimeRegistry
 
 

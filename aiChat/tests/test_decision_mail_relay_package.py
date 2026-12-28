@@ -1,30 +1,29 @@
 """Exercise a built release with real MCP sessions and a fake Gmail connector."""
 
 import asyncio
-from base64 import b64decode
-from hashlib import sha256
 import json
 import re
 import time
 import tomllib
 import unittest
+from base64 import b64decode
 from contextlib import ExitStack
+from hashlib import sha256
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
 import httpx
-from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
-
+import test_readiness
 from aichat.server.agents import take_identity_trigger
 from aichat.server.registry import RuntimeRegistry
-from tools import build_release
-import test_readiness
-from test_decision_mail_mcp import FakeConnector, TO, sent_content
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from test_decision_mail_mcp import TO, FakeConnector, sent_content
 from test_readiness import LocalServerTestCase, base_url, reserve_ports
 
+from tools import build_release
 
 PNG_FIXTURE = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6Y4AAAAASUVORK5CYII=")
 UPLOAD_NAME = "b" * 32 + ".png"

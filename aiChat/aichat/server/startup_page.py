@@ -171,6 +171,7 @@ class StartupPage:
 
     def wrap(self, app, *, hold):
         import asyncio
+
         from starlette.requests import Request
         from starlette.responses import Response
         from starlette.websockets import WebSocket

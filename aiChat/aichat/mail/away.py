@@ -1,10 +1,9 @@
 """Persistent Away status and an in-memory operator inactivity clock."""
 
 import math
-from threading import Lock
 import time
 import uuid
-
+from threading import Lock
 
 MAX_IDLE_MINUTES = 2 ** 53 - 1  # Number.MAX_SAFE_INTEGER in the browser.
 

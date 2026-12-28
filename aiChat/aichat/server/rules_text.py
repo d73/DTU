@@ -3,7 +3,6 @@
 from collections import defaultdict
 from urllib.parse import quote, unquote
 
-
 MAX_IMPORT_TEXT_CHARS = 159
 
 RuleLine = tuple[str, str]  # text, tag

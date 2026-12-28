@@ -3,11 +3,10 @@
 import logging
 import re
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from backend.organization import TeamConflict
 from backend.paths import _checked_layout_exists
-
 
 STAMP = "%Y-%m-%dT%H%M%S.%fZ"
 DELETED = re.compile(r".+ \[team-[0-9a-f]{20}\]\.deleted_([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}\.[0-9]{6}Z)")
@@ -27,7 +26,7 @@ def move_profile(root, folder, stamp, *, restore=False):
 
 
 def purge_deleted(root, now=None):
-    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=7)
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=7)
     base = root.parent / "profiles"
     try:
         if not _checked_layout_exists(root, base, directory=True):
@@ -43,7 +42,7 @@ def purge_deleted(root, now=None):
         if not match:
             continue
         try:
-            deleted = datetime.strptime(match[1], STAMP).replace(tzinfo=timezone.utc)
+            deleted = datetime.strptime(match[1], STAMP).replace(tzinfo=UTC)
         except ValueError:
             continue
         if deleted < cutoff:

@@ -1,11 +1,11 @@
 import json
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
-from aichat.server.agents import AgentTrigger
 from aichat.server import mcp_bridge
+from aichat.server.agents import AgentTrigger
 from aichat.server.registry import RuntimeRegistry
 
 

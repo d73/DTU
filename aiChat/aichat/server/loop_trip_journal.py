@@ -6,16 +6,15 @@ The guard should also schedule rotate() to expire records during quiet periods.
 The journal has no access to chat history or Job creation.
 """
 
-from dataclasses import asdict, dataclass, fields, replace
 import json
 import logging
-from pathlib import Path
 import re
-from threading import Lock
 import time
+from dataclasses import asdict, dataclass, fields, replace
+from pathlib import Path
+from threading import Lock
 
 from aichat.common.atomic_io import atomic_write_text
-
 
 RETENTION_SECONDS = 30 * 24 * 60 * 60
 RECORD_LIMIT = 1_000

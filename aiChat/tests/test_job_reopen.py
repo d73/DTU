@@ -6,12 +6,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from aichat.server import app
-from aichat.server import mcp_bridge
 from aichat.common.config_loader import load_config
-from aichat.jobs.job_reopen import ReopenConflict, REOPEN_WAIT_SECONDS, create_request, delegate_role, record_decision
+from aichat.jobs.job_reopen import (
+    REOPEN_WAIT_SECONDS,
+    ReopenConflict,
+    create_request,
+    delegate_role,
+    record_decision,
+)
 from aichat.jobs.jobs import JobStore
-from aichat.server.registry import RuntimeRegistry
+from aichat.server import app, mcp_bridge
 from aichat.server.store import MessageStore
 
 

@@ -7,13 +7,16 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from aichat.common.channel_names import SYSTEM_READ_ONLY, is_system_channel
-
+from aichat.server.http_errors import error_response
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.store import MessageStore
 from aichat.server.web_routes import rules
 from aichat.sessions.session_engine import SessionEngine
-from aichat.sessions.session_store import InvalidInlineTemplate, SessionStore, validate_inline_template
-from aichat.server.http_errors import error_response
+from aichat.sessions.session_store import (
+    InvalidInlineTemplate,
+    SessionStore,
+    validate_inline_template,
+)
 
 
 @dataclass

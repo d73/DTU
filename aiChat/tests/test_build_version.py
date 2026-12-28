@@ -10,6 +10,7 @@ class BuildVersionTests(unittest.TestCase):
 
     def test_build_endpoint(self):
         import asyncio
+
         from aichat.server import app
         self.assertEqual(asyncio.run(app.get_build()), {"build": app.BUILD_VERSION})
         routes = app.app.openapi()["paths"]

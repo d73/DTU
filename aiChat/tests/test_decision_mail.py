@@ -1,27 +1,26 @@
 """Exercise decision delivery with isolated stores and a fake mailbox."""
 
-from contextlib import ExitStack
 import json
-from pathlib import Path
 import re
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
-
-from websockets.sync.client import connect
-from websockets.exceptions import ConnectionClosed
 
 from aichat.common.email_client import build_email
 from aichat.jobs.jobs import JobStore
 from aichat.mail import away
 from aichat.mail.attachments import PNG_SIGNATURE
 from aichat.mail.coordinator import ANSWER_DELAY, DecisionMailCoordinator
-from aichat.mail.store import DecisionMailStore, RETENTION_SECONDS
+from aichat.mail.store import RETENTION_SECONDS, DecisionMailStore
 from aichat.mail.transport import FakeTransport, InboundMessage
 from aichat.server.store import MessageStore
 from test_readiness import LocalServerTestCase, base_url, reserve_ports
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import connect
 
 
 class DecisionMailTests(unittest.TestCase):

@@ -3,15 +3,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from aichat.jobs.jobs import AssignmentConflict, JobStore
 from aichat.server import mcp_bridge
 from aichat.server.operator_auth import verify_operator
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.security import SecurityMiddleware
 from aichat.server.web_routes.jobs import JobWriteHandlers
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 class JobReassignWebTests(unittest.TestCase):

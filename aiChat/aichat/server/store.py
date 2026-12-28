@@ -4,21 +4,37 @@ import json
 import logging
 import os
 import sqlite3
-import time
 import threading
+import time
 import uuid
 import weakref
 from contextlib import contextmanager
 from pathlib import Path
 
-from aichat.common.attachment_storage import UPLOAD_URL_PREFIX, upload_references
 from aichat.common.atomic_io import atomic_write_text
-from aichat.common.channel_names import BUILT_IN_CHANNELS, SYSTEM_CHANNEL, SYSTEM_READ_ONLY, is_system_channel, normalize_channel_name
-from aichat.common.decision_cards import answered_card, closed_decision_card, ordinary_decision
+from aichat.common.attachment_storage import UPLOAD_URL_PREFIX, upload_references
+from aichat.common.channel_names import (
+    BUILT_IN_CHANNELS,
+    SYSTEM_CHANNEL,
+    SYSTEM_READ_ONLY,
+    is_system_channel,
+    normalize_channel_name,
+)
+from aichat.common.decision_cards import (
+    answered_card,
+    closed_decision_card,
+    ordinary_decision,
+)
 from aichat.common.listeners import Listeners
 from aichat.common.rotation import (
-    DAY, archive_records, archived_attachment_messages, archived_id, archived_system_event,
-    archived_system_index, recover_rotation, rotation_pending,
+    DAY,
+    archive_records,
+    archived_attachment_messages,
+    archived_id,
+    archived_system_event,
+    archived_system_index,
+    recover_rotation,
+    rotation_pending,
 )
 from aichat.server.system_events import SYSTEM_EVENT_UID_PREFIX, build_system_event
 
@@ -97,8 +113,7 @@ class MessageStore:
                         msg.pop("system_event")
                     if "id" not in msg:
                         msg["id"] = i
-                    if msg["id"] > max_id:
-                        max_id = msg["id"]
+                    max_id = max(max_id, msg["id"])
                     self._insert_message(msg)
                     # A complete JSON record without a newline must be rewritten
                     # before appending the next one.

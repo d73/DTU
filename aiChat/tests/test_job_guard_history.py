@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aichat.jobs.jobs import JobStore
 from aichat.common.loop_guard_state import GuardScope, JobResetHistory, LoopGuardStore
+from aichat.jobs.jobs import JobStore
 
 
 class JobGuardHistoryTests(unittest.TestCase):

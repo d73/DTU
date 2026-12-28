@@ -1,23 +1,28 @@
 """Per-application state shared by HTTP, WebSocket and MCP handlers."""
 from __future__ import annotations
-from dataclasses import dataclass, field
+
 import asyncio
 import threading
-from typing import TYPE_CHECKING, Callable
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
 from fastapi import FastAPI, WebSocket
+
 from aichat.mail import away
+
 if TYPE_CHECKING:
-    from aichat.server.store import MessageStore
-    from aichat.server.rules import RuleStore
-    from aichat.server.summaries import SummaryStore
-    from aichat.jobs.jobs import JobStore
     from aichat.jobs.job_watchdog import JobWatchdog
-    from aichat.server.schedules import ScheduleStore
-    from aichat.server.router import Router
+    from aichat.jobs.jobs import JobStore
     from aichat.server.agents import AgentTrigger
     from aichat.server.registry import RuntimeRegistry
-    from aichat.sessions.session_store import SessionStore
+    from aichat.server.router import Router
+    from aichat.server.rules import RuleStore
+    from aichat.server.schedules import ScheduleStore
+    from aichat.server.store import MessageStore
+    from aichat.server.summaries import SummaryStore
     from aichat.sessions.session_engine import SessionEngine
+    from aichat.sessions.session_store import SessionStore
 
 
 @dataclass(eq=False, repr=False)

@@ -5,14 +5,12 @@ import unittest
 from contextlib import ExitStack
 from unittest.mock import patch
 
+from aichat.server import security
+from aichat.server.web_socket import WebSocketTransport
 from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-
-from aichat.server import security
-from aichat.server.web_socket import WebSocketTransport
 from test_readiness import LocalServerTestCase, base_url, reserve_ports
-
 
 PORT = 8338
 LOCAL_IP = "192.168.1.181"

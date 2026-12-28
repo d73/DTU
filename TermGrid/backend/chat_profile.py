@@ -1,8 +1,8 @@
 """Provision independent aiChat installations for managed DTU profiles."""
 
-from pathlib import Path
 import shutil
 import tempfile
+from pathlib import Path
 
 from backend.paths import managed_team, profile_data_dir, team_folder
 

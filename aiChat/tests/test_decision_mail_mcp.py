@@ -1,21 +1,23 @@
 import asyncio
-from hashlib import sha256
 import json
 import tempfile
 import threading
 import time
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from aichat.mail.leader_relay import (
-    LeaderRelay, MAX_GMAIL_CHECK_RESULTS, MAX_MAIL_BYTES, MAX_REPLY_RECORDS,
+    MAX_GMAIL_CHECK_RESULTS,
+    MAX_MAIL_BYTES,
+    MAX_REPLY_RECORDS,
+    LeaderRelay,
 )
 from aichat.server import mcp_bridge as bridge
 from aichat.server.agents import AgentTrigger, take_identity_trigger
 from aichat.server.registry import RuntimeRegistry
-
 
 TO = "owner@example.test"
 MARKER = "aiChat outgoing: relay-request-1"

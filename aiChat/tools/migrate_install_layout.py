@@ -3,19 +3,24 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import sys
 import zipfile
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from aichat.common.atomic_io import atomic_write_text
-from aichat.common.config_file_access import copy_access, installation_control_lock, verify_access
+from aichat.common.config_file_access import (
+    copy_access,
+    installation_control_lock,
+    verify_access,
+)
 from aichat.common.config_loader import load_config
 from aichat.common.web_ports import WebPortError, WebPortStore, _check_available
 from aichat.paths import INSTALL_ROOT
+
 from tools.migrate_config_layout import _copy_verified, _status
 
 BACKUP = Path("config/.migration-v2")

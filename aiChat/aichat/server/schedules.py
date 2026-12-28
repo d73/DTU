@@ -9,9 +9,12 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from aichat.common.json_document import json_list, read_json_document, write_json_document
+from aichat.common.json_document import (
+    json_list,
+    read_json_document,
+    write_json_document,
+)
 from aichat.common.listeners import Listeners
-
 
 # Interval parsing: "every 30m", "every 1h", "every 2h", "daily at 09:00"
 _INTERVAL_RE = re.compile(
@@ -47,8 +50,7 @@ def parse_schedule_spec(spec: str) -> tuple[int | None, str | None]:
             secs = val * _SECONDS_PER_DAY
         else:
             return (None, None)
-        if secs < 60:
-            secs = 60  # minimum 1 minute
+        secs = max(secs, 60)  # minimum 1 minute
         return (secs, None)
 
     dm = _DAILY_RE.search(spec)

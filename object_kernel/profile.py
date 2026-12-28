@@ -12,7 +12,7 @@ def _read(path, default):
     raw = path.read_text(encoding="utf-8-sig")
     if path.suffix == ".jsonc":
         raw = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/',
-                     lambda m: m[1] or " ", raw, flags=re.S)
+                     lambda m: m[1] or " ", raw, flags=re.DOTALL)
     return json.loads(raw)
 
 

@@ -1,15 +1,14 @@
 """Win32 listener, process, and checkout-lock operations for the launcher."""
 
-from contextlib import contextmanager
 import ctypes
-from ctypes import wintypes
 import hashlib
 import os
-from pathlib import Path
 import socket
 import subprocess
 import sys
-
+from contextlib import contextmanager
+from ctypes import wintypes
+from pathlib import Path
 
 if sys.platform != "win32":
     raise ImportError("windows_launch_native only works on Windows")

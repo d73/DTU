@@ -8,15 +8,14 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from aichat.server import app
-from aichat.server import mcp_bridge
-from aichat.wrappers import wrapper
+from aichat.server import app, mcp_bridge
 from aichat.server.agents import AgentTrigger, take_trigger
 from aichat.server.mention_history import MentionHistory
 from aichat.server.mention_recovery import MentionRecovery
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.router import Router
 from aichat.server.store import MessageStore
+from aichat.wrappers import wrapper
 
 
 class StopWatcher(BaseException):

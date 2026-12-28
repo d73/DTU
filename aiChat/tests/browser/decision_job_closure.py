@@ -6,10 +6,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from playwright.sync_api import expect, sync_playwright
-
 from chat_composer import FixtureServer
 from chat_timeline import message, send
+from playwright.sync_api import expect, sync_playwright
 from side_panels import QuietHandler
 
 

@@ -4,18 +4,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-from fastapi import APIRouter, FastAPI
-from fastapi.testclient import TestClient
-
+from aichat.common.config_loader import load_config
 from aichat.common.role_labels import configure_role_groups
 from aichat.server import mcp_bridge
+from aichat.server.agents import AgentTrigger
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.rules import RuleStore
 from aichat.server.web_routes.rules import add_routes
-
-from aichat.server.agents import AgentTrigger
-from aichat.common.config_loader import load_config
 from aichat.wrappers import wrapper
+from fastapi import APIRouter, FastAPI
+from fastapi.testclient import TestClient
 
 
 class StopWatcher(BaseException):

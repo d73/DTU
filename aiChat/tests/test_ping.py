@@ -1,10 +1,11 @@
-import asyncio
+import json
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
+
 from aichat.server import app
-from aichat.server.router import Router
 from aichat.server.mcp_bridge import _serialize_messages
-import json
+from aichat.server.router import Router
+
 
 class PingTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 
-from aichat.common.activity_labels import WORKING_ACTIVITY_LABELS, WAITING_FOR_APPROVAL
+from aichat.common.activity_labels import WAITING_FOR_APPROVAL, WORKING_ACTIVITY_LABELS
 from aichat.jobs.job_lifecycle import ACTIVE
 
 STATUS_COMMAND = re.compile(r"^\s*/status(?:\s|$)", re.IGNORECASE)

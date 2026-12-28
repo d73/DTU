@@ -5,11 +5,11 @@ from functools import partial
 from fastapi import HTTPException
 
 from backend.api.dependencies import layout_runtime
-from backend.team_providers import PROVIDERS
 from backend.app_state import AppState
 from backend.error_report import format_error
 from backend.layout_runtime import LayoutConflict
 from backend.pane_sync import check_process_changes, sync_panes
+from backend.team_providers import PROVIDERS
 
 
 def pane_job_titles(runtime):

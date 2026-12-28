@@ -8,7 +8,7 @@ import subprocess
 import time
 from contextlib import ExitStack, closing, contextmanager
 
-from backend import startup_hook
+from backend import picker, startup_hook
 from backend.app_factory import create_app
 from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceLock, check_service_available, service_lock, workspace_lock_path
@@ -16,9 +16,8 @@ from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase
 from backend.paths import INSTALL_ROOT, STATIC_ROOT, managed_team, open_runtime_log, runtime_log_path, select_layout
 from backend.ports import claim_port
-from backend import picker
-from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.shutdown_progress import TeamInfo
+from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
 from backend.team_activation import TeamLease
 from backend.team_sessions import empty_layout

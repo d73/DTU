@@ -17,8 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from aichat.common import config_loader, role_labels  # noqa: E402
-
+from aichat.common import config_loader, role_labels
 
 ENV_VARS = [
     "AICHAT_DATA_DIR",

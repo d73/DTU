@@ -1,15 +1,15 @@
 """Exercise wrapper platform delegation without starting an agent."""
 
-from contextlib import chdir, contextmanager
 import io
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
 import urllib.error
+from contextlib import chdir, contextmanager
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from aichat.wrappers import wrapper

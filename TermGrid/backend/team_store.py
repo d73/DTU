@@ -6,17 +6,17 @@ from hashlib import sha256
 from pathlib import Path
 
 from backend.deleted_profiles import purge_deleted
-from backend.instance_lock import InstanceBusy, InstanceLock, locked, lock_owner
+from backend.instance_lock import InstanceBusy, InstanceLock, lock_owner, locked
 from backend.jsonc import Document, patch
 from backend.organization import Organization, TeamConflict
 from backend.paths import _checked_layout_exists, runtime_dir, team_folder
 from backend.state_io import write_bytes
 from backend.team_config import (
     EMPTY_DIRECTORY,
-    profile_name,
-    name_key,
     affected_teams,
     directory_document,
+    name_key,
+    profile_name,
     validate_directory,
 )
 
@@ -163,6 +163,7 @@ class TeamStore:
     def repair_abandoned(self, names):
         """Under the directory transaction, recover only a dead service's own lease."""
         import _winapi
+
         from backend.paths import DATA_LOCK_NAME
 
         teams = self.read()[0].root.value["teams"]

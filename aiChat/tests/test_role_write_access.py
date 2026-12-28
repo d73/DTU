@@ -1,10 +1,9 @@
 import unittest
 from unittest.mock import Mock, patch
 
+from aichat.server import app, mcp_bridge
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from aichat.server import app, mcp_bridge
 
 
 class RoleWriteAccessTests(unittest.TestCase):

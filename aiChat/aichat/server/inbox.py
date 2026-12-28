@@ -34,7 +34,7 @@ def _entry(message, channel, job_id=None):
 
 
 def unanswered(messages, jobs, username):
-    mention = re.compile(rf"(?<![\w@])@{re.escape(username)}(?![\w-])", re.I)
+    mention = re.compile(rf"(?<![\w@])@{re.escape(username)}(?![\w-])", re.IGNORECASE)
 
     def pending(msg):
         meta = msg.get("metadata") if isinstance(msg.get("metadata"), dict) else {}

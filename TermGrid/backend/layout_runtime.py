@@ -19,7 +19,6 @@ from backend.state_io import write_text
 from backend.team_activation import validate_profile
 from backend.web_workspace import BUILDER_URL, CHAT_URL
 
-
 # Match the portable Settings fields in static/settings-preferences.js.
 PREFERENCE_KEYS = frozenset({
     'theme', 'terminalPalette', 'fontFamily', 'fontSize', 'cursorStyle', 'cursorBlink',

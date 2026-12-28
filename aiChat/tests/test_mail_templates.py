@@ -2,7 +2,11 @@ import unittest
 from html import unescape
 from html.parser import HTMLParser
 
-from aichat.mail.templates import render_confirmation, render_decision_email, validate_decision_html
+from aichat.mail.templates import (
+    render_confirmation,
+    render_decision_email,
+    validate_decision_html,
+)
 
 
 class EmailLinks(HTMLParser):

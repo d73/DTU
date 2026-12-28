@@ -12,11 +12,12 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from aichat.common.quota_retirements import (
-    QUOTA_RETIREMENTS, QUOTA_RETIREMENT_INITIALIZED, read_quota_retirements,
-)
 from aichat.common.atomic_io import atomic_write_text, quota_wake_lock
-
+from aichat.common.quota_retirements import (
+    QUOTA_RETIREMENT_INITIALIZED,
+    QUOTA_RETIREMENTS,
+    read_quota_retirements,
+)
 
 log = logging.getLogger(__name__)
 

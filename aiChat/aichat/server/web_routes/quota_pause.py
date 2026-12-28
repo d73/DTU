@@ -11,7 +11,6 @@ from starlette.requests import ClientDisconnect
 from aichat.server.quota_reports import QUOTA_REPORT_PATH
 from aichat.server.readiness import is_loopback_request
 
-
 _TOKEN = re.compile(r"Bearer ([0-9a-f]{64})", re.IGNORECASE | re.ASCII)
 _MAX_REPORT_BYTES = 4096
 log = logging.getLogger(__name__)

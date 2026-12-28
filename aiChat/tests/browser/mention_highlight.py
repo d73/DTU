@@ -10,13 +10,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from playwright.sync_api import expect, sync_playwright
-from websockets.sync.client import connect
-
 from agent_pill_order import free_ports, server
+from playwright.sync_api import expect, sync_playwright
 from side_panel_restore import mock_markdown
 from side_panels import QuietHandler, mock_chat_routes
-
+from websockets.sync.client import connect
 
 STORAGE_KEY = "aichat-mention-alerts"
 

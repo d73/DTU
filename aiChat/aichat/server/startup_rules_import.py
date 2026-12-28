@@ -1,13 +1,12 @@
 """Apply a rules text snapshot before the room starts serving."""
 
 import os
-from pathlib import Path
 import stat
 import uuid
+from pathlib import Path
 
 from aichat.server.rules_text import RuleTextError, StaleRulePreview
 from aichat.server.system_event_producers import record_system_event
-
 
 MAX_RULE_BYTES = 256 * 1024
 

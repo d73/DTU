@@ -3,7 +3,11 @@
 import logging
 import threading
 
-from aichat.sessions.session_transitions import TurnAction, matches_scheduled_turn, next_turn_action
+from aichat.sessions.session_transitions import (
+    TurnAction,
+    matches_scheduled_turn,
+    next_turn_action,
+)
 
 log = logging.getLogger(__name__)
 

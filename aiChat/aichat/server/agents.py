@@ -2,23 +2,37 @@
 
 import json
 import logging
-from pathlib import Path
 import re
 import shutil
 import threading
 import time
+from pathlib import Path
 
 from aichat.common.atomic_io import atomic_write_text, quota_wake_lock
 from aichat.common.channel_names import is_system_channel
-from aichat.server.mention_recovery import MentionRecovery
-from aichat.jobs.wake_queue import (
-    GUARDED_WAKE_PREFIX, WATCHDOG_WAKE_PREFIX, is_trigger_directory, receipt_keys,
-    recent_wake_claims, watchdog_wake_name,
-    dispatch_managed as dispatch_managed, take_identity_trigger as take_identity_trigger,
-    take_trigger as take_trigger, spool_trigger as _spool_trigger,
-)
-from aichat.common.role_labels import mention_role, role_memberships, profile_mention
 from aichat.common.profile_groups import active_groups
+from aichat.common.role_labels import mention_role, profile_mention, role_memberships
+from aichat.jobs.wake_queue import (
+    GUARDED_WAKE_PREFIX,
+    WATCHDOG_WAKE_PREFIX,
+    is_trigger_directory,
+    receipt_keys,
+    recent_wake_claims,
+    watchdog_wake_name,
+)
+from aichat.jobs.wake_queue import (
+    dispatch_managed as dispatch_managed,
+)
+from aichat.jobs.wake_queue import (
+    spool_trigger as _spool_trigger,
+)
+from aichat.jobs.wake_queue import (
+    take_identity_trigger as take_identity_trigger,
+)
+from aichat.jobs.wake_queue import (
+    take_trigger as take_trigger,
+)
+from aichat.server.mention_recovery import MentionRecovery
 
 log = logging.getLogger(__name__)
 
@@ -233,7 +247,8 @@ class AgentTrigger:
         return True
 
     def get_status(self) -> dict:
-        from aichat.server.mcp_bridge import presence, roles as agent_roles
+        from aichat.server.mcp_bridge import presence
+        from aichat.server.mcp_bridge import roles as agent_roles
         instances = self._registry.get_all()
         roles = agent_roles.snapshot()
         groups = active_groups()

@@ -8,7 +8,13 @@ from unittest.mock import Mock, patch
 
 import aichat.server.mcp_bridge as bridge
 from aichat.common.role_labels import configure_role_groups
-from aichat.jobs.job_lifecycle import ACTIVE, CLOSED, TODO, new_lifecycle, next_lifecycle
+from aichat.jobs.job_lifecycle import (
+    ACTIVE,
+    CLOSED,
+    TODO,
+    new_lifecycle,
+    next_lifecycle,
+)
 from aichat.jobs.jobs import JobStore
 from aichat.server.registry import RuntimeRegistry
 

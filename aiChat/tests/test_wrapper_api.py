@@ -1,9 +1,9 @@
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
 import urllib.error
+from pathlib import Path
 from unittest.mock import patch
 
 from aichat.wrappers import wrapper_api

@@ -14,7 +14,9 @@ from aichat.common.config_file_access import installation_control_lock, verify_a
 from aichat.common.subprocess_helpers import run_hidden
 from aichat.mail import gmail
 from aichat.wrappers.wrapper_api import _provider_key
-from tools import build_release, gmail_auth, migrate_config_layout as migration
+
+from tools import build_release, gmail_auth
+from tools import migrate_config_layout as migration
 
 BASE = '[server]\nport = 8338\ndata_dir = "./data"\n[agents.base]\nlabel = "Base"\n'
 LOCAL = (
@@ -169,9 +171,8 @@ class ConfigLayoutTests(unittest.TestCase):
                          (self.root / migration.BACKUP / "rolled-back/config.local.toml").read_bytes())
 
     def test_held_install_control_lock_stops_another_cutover(self):
-        with installation_control_lock(self.root):
-            with self.assertRaises(OSError):
-                migration.migrate(self.root, apply=True)
+        with installation_control_lock(self.root), self.assertRaises(OSError):
+            migration.migrate(self.root, apply=True)
         self.assertFalse((self.root / "config").exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows access control lists")

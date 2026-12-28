@@ -1,12 +1,11 @@
 import json
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-import unittest
 from unittest.mock import AsyncMock, patch
 
-from aichat.server import app
-from aichat.server import mcp_bridge
+from aichat.server import app, mcp_bridge
 from aichat.server.registry import RuntimeRegistry
 
 

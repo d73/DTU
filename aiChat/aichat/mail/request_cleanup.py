@@ -8,7 +8,7 @@ from aichat.jobs.job_lifecycle import CLOSED
 
 from .coordinator import PENDING_LABEL, RESOLVED_LABEL, _job_closed, chat_mail_closed
 from .replies import _new_lines
-from .store import CleanupRequest, RETENTION_SECONDS, RelayTask
+from .store import RETENTION_SECONDS, CleanupRequest, RelayTask
 
 RELABEL_REQUEST = "relabel_request"
 CLEANUP_KINDS = frozenset({"archive_request", "trash_request", RELABEL_REQUEST})

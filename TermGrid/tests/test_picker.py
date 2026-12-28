@@ -5,9 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend import picker
-from backend.team_config import profile_name
-from backend.paths import team_folder
 from backend.chat_profile import chat_environment
+from backend.paths import team_folder
+from backend.team_config import profile_name
 
 
 class PickerTests(unittest.TestCase):

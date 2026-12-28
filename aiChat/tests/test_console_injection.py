@@ -1,6 +1,6 @@
 import ctypes
-import unittest
 import sys
+import unittest
 from unittest.mock import patch
 
 if sys.platform == "win32":

@@ -16,15 +16,20 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import httpx
-
 from aichat.common.config_file_access import (
-    credential_snapshot, installation_control_lock, replace_credential,
+    credential_snapshot,
+    installation_control_lock,
+    replace_credential,
 )
 from aichat.common.config_loader import GMAIL_CREDENTIALS, uses_new_config_layout
 from aichat.mail.gmail import (
-    CREDENTIAL_KEYS, GMAIL_API, GMAIL_SCOPE, TOKEN_URL, credential_path, parse_credentials,
+    CREDENTIAL_KEYS,
+    GMAIL_API,
+    GMAIL_SCOPE,
+    TOKEN_URL,
+    credential_path,
+    parse_credentials,
 )
-
 from aichat.paths import INSTALL_ROOT
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"

@@ -213,6 +213,7 @@ class SessionTests(unittest.TestCase):
 
     def test_second_workspace_opens_builder_while_team_is_running(self):
         from contextlib import closing
+
         from backend import launch_entry
 
         root = self.store.root

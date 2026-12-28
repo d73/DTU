@@ -7,8 +7,8 @@ from backend.api.layout import commit_layout, editor_pane, pane_job_titles
 from backend.app_state import AppState
 from backend.error_report import format_error
 from backend.layout_config import workspace_layout_option_error
-from backend.pane_autostart import record_start_failure, start_with_requirements
 from backend.lifecycle import Phase
+from backend.pane_autostart import record_start_failure, start_with_requirements
 from backend.panes import (
     PaneError,
     PaneNotFound,
@@ -16,9 +16,9 @@ from backend.panes import (
     wait_for_process_exit,
 )
 from backend.paths import managed_team
-from backend.team_providers import PROVIDERS
 from backend.restart_notice import countdown
 from backend.service_readiness import ServiceUnavailable
+from backend.team_providers import PROVIDERS
 
 router = APIRouter()
 

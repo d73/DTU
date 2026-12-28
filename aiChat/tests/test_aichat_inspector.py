@@ -3,12 +3,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from fastapi import FastAPI
-from starlette.testclient import TestClient
-
 from aichat.server.operator_auth import verify_operator
 from aichat.server.security import SecurityMiddleware
 from aichat.server.web_routes import inspector
+from fastapi import FastAPI
+from starlette.testclient import TestClient
 
 
 class InspectorTests(unittest.TestCase):

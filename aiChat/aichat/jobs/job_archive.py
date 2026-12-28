@@ -1,7 +1,7 @@
 """Job archive selection and streaming JSON format. The repository owns the commit."""
 
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 
 from aichat.common.rotation import DAY
 from aichat.jobs.job_lifecycle import CLOSED

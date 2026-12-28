@@ -22,8 +22,8 @@ def test_application_instances_do_not_share_runtime_state():
 
 
 def test_operator_tokens_are_scoped_to_each_application(tmp_path):
-    from fastapi.testclient import TestClient
     from aichat.jobs.jobs import JobStore
+    from fastapi.testclient import TestClient
 
     apps = [room.create_app(), room.create_app()]
     tokens = ["first-fixture", "second-fixture"]

@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aichat.server import archive
+from aichat.common.rotation import DAY, RotationLimits, job_expiry_journal
 from aichat.jobs.jobs import JobStore
 from aichat.jobs.retention import JobRetention
-from aichat.common.rotation import DAY, RotationLimits, job_expiry_journal
+from aichat.server import archive
 from aichat.server.store import MessageStore
 
 

@@ -1,9 +1,8 @@
 """Guard the dependency direction at the FastAPI router seam."""
 
 import ast
-from pathlib import Path
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ROUTES = sorted((ROOT / "aichat/server/web_routes").glob("*.py"))

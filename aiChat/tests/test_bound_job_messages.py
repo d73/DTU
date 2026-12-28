@@ -1,17 +1,17 @@
 """Verify session-bound delivery and visibility for Job messages."""
 
 import json
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-from aichat.server.agents import AgentTrigger, take_identity_trigger
-from aichat.server import app
+import aichat.server.mcp_bridge as bridge
 from aichat.jobs.job_service import JobService
 from aichat.jobs.jobs import JobStore
-import aichat.server.mcp_bridge as bridge
+from aichat.server import app
+from aichat.server.agents import AgentTrigger, take_identity_trigger
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.store import MessageStore
 from aichat.wrappers import wrapper

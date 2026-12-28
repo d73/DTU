@@ -1,9 +1,9 @@
 """Import in a fresh interpreter so earlier tests cannot hide dependencies."""
 
-from pathlib import Path
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from aichat.common.subprocess_helpers import run_hidden
 

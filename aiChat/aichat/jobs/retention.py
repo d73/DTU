@@ -11,9 +11,17 @@ from pathlib import Path
 
 from aichat.common.attachment_storage import upload_references
 from aichat.common.rotation import (
-    ARCHIVE_READ_ERRORS, DAY, JOB_ARCHIVE_NAME, JOB_ARCHIVE_RETENTION_DAYS, archive_entries,
-    archived_attachment_messages, check_archive_unchanged, job_expiry_journal, open_regular_file,
-    regular_file, rotation_pending,
+    ARCHIVE_READ_ERRORS,
+    DAY,
+    JOB_ARCHIVE_NAME,
+    JOB_ARCHIVE_RETENTION_DAYS,
+    archive_entries,
+    archived_attachment_messages,
+    check_archive_unchanged,
+    job_expiry_journal,
+    open_regular_file,
+    regular_file,
+    rotation_pending,
 )
 from aichat.jobs.job_lifecycle import CLOSED, validate_lifecycle
 

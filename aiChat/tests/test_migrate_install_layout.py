@@ -1,11 +1,11 @@
 import hashlib
 import json
-from pathlib import Path
 import socket
 import tempfile
 import unittest
-from unittest.mock import patch
 import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 from tools import migrate_install_layout as layout
 

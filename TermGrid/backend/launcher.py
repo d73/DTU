@@ -17,7 +17,6 @@ from backend.instance import Profile
 from backend.instance_lock import InstanceLock, check_service_available
 from backend.paths import app_root, open_runtime_log, runtime_log_path, static_root
 
-
 PICKER_CONTEXT = "TERMGRID_PICKER_WINDOW"
 PICKER_MESSAGE = "TermGrid.Startup.SplashDisplayed.v1"
 PICKER_TITLE = "Launch TermGrid + aiChat"

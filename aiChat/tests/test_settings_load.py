@@ -4,11 +4,12 @@ import json
 import sys
 import tempfile
 import unittest
-from starlette.datastructures import Headers
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+
 from fastapi import WebSocketDisconnect
+from starlette.datastructures import Headers
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:

@@ -1,24 +1,22 @@
 """Opt-in real Windows controller coverage on a disposable checkout and ports."""
 
-from contextlib import ExitStack, closing
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import socket
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
 import unittest
+from contextlib import ExitStack, closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from websockets.sync.client import connect
-
 from aichat.common.web_ports import WebPortStore, launch_scope, read_runtime
-
+from websockets.sync.client import connect
 
 ROOT = Path(__file__).resolve().parents[1]
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)

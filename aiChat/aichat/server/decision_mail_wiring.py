@@ -16,7 +16,11 @@ from typing import TYPE_CHECKING
 
 from aichat.common.config_loader import configured_port, web_ui_url
 from aichat.mail.configuration import build_leader_relay, delivery_settings
-from aichat.mail.coordinator import DecisionMailCoordinator, DecisionMailRunner, repair_verified_questions
+from aichat.mail.coordinator import (
+    DecisionMailCoordinator,
+    DecisionMailRunner,
+    repair_verified_questions,
+)
 from aichat.mail.relay import DecisionMailRelayCoordinator
 from aichat.mail.replies import ReplyHandler, bind_decision_resolver
 from aichat.mail.store import DecisionMailStore

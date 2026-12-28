@@ -5,12 +5,12 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.request import Request, urlopen
+from unittest import mock
 from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -19,17 +19,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from aichat.server import app
-from aichat.server import mcp_bridge
-from aichat.wrappers import mcp_proxy
-from aichat.wrappers import wrapper
-from aichat.wrappers import wrapper_unix
+from aichat.server import app, mcp_bridge
+from aichat.wrappers import mcp_proxy, wrapper, wrapper_unix
+
 if sys.platform == "win32":
     from aichat.wrappers import wrapper_windows
-from mcp.server.fastmcp import Context
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.router import Router
 from aichat.server.store import MessageStore
+from mcp.server.fastmcp import Context
 
 
 class FakeRequest:

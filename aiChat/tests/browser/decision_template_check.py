@@ -5,11 +5,9 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
-
 from agent_pill_order import free_ports, server
 from away_ui import open_room
-
+from playwright.sync_api import expect, sync_playwright
 
 URL = "**/api/settings/decision-email-template/verify"
 PATH = r"C:\Users\DL\Documents\Github\Temp\aichat test data\decision_email.html"

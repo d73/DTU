@@ -1,10 +1,10 @@
 """Atomic decision mail tracking. The file never stores message bodies."""
 
-from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
-from pathlib import Path
 import threading
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 
 from aichat.common.atomic_io import atomic_write_text
 

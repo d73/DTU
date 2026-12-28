@@ -1,7 +1,7 @@
 """Run python -m tests.browser_packs [--chat] with the optional sibling aiChat checkout."""
 import io
-import sys
 import re
+import sys
 import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory

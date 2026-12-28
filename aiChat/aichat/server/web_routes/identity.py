@@ -2,8 +2,8 @@
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable, Coroutine
 import time
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from logging import Logger
 from re import Pattern
@@ -11,14 +11,18 @@ from re import Pattern
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from aichat.common.role_labels import WORKER_SUBTYPES, configured_title_for_role, validate_role_label
+from aichat.common.chat_ids import sanitize_chat_id
+from aichat.common.role_labels import (
+    WORKER_SUBTYPES,
+    configured_title_for_role,
+    validate_role_label,
+)
 from aichat.server.agents import AgentTrigger
+from aichat.server.http_errors import error_response, json_object, operator_required
 from aichat.server.readiness import is_loopback_request
 from aichat.server.registry import RuntimeRegistry
-from aichat.common.chat_ids import sanitize_chat_id
 from aichat.server.store import MessageStore
 from aichat.sessions.session_engine import SessionEngine
-from aichat.server.http_errors import error_response, json_object, operator_required
 
 
 @dataclass

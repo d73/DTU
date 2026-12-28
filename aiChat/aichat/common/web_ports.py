@@ -2,18 +2,17 @@
 
 import argparse
 import errno
-from hashlib import sha256
 import json
 import os
 import re
 import socket
 import uuid
 from contextlib import contextmanager
+from hashlib import sha256
 from pathlib import Path
 
 from aichat.common.atomic_io import atomic_write_text
 from aichat.paths import INSTALL_ROOT, logs_dir
-
 
 RESULT_CODES = frozenset({"port_in_use", "startup_failed"})
 

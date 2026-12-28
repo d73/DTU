@@ -35,7 +35,7 @@ _BUSY_LINE = re.compile(
     r"^[^\w(:]*[^\W\d_][\w …\.\-]{0,40}?\s*"
     r"\((?=[^)\n]*" + _MARKER + r")(?=[^)\n]*" + _TIMER + r")"
     r"[^)\n]*[·•,][^)\n]*\)\s*$",
-    re.I,
+    re.IGNORECASE,
 )
 
 # Codex footer while a background terminal is still running, e.g.
@@ -43,29 +43,29 @@ _BUSY_LINE = re.compile(
 # The agent is working even if the screen is otherwise quiet. Whole line only (menu decoration and
 # a count before it, an optional "·"/"|"-separated hint after), so quoted prose never matches.
 _BG_TERMINAL_LINE = re.compile(
-    r"^[\s│|•●◦·*-]*\d+\s+background\s+terminals?\s+running(?:\s*[·•|,-].*)?[\s│|]*$", re.I)
+    r"^[\s│|•●◦·*-]*\d+\s+background\s+terminals?\s+running(?:\s*[·•|,-].*)?[\s│|]*$", re.IGNORECASE)
 
 # Option rows of a live permission menu.
-_OPTION_ROW = re.compile(r"^[\s│|]*[❯>›]?\s*(?:\d+\.\s+\S|yes, proceed|\(y\))", re.I)
+_OPTION_ROW = re.compile(r"^[\s│|]*[❯>›]?\s*(?:\d+\.\s+\S|yes, proceed|\(y\))", re.IGNORECASE)
 _QUESTION_LINE = re.compile(
     r"^[\s│|╭╰─>❯›•●]*(?:do you want to (?:proceed|make this edit|create|allow|run|approve|apply)"
     r"|would you like to (?:run the following command|make the following edits?|apply|allow)"
     r"|(?:allow|approve) (?:codex|claude|this|the following)\b.*\?\s*$)",
-    re.I,
+    re.IGNORECASE,
 )
-_YN_LINE = re.compile(r"[\[(]y/n[\])]\??\s*$", re.I)
-_ENTER_LINE = re.compile(r"^[\s│|]*(?:press )?enter to confirm", re.I)
+_YN_LINE = re.compile(r"[\[(]y/n[\])]\??\s*$", re.IGNORECASE)
+_ENTER_LINE = re.compile(r"^[\s│|]*(?:press )?enter to confirm", re.IGNORECASE)
 # Question/form footer: "Enter to submit | Esc to cancel" (also "·" or "•" separators, optional
 # leading "Press"). Whole line, with the esc-to-cancel half required so prose never matches.
 _SUBMIT_LINE = re.compile(
-    r"^[\s│|]*(?:press )?enter to (?:submit|select)\s*[|·•,]\s*esc to cancel[\s│|]*$", re.I)
+    r"^[\s│|]*(?:press )?enter to (?:submit|select)\s*[|·•,]\s*esc to cancel[\s│|]*$", re.IGNORECASE)
 # The first option of an approval menu ("› 1. Yes, proceed (y)", "1. Yes, proceed"). Line-anchored
 # with only menu decoration before it, so quoted/inline text never matches.
 _YES_PROCEED_LINE = re.compile(
-    r"^[\s│|╭╰─❯>›•●]*1\.\s+yes,?\s+proceed(?:\s*\((?:y|enter)\))?[\s│|╮╯─]*$", re.I)
+    r"^[\s│|╭╰─❯>›•●]*1\.\s+yes,?\s+proceed(?:\s*\((?:y|enter)\))?[\s│|╮╯─]*$", re.IGNORECASE)
 # "› 1. Allow" / "2. Allow for this session" rows of an allow/deny menu (same whole-line anchoring).
 _ALLOW_LINE = re.compile(
-    r"^[\s│|╭╰─❯>›•●]*[12]\.\s+allow(?:\s+for\s+this\s+session)?(?:\s*\((?:y|a|enter)\))?[\s│|╮╯─]*$", re.I)
+    r"^[\s│|╭╰─❯>›•●]*[12]\.\s+allow(?:\s+for\s+this\s+session)?(?:\s*\((?:y|a|enter)\))?[\s│|╮╯─]*$", re.IGNORECASE)
 # "2. Allow for this session" variants: "2. Yes, allow ... for this session (shift+tab)" and the
 # options laid out on one row ("1. Allow  2. Allow for this session  3. Deny"). Whole line only.
 _ALLOW_SESSION_LINE = re.compile(
@@ -73,12 +73,12 @@ _ALLOW_SESSION_LINE = re.compile(
     r"[12]\.\s+(?:yes,?\s+)?allow\b[^\n]{0,60}?\bfor\s+this\s+session(?:\s*\([^)\n]{1,20}\))?"
     r"|1\.\s+allow\b(?:\s+once)?\s+2\.\s+(?:yes,?\s+)?allow\b[^\n]{0,60}?\bfor\s+this\s+session"
     r"(?:\s+3\.\s+(?:deny|no|don['’]t allow)\b[^\n]{0,30}?)?"
-    r")[\s│|╮╯─]*$", re.I)
+    r")[\s│|╮╯─]*$", re.IGNORECASE)
 
 # "2. Yes, and don't ask again" (Codex adds " for commands that start with `x` (p)"). Whole line only.
 _DONT_ASK_LINE = re.compile(
     r"^[\s│|╭╰─❯>›•●]*2\.\s+yes,?\s+and\s+don['’]t\s+ask\s+again"
-    r"(?:\s+for\s+commands\s+that\s+start\s+with\s+`[^`\n]+`)?(?:\s*\([a-z]\))?[\s│|╮╯─]*$", re.I)
+    r"(?:\s+for\s+commands\s+that\s+start\s+with\s+`[^`\n]+`)?(?:\s*\([a-z]\))?[\s│|╮╯─]*$", re.IGNORECASE)
 
 
 def _tail(rows, n):
@@ -100,7 +100,7 @@ def has_busy_marker(rows) -> bool:
 _DURATION = r"(?:\d+\s*[hms]\b\s*)+|\d{1,2}:\d{2}(?::\d{2})?"
 _DONE_LINE = re.compile(
     r"^[\s─━│┃✻✽✳✢✶✷●•⏺◆✓·*]*(?:[a-z]+ed for|done(?: in)?)\s+(?:" + _DURATION + r")[\s─━]*$",
-    re.I,
+    re.IGNORECASE,
 )
 DONE_ROWS = 8
 

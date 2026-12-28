@@ -7,11 +7,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from playwright.sync_api import expect, sync_playwright
-
 from chat_timeline import message
+from playwright.sync_api import expect, sync_playwright
 from side_panels import QuietHandler
-
 
 RAW = '<script>fixture</script> <b onclick="fixture">literal</b>'
 LINKS = "[blocked](javascript:fixture) [open](https://example.test/docs?x=1&y=2) [local](/docs) [jump](#anchor)"

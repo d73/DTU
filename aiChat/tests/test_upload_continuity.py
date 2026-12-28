@@ -9,15 +9,14 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from aichat.common.rotation import DAY, RotationLimits, archived_attachment_messages
 from aichat.common.upload_layout import AUTHORITY_PATH, UploadLayoutError
 from aichat.jobs.jobs import JobStore
 from aichat.mail.attachments import PNG_SIGNATURE, read_verified_pngs, verify_card_pngs
 from aichat.server import app, mcp_bridge
 from aichat.server.store import MessageStore
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from tools.migrate_upload_layout import BACKUP_PATH, INVENTORY, migrate
 
 

@@ -6,14 +6,13 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
-from fastapi.testclient import TestClient
-
 from aichat.jobs.jobs import JobStore
 from aichat.server.operator_auth import verify_operator
 from aichat.server.store import MessageStore
 from aichat.server.web_routes.jobs import JobWriteHandlers, build_router
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
 
 
 class JobMessagePinTests(TestCase):

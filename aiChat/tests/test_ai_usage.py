@@ -1,17 +1,14 @@
 import asyncio
-from datetime import datetime, timezone
 import json
 import os
 import sqlite3
 import tempfile
-from pathlib import Path
-from contextlib import closing
 import unittest
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 from zoneinfo import ZoneInfoNotFoundError
-
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from aichat.server import ai_usage_probes as probes
 from aichat.server.ai_usage import PROVIDER_IDS, UsageCoordinator
@@ -19,6 +16,8 @@ from aichat.server.ai_usage_probes import parse_antigravity, parse_claude, parse
 from aichat.server.operator_auth import verify_operator
 from aichat.server.security import SecurityMiddleware, is_local_client
 from aichat.server.web_routes.ai_usage import build_router
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 _EPOCH = 1767225600
 
@@ -105,6 +104,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
+
         from aichat.server.ai_usage_dlbd import UsageStore
 
         with TemporaryDirectory() as folder, patch("aichat.server.ai_usage_dlbd.subprocess.run") as run:
@@ -350,7 +350,7 @@ class ProbeParserTests(unittest.TestCase):
         self.assertEqual({"weekly": _quota(93.5)}, parse_antigravity(json.dumps({"command": {"data": data}})))
 
     def test_provider_parser_fixtures(self):
-        now = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
         try:
             parsed = parse_claude("Current session: 25% used · 2h elapsed · resets Dec 31, 7:00 pm (America/Los_Angeles)", now)
         except ZoneInfoNotFoundError:

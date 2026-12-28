@@ -1,9 +1,9 @@
 """Verify the System activity view with fixture history and WebSocket events."""
 
 import argparse
-from datetime import datetime, timezone
 import json
 import re
+from datetime import UTC, datetime
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -11,9 +11,8 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from time import time
 
-from playwright.sync_api import expect, sync_playwright
-
 from chat_timeline import message, send
+from playwright.sync_api import expect, sync_playwright
 from side_panels import QuietHandler
 
 
@@ -215,11 +214,11 @@ def verify_registration_groups(page, url, marked):
     page.route("**/api/**", lambda route: route.fulfill(json=[]))
     page.route("**/sounds/**", lambda route: route.fulfill(status=204))
 
-    midnight = int(datetime(2025, 12, 2, tzinfo=timezone.utc).timestamp())
+    midnight = int(datetime(2025, 12, 2, tzinfo=UTC).timestamp())
 
     def at(row, offset):
         stamp = midnight + offset
-        return {**row, "timestamp": stamp, "time": datetime.fromtimestamp(stamp, timezone.utc).strftime("%H:%M:%S")}
+        return {**row, "timestamp": stamp, "time": datetime.fromtimestamp(stamp, UTC).strftime("%H:%M:%S")}
 
     def registration(msg_id, offset, **fields):
         return at(activity(msg_id, "agents", "registered", "Agent registered.", **fields), offset)
@@ -279,7 +278,7 @@ def verify_registration_groups(page, url, marked):
     expect(historical_toggle).to_have_attribute("aria-expanded", "true")
     expect(historical_toggle).to_have_attribute("data-hint", "Hide 2 events")
     expect(history_group.get_by_role("listitem")).to_have_count(2)
-    expect(history_group.locator("#message-20")).to_have_text(re.compile("00:00:01.*Agent registered", re.S))
+    expect(history_group.locator("#message-20")).to_have_text(re.compile("00:00:01.*Agent registered", re.DOTALL))
     historical_toggle.press("Space")
     expect(historical_toggle).to_be_focused()
     expect(historical_toggle).to_have_attribute("aria-expanded", "false")

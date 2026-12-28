@@ -1,16 +1,16 @@
 import asyncio
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from aichat.server.agents import AgentTrigger, take_trigger
 from aichat.server import app
+from aichat.server.agents import AgentTrigger, take_trigger
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.router import Router
+from aichat.server.store import MessageStore
 from aichat.sessions.session_engine import SessionEngine
 from aichat.sessions.session_store import SessionStore
-from aichat.server.store import MessageStore
 
 
 class SessionParticipantIdentityTests(unittest.TestCase):

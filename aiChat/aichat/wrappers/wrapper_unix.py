@@ -22,8 +22,8 @@ import uuid
 from pathlib import Path
 
 from aichat.wrappers.pattern_loader import PatternStore
-from aichat.wrappers.screen_state import ActivityChecker
 from aichat.wrappers.restart_policy import RestartPolicy
+from aichat.wrappers.screen_state import ActivityChecker
 
 TMUX_COMMAND_TIMEOUT = 5.0
 

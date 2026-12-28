@@ -9,9 +9,9 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from aichat.server.registry import RuntimeRegistry
+from aichat.server.store import MessageStore
 from aichat.sessions.session_engine import SessionEngine
 from aichat.sessions.session_store import SessionStore
-from aichat.server.store import MessageStore
 
 
 class SessionTransitionTests(TestCase):

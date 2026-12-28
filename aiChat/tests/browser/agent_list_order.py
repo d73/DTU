@@ -2,13 +2,12 @@
 
 import argparse
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
-
 from agent_pill_order import ROOT, free_ports, heartbeat, post, register, server
+from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(ROOT))
 from aichat.jobs.jobs import JobStore

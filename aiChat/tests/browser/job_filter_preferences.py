@@ -3,11 +3,10 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
-
 from agent_pill_order import free_ports, server
-from side_panel_restore import mock_markdown
 from mention_highlight import check_non_operator_writes
+from playwright.sync_api import expect, sync_playwright
+from side_panel_restore import mock_markdown
 
 
 def check(browser, directory):

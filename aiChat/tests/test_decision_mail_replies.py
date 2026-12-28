@@ -8,18 +8,23 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from fastapi.responses import JSONResponse
-
 from aichat.jobs.jobs import JobStore
 from aichat.mail.gmail import DECISION_PENDING, DECISION_RESOLVED
 from aichat.mail.replies import (
-    Choice, ChoiceWithNote, FreeText, ReplyHandler, bind_decision_resolver, matches_reply, parse_reply,
+    Choice,
+    ChoiceWithNote,
+    FreeText,
+    ReplyHandler,
+    bind_decision_resolver,
+    matches_reply,
+    parse_reply,
 )
-from aichat.server import app as chat_app, mcp_bridge
+from aichat.server import app as chat_app
+from aichat.server import mcp_bridge
 from aichat.server.router import Router
 from aichat.server.store import MessageStore
 from aichat.server.web_routes.jobs import JobWriteHandlers
-
+from fastapi.responses import JSONResponse
 
 HAS_COORDINATOR = find_spec("aichat.mail.coordinator") is not None
 CHOICES = ["Keep", "Change"]

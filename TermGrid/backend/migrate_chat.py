@@ -1,15 +1,14 @@
 """One-time channel split of the bundled DTU room. Run with both teams offline."""
 
 import json
-from pathlib import Path
 import shutil
 import tempfile
+from pathlib import Path
 
 from backend.chat_profile import initialize
 from backend.jsonc import Document
-from backend.team_store import TeamStore
 from backend.paths import INSTALL_ROOT
-
+from backend.team_store import TeamStore
 
 TEAMS = {"X-Men": ["dtu", "decoflow"],
          "Social media team": ["social-media", "sm-website", "sm-youtube"]}

@@ -2,13 +2,12 @@
 
 import argparse
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
-
 from agent_pill_order import ROOT, free_ports, server
+from playwright.sync_api import expect, sync_playwright
 from side_panels import PANELS
 
 sys.path.insert(0, str(ROOT))

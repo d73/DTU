@@ -1,10 +1,10 @@
 import asyncio
 import unittest
-from starlette.datastructures import Headers
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from aichat.server import app, web_socket
+from starlette.datastructures import Headers
 
 
 class Socket:

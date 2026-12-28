@@ -103,9 +103,7 @@ def _new_lines(text: str, *, exact=False) -> list[str]:
             break
         if line.startswith(">"):
             continue
-        if not pending_header and line.lower().startswith("on "):
-            pending_header.append(content)
-        elif pending_header and line:
+        if not pending_header and line.lower().startswith("on ") or pending_header and line:
             pending_header.append(content)
         else:
             lines.extend(pending_header)

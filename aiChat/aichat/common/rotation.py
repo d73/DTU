@@ -1,25 +1,25 @@
 """Verified operational archives and periodic store maintenance."""
 
-from aichat.paths import logs_dir
-from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import hashlib
 import json
 import logging
 import lzma
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import threading
 import time
-from uuid import uuid4
 import zipfile
 import zlib
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
 
 from aichat.common.atomic_io import atomic_write_text
+from aichat.paths import logs_dir
 
 log = logging.getLogger(__name__)
 DAY = 86400
@@ -62,7 +62,7 @@ class RotationLimits:
 
 
 def _utc(epoch, fmt):
-    return datetime.fromtimestamp(epoch, timezone.utc).strftime(fmt)
+    return datetime.fromtimestamp(epoch, UTC).strftime(fmt)
 
 
 def _digest(stream):

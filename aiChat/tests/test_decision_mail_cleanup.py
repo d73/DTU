@@ -9,8 +9,8 @@ from unittest.mock import Mock, patch
 
 from aichat.mail.coordinator import PENDING_LABEL, RESOLVED_LABEL
 from aichat.mail.leader_relay import LeaderRelay, claim_instructions, validate_report
-from aichat.mail.relay import DecisionMailRelayCoordinator, LEASE_SECONDS
-from aichat.mail.store import DecisionMailStore, RETENTION_SECONDS
+from aichat.mail.relay import LEASE_SECONDS, DecisionMailRelayCoordinator
+from aichat.mail.store import RETENTION_SECONDS, DecisionMailStore
 from aichat.server import mcp_bridge
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.store import MessageStore

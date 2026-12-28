@@ -8,10 +8,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from aichat.server.agents import AgentTrigger, take_trigger
-from aichat.jobs.jobs import JobStore
-from aichat.common.loop_guard_state import BurstLimit, GuardScope, LoopGuardStore, WakeResult
+from aichat.common.loop_guard_state import (
+    BurstLimit,
+    GuardScope,
+    LoopGuardStore,
+    WakeResult,
+)
 from aichat.common.rotation import RotationLimits
+from aichat.jobs.jobs import JobStore
+from aichat.server.agents import AgentTrigger, take_trigger
 from aichat.server.store import MessageStore
 from aichat.server.wake_delivery import WakeDelivery, WakeRecipient, WakeSource
 

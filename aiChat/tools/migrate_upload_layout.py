@@ -13,12 +13,26 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from aichat.common.atomic_io import atomic_write_text
-from aichat.common.config_file_access import copy_access, installation_control_lock, verify_access
+from aichat.common.config_file_access import (
+    copy_access,
+    installation_control_lock,
+    verify_access,
+)
 from aichat.common.rotation import (
-    SERVER_LOGS, archive_entries, check_archive_unchanged, open_regular_file, regular_file, rotation_pending,
+    SERVER_LOGS,
+    archive_entries,
+    check_archive_unchanged,
+    open_regular_file,
+    regular_file,
+    rotation_pending,
 )
 from aichat.common.upload_layout import (
-    AUTHORITY_PATH, BACKUP_PATH, UploadAuthority, UploadLayoutError, read_authority, readable_upload_directory,
+    AUTHORITY_PATH,
+    BACKUP_PATH,
+    UploadAuthority,
+    UploadLayoutError,
+    read_authority,
+    readable_upload_directory,
     resolve_upload_root,
 )
 from aichat.common.web_ports import WebPortError, WebPortStore

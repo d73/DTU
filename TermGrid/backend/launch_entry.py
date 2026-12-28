@@ -2,8 +2,8 @@
 
 import argparse
 import os
-from contextlib import closing
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from backend.error_report import MAX_ERROR_LINE, format_error

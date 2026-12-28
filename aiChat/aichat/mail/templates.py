@@ -1,18 +1,17 @@
 """Render the plain-text and HTML alternatives for decision mail."""
 
+import logging
+import os
+import re
+import stat
 from dataclasses import dataclass
 from functools import lru_cache
 from html import escape
-import logging
-import os
 from pathlib import Path
-import re
-import stat
 from urllib.parse import urlsplit
 
 from aichat.mail.subjects import request_subject
 from aichat.mail.template_markup import TemplateMarkupError, check_template_markup
-
 
 _PROMPT = (
     "Tap Gmail’s Reply button and type the choice number (e.g. 1). "

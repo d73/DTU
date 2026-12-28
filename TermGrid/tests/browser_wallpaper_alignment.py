@@ -1,7 +1,7 @@
 """Run python -m tests.browser_wallpaper_alignment from TermGrid with sibling aiChat."""
 from playwright.sync_api import expect, sync_playwright
 
-from tests.browser_theme_ready import ROOT, CHAT, serve_browser_files, mock_chat_routes, send
+from tests.browser_theme_ready import CHAT, ROOT, mock_chat_routes, send, serve_browser_files
 from tests.browser_theme_roles import SNAPSHOT, install
 
 PACK = """.wallpaper-room, .wallpaper-teambuilder, .wallpaper-termgrid {

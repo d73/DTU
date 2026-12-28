@@ -5,7 +5,6 @@ loss mid-write leaves a partial file (and for settings, a silent reset to
 defaults on the next start). os.replace swaps the finished file in one step.
 """
 
-from aichat.paths import logs_dir
 import json
 import logging
 import os
@@ -17,6 +16,8 @@ import uuid
 from collections.abc import Iterable
 from contextlib import contextmanager
 from pathlib import Path
+
+from aichat.paths import logs_dir
 
 
 @contextmanager

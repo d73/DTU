@@ -12,12 +12,11 @@ from pathlib import Path
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from aichat.wrappers.mcp_proxy import McpIdentityProxy  # noqa: E402
+from aichat.wrappers.mcp_proxy import McpIdentityProxy
 
 
 class _StubUpstreamHandler(BaseHTTPRequestHandler):

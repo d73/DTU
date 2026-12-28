@@ -3,19 +3,19 @@ import json
 import sys
 import tempfile
 import unittest
-from starlette.datastructures import Headers
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import WebSocketDisconnect
+from starlette.datastructures import Headers
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from aichat.server import app
 from aichat.jobs.jobs import JobStore
+from aichat.server import app
 from aichat.server.schedules import ScheduleStore
 from aichat.server.store import MessageStore
 

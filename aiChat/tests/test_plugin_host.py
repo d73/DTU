@@ -1,19 +1,17 @@
 import asyncio
+import textwrap
+import unittest
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import textwrap
-import unittest
 from unittest.mock import Mock
-
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 import aichat.server.app as chat
 from aichat.common.config_loader import load_config
 from aichat.server import mcp_bridge
 from aichat.server.plugin_host import PluginHost, Services
-
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 FIXTURE = '''
 from fastapi import APIRouter
@@ -235,8 +233,8 @@ class PluginHostTests(unittest.TestCase):
         self.assertNotIn("alpha_beta plugin failed", log)
 
     def test_rejected_router_does_not_leave_validators(self):
-        from fastapi import APIRouter
         from aichat.server.plugin_host import PluginRegistration, RegistrationError
+        from fastapi import APIRouter
 
         host = PluginRegistration("sample", None, {}, None, None, None)
         router = APIRouter()

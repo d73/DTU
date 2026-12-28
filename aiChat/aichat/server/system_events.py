@@ -1,11 +1,10 @@
 """Build the public fields of a trusted room activity event."""
 
-from hashlib import sha256
 import re
+from hashlib import sha256
 
 from aichat.common.channel_names import normalize_channel_name
 from aichat.common.chat_ids import chat_id_format_error
-
 
 _EVENT_TEXT = {
     "server": {
@@ -82,5 +81,5 @@ def build_system_event(event_key, *, category, action, actor="server", job_id=No
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{7,64}", revision):
             raise ValueError("Invalid system event revision.")
         record["revision"] = revision.lower()
-    digest = sha256(f"{category}\0{action}\0{event_key}".encode("utf-8")).hexdigest()
+    digest = sha256(f"{category}\0{action}\0{event_key}".encode()).hexdigest()
     return SYSTEM_EVENT_UID_PREFIX + digest, text, record

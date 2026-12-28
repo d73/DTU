@@ -105,6 +105,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_busy_range_uses_free_port_without_probing_or_killing_owner(self):
         import socket
+
         from backend.ports import claim_port
 
         with socket.socket() as busy, patch("backend.ports.windows_port_owners") as inspect:

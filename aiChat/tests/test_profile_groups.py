@@ -30,7 +30,8 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(profile_groups.active_groups(), {})
 
     async def test_mail_approval_requires_operator_and_bound_registration(self):
-        from unittest.mock import Mock, AsyncMock
+        from unittest.mock import AsyncMock, Mock
+
         from aichat.server.registry import RuntimeRegistry
 
         registry = RuntimeRegistry(self.enterContext(tempfile.TemporaryDirectory()))

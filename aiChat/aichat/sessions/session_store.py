@@ -1,15 +1,20 @@
 """JSON storage for session runs and their templates."""
 
-from copy import deepcopy
 import json
-from aichat.common.atomic_io import atomic_write_text
-from aichat.common.json_document import json_list, read_json_document, write_json_document
-from aichat.common.listeners import Listeners
-import time
-import threading
 import logging
+import threading
+import time
+from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
+
+from aichat.common.atomic_io import atomic_write_text
+from aichat.common.json_document import (
+    json_list,
+    read_json_document,
+    write_json_document,
+)
+from aichat.common.listeners import Listeners
 
 log = logging.getLogger(__name__)
 _INLINE_TEMPLATE = "inline_template"

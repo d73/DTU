@@ -11,8 +11,9 @@ from aichat.wrappers import managed, wrapper
 
 class RequestTests(unittest.IsolatedAsyncioTestCase):
     async def test_operator_only_and_one_answer(self):
-        from aichat.server.web_routes.identity import IdentityHandlers
         from unittest.mock import AsyncMock
+
+        from aichat.server.web_routes.identity import IdentityHandlers
         agent = dict(identity_id="one", epoch=1, state="active")
         handlers = SimpleNamespace(runtime_requests={}, operator_for=lambda _:None,
                                    get_registry=lambda:SimpleNamespace(get_instance=lambda _:agent))
@@ -38,6 +39,7 @@ class ManagedTests(unittest.TestCase):
     def test_dispatch_requeues_only_confirmed_unsent(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
+
         from aichat.server.agents import dispatch_managed, take_trigger
 
         with TemporaryDirectory() as folder:
@@ -59,6 +61,7 @@ class ManagedTests(unittest.TestCase):
     def test_busy_delivery_preserves_each_human_message_and_leaves_agent_wake(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
+
         from aichat.server.agents import _spool_trigger, take_trigger
 
         with TemporaryDirectory() as folder:

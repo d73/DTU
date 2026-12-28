@@ -8,10 +8,10 @@ it as permanently dead — while a *fresh* re-registration (e.g. Codex relaunch)
 still supersede the old token.
 """
 
-import sys
-import unittest
-import tempfile
 import shutil
+import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

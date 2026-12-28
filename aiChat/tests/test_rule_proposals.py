@@ -11,8 +11,7 @@ from fastapi import FastAPI, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from aichat.server import app
-from aichat.server import mcp_bridge
+from aichat.server import app, mcp_bridge
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.rules import RuleStore
 from aichat.server.store import MessageStore

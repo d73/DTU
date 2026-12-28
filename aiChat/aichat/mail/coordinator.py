@@ -1,25 +1,29 @@
 """Schedule decision mail and reconcile delivery before retrying."""
 
-from aichat.paths import config_dir
-from dataclasses import replace
-from contextlib import nullcontext
-from functools import partial
-from html import escape, unescape
 import logging
 import re
 import secrets
 import string
 import threading
 import time
+from contextlib import nullcontext
+from dataclasses import replace
+from functools import partial
+from html import escape, unescape
 from urllib.parse import urlencode
 
+from aichat.common.mention_text import without_code
 from aichat.jobs.job_lifecycle import CLOSED, core_status
-from aichat.mail.attachments import AttachmentHold, read_verified_pngs, resolve_decision_pngs
-from aichat.mail.store import DecisionMailEntry, RETENTION_SECONDS, hash_choices
+from aichat.mail.attachments import (
+    AttachmentHold,
+    read_verified_pngs,
+    resolve_decision_pngs,
+)
+from aichat.mail.store import RETENTION_SECONDS, DecisionMailEntry, hash_choices
 from aichat.mail.subjects import legacy_request_subject, request_subject
 from aichat.mail.templates import DECISION_TEMPLATE_FILENAME
 from aichat.mail.transport import SendNotAttempted
-from aichat.common.mention_text import without_code
+from aichat.paths import config_dir
 
 log = logging.getLogger(__name__)
 ANSWER_DELAY = 30 * 60

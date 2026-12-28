@@ -1,9 +1,9 @@
 """Validate decision mail configuration before constructing a relay."""
 
+import re
 from dataclasses import dataclass
 from email.errors import HeaderParseError
 from email.headerregistry import Address
-import re
 
 
 @dataclass(frozen=True)

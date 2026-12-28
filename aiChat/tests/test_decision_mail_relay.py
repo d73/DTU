@@ -1,34 +1,34 @@
 """Exercise relay claims and reports without a Gmail account or real wakes."""
 
 import asyncio
-from base64 import urlsafe_b64decode, urlsafe_b64encode
-from dataclasses import replace
-from hashlib import sha256
 import json
-from pathlib import Path
 import tempfile
 import threading
 import time
 import unittest
+from base64 import urlsafe_b64decode, urlsafe_b64encode
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
-
-from starlette.responses import JSONResponse
 
 from aichat.jobs.jobs import JobStore
 from aichat.mail import away
 from aichat.mail.attachments import MAX_BYTES, PNG_SIGNATURE
 from aichat.mail.leader_relay import LeaderRelay
-from aichat.mail.relay import DecisionMailRelayCoordinator, LEASE_SECONDS
+from aichat.mail.relay import LEASE_SECONDS, DecisionMailRelayCoordinator
 from aichat.mail.replies import ReplyHandler, _message_lines, bind_decision_resolver
-from aichat.mail.store import CleanupRequest, DecisionMailStore, RETENTION_SECONDS
+from aichat.mail.store import RETENTION_SECONDS, CleanupRequest, DecisionMailStore
 from aichat.mail.transport import InboundMessage
-from aichat.server import app as chat_app, mcp_bridge
+from aichat.server import app as chat_app
+from aichat.server import mcp_bridge
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.router import Router
 from aichat.server.store import MessageStore
 from aichat.server.web_routes.jobs import JobWriteHandlers
+from starlette.responses import JSONResponse
 
 OWNER = "owner@example.test"
 CHOICES = ["Wait", "Deploy"]

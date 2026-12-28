@@ -13,8 +13,8 @@ from unittest.mock import AsyncMock, Mock, call, patch
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from backend import service
 from backend import pane_autostart as startup
+from backend import service
 from backend.app_factory import presence_watch
 from backend.pane_connections import PaneConnections
 from backend.panes import Pane, PaneError

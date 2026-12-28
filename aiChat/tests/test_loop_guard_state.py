@@ -1,12 +1,19 @@
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from pathlib import Path
 from unittest.mock import patch
 
-from aichat.common.loop_guard_state import BurstLimit, GuardScope, GuardSnapshot, JobResetHistory, LoopGuardStore, WakeResult
+from aichat.common.loop_guard_state import (
+    BurstLimit,
+    GuardScope,
+    GuardSnapshot,
+    JobResetHistory,
+    LoopGuardStore,
+    WakeResult,
+)
 
 
 class LoopGuardStateTests(unittest.TestCase):

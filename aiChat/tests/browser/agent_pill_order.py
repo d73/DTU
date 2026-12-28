@@ -1,21 +1,20 @@
 """Exercise the agent-pill order in Chromium against a disposable aiChat server."""
 
 import argparse
-from contextlib import closing, contextmanager, ExitStack
 import json
 import os
-from pathlib import Path
 import re
 import socket
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
+from contextlib import ExitStack, closing, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from playwright.sync_api import expect, sync_playwright
-
 
 ROOT = Path(__file__).resolve().parents[2]
 

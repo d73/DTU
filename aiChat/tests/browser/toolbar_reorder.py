@@ -6,10 +6,14 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from agent_pill_order import (
+    free_ports,
+    heartbeat,
+    register,
+    server,
+    wait_for_preview_grip,
+)
 from playwright.sync_api import expect, sync_playwright
-
-from agent_pill_order import free_ports, heartbeat, register, server, wait_for_preview_grip
-
 
 DEFAULT_ORDER = [
     "settings-toggle", "jobs-toggle", "inbox-toggle", "rules-toggle", "schedules-toggle",

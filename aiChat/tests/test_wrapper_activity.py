@@ -1,10 +1,10 @@
 """Activity must follow work, not Codex's idle composer particles."""
 import subprocess
 import unittest
-from unittest.mock import patch
 from pathlib import Path
-from aichat.wrappers.pattern_loader import PatternStore
+from unittest.mock import patch
 
+from aichat.wrappers.pattern_loader import PatternStore
 from aichat.wrappers.wrapper_unix import get_activity_checker
 
 

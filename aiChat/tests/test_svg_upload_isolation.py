@@ -1,12 +1,11 @@
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
+from aichat.server import app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from aichat.server import app
 
 
 class SVGUploadIsolationTests(unittest.TestCase):

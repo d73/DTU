@@ -1,7 +1,7 @@
 """Configured agent arguments reach provider launch without shell splitting."""
 
-import sys
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from aichat.common import config_loader  # noqa: E402
-from aichat.wrappers import wrapper  # noqa: E402
+from aichat.common import config_loader
+from aichat.wrappers import wrapper
 
 if sys.platform == "win32":
     from aichat.wrappers import wrapper_windows

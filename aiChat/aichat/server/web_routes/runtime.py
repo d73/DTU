@@ -1,23 +1,23 @@
 """Runtime, readiness, settings, and build routes."""
 
+import logging
 import os
 import subprocess
 import sys
 from collections.abc import Callable, Sized
 from dataclasses import dataclass
 from pathlib import Path
-import logging
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from aichat.common.web_ports import WebPortError
-from aichat.server.port_settings import WebPortSettings
 from aichat.server.agents import AgentTrigger
+from aichat.server.http_errors import error_response, json_object
+from aichat.server.port_settings import WebPortSettings
 from aichat.server.readiness import WEB_READY_PATH, is_loopback_request
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.router import Router
-from aichat.server.http_errors import error_response, json_object
 
 log = logging.getLogger(__name__)
 

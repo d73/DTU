@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import aichat.server.mcp_bridge as bridge
-from aichat.server.agents import AgentTrigger, dispatch_managed, take_trigger
 from aichat.jobs.jobs import JobStore
+from aichat.server.agents import AgentTrigger, dispatch_managed, take_trigger
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.store import MessageStore
 

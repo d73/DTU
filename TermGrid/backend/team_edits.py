@@ -4,14 +4,14 @@ import json
 import re
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from backend.deleted_profiles import STAMP, move_profile
+from backend.instance_lock import locked
 from backend.organization import TeamConflict
 from backend.pane_instructions import digest, regular_file_bytes
 from backend.paths import _checked_layout_exists, team_folder
-from backend.instance_lock import locked
 from backend.state_io import write_bytes
 from backend.team_config import affected_teams
 from backend.team_profiles import offline_layout, preview, profile_files, stage_profile, verify_files
@@ -250,7 +250,7 @@ def _update_profiles(store, old, candidate, revision, affected, reviewed, retire
             folder = store.profile_folder(removed, old).parent
             if any(locked(folder / "aiChat/logs" / lock) for lock in ("server.lock", "launch.lock")):
                 raise TeamConflict("Wait for this team's aiChat to shut down before deleting it.")
-            record["deletedAt"] = datetime.now(timezone.utc).strftime(STAMP)
+            record["deletedAt"] = datetime.now(UTC).strftime(STAMP)
     elif archived:
         record["archive"] = retirement[1]
     write_bytes(store.journal, json.dumps(record).encode(), replace=False)

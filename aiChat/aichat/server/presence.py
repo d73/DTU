@@ -1,8 +1,8 @@
 """Heartbeat, activity and disconnect evidence for a single MCP room."""
 
-from dataclasses import dataclass
 import threading
 import time
+from dataclasses import dataclass
 
 from aichat.server.agent_status import MANAGED_STATUS_LABELS
 

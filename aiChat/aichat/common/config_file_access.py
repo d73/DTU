@@ -13,7 +13,14 @@ from pathlib import Path
 def _windows_access(source, target, *, copy):
     if os.name != "nt":
         raise OSError("Windows file security is unavailable on this platform")
-    from ctypes import WinDLL, WinError, byref, create_string_buffer, get_last_error, wintypes
+    from ctypes import (
+        WinDLL,
+        WinError,
+        byref,
+        create_string_buffer,
+        get_last_error,
+        wintypes,
+    )
 
     security = WinDLL("advapi32", use_last_error=True)
     read = security.GetFileSecurityW
@@ -78,7 +85,7 @@ def _posix_access(path):
     acl = None
     list_attrs = getattr(os, "listxattr", None)
     if list_attrs is not None and "system.posix_acl_access" in list_attrs(path):
-        acl = getattr(os, "getxattr")(path, "system.posix_acl_access")
+        acl = os.getxattr(path, "system.posix_acl_access")
     return info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode), acl
 
 

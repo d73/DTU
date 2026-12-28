@@ -9,7 +9,6 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
-
 from side_panels import QuietHandler
 
 
@@ -311,7 +310,7 @@ def verify(page, url, marked):
     expect(page.locator("#action-error")).to_contain_text("The server did not apply the requested setting.")
     expect(away).to_have_attribute("aria-pressed", "false")
     assert away_requests == [{"on": True}, {"on": False}, {"on": True}], away_requests
-    page.locator("#action-error").get_by_role("button", name=re.compile("dismiss", re.I)).click()
+    page.locator("#action-error").get_by_role("button", name=re.compile("dismiss", re.IGNORECASE)).click()
     print("PASS: Away setting and server sync, delivery badges, browser choice, and rejected setting")
 
     connection = page.locator("#connection-status[role=status]")

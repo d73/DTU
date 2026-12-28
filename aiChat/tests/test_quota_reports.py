@@ -6,15 +6,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from aichat.server import app, mcp_bridge
 from aichat.server.agents import _spool_trigger, take_trigger
-from aichat.server.quota_reports import QUOTA_REPORT_PATH, QuotaProducers, QuotaReport, sync_quota_registry
+from aichat.server.quota_reports import (
+    QUOTA_REPORT_PATH,
+    QuotaProducers,
+    QuotaReport,
+    sync_quota_registry,
+)
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.security import SecurityMiddleware
 from aichat.server.web_routes.quota_pause import build_router
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 class TestQuotaReport(unittest.TestCase):

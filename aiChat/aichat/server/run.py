@@ -4,15 +4,14 @@ import argparse
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from aichat.paths import INSTALL_ROOT, logs_dir
-
 
 ROOT = INSTALL_ROOT
 
@@ -101,7 +100,11 @@ def _log_level() -> int:
 
 def main():
     from aichat.common.config_loader import (
-        app_env, apply_cli_overrides, configured_port, load_config, web_ui_url,
+        app_env,
+        apply_cli_overrides,
+        configured_port,
+        load_config,
+        web_ui_url,
     )
     from aichat.common.web_ports import WebPortStore, launch_scope, read_runtime
 
@@ -113,7 +116,11 @@ def main():
     server_config = config.get("server", {})
     configured_data_dir = Path(server_config.get("data_dir", "./data"))
     if args.preview_job_zip_expiry:
-        from aichat.common.rotation import JOB_ARCHIVE_RETENTION_DAYS, RotationLimits, rotation_pending
+        from aichat.common.rotation import (
+            JOB_ARCHIVE_RETENTION_DAYS,
+            RotationLimits,
+            rotation_pending,
+        )
         from aichat.jobs.retention import eligible_job_archives
 
         limits = RotationLimits.from_config(config)
@@ -282,7 +289,8 @@ def serve(config, args, data_dir, host, port, browser_url, managed, locked_by, m
 
     # Surface editable-pattern syntax errors at service startup. Wrappers load
     # and reload their own last-known-good sets independently.
-    from aichat.wrappers.pattern_loader import KNOWN_AGENTS, ROOT as PATTERN_ROOT, STATES, validate_files
+    from aichat.wrappers.pattern_loader import KNOWN_AGENTS, STATES, validate_files
+    from aichat.wrappers.pattern_loader import ROOT as PATTERN_ROOT
     for error in validate_files():
         logging.getLogger(__name__).warning('Screen pattern: %s', error)
     for agent in ('_shared', *sorted(KNOWN_AGENTS)):
@@ -295,7 +303,7 @@ def serve(config, args, data_dir, host, port, browser_url, managed, locked_by, m
     session_token = secrets.token_hex(32)
 
     # Configure the FastAPI app (creates shared store)
-    from aichat.server.app import app, Application
+    from aichat.server.app import Application, app
     context: Application = app.state.context
     from aichat.server.port_settings import WebPortSettings
     if args.rules_file is None:
@@ -332,6 +340,7 @@ def serve(config, args, data_dir, host, port, browser_url, managed, locked_by, m
     plugins = None
     if config.get("plugins"):
         from copy import deepcopy
+
         from aichat.server.plugin_host import PluginHost, Services
 
         plugins = PluginHost(data_dir)
@@ -349,7 +358,11 @@ def serve(config, args, data_dir, host, port, browser_url, managed, locked_by, m
         plugins.install_http(app)
         app.state.plugins = plugins
 
-    from aichat.server.server_runtime import install_web_startup, run_web_server, start_mcp_listener
+    from aichat.server.server_runtime import (
+        install_web_startup,
+        run_web_server,
+        start_mcp_listener,
+    )
 
     if startup is not None:
         startup.ready = lambda: bool(getattr(app.state, "job_waits_ready", None) and app.state.job_waits_ready.is_set())
@@ -362,9 +375,10 @@ def serve(config, args, data_dir, host, port, browser_url, managed, locked_by, m
     logging.getLogger(__name__).info("MCP Streamable HTTP on port %d", http_port)
 
     # Mount static files
-    from fastapi.staticfiles import StaticFiles
-    from fastapi.responses import HTMLResponse
     from fastapi import Request
+    from fastapi.responses import HTMLResponse
+    from fastapi.staticfiles import StaticFiles
+
     from aichat.server.security import is_local_client
 
     static_dir = ROOT / "static"

@@ -2,12 +2,13 @@
 import sys
 
 from playwright.sync_api import sync_playwright
+
 from tests.browser_fixture import serve_browser_files
-from tests.browser_theme_roles import ROOT, CHAT, PACK
+from tests.browser_theme_roles import CHAT, PACK, ROOT
 
 sys.path.insert(0, str(CHAT / "tests/browser"))
-from side_panels import mock_chat_routes
 from chat_timeline import message, send
+from side_panels import mock_chat_routes
 
 
 def check_theme(page, url):

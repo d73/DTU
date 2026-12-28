@@ -10,7 +10,6 @@ from threading import Thread
 from time import time
 
 from playwright.sync_api import expect, sync_playwright
-
 from side_panels import QuietHandler, mock_chat_routes
 
 

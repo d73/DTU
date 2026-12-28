@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 from backend import service
 from backend.api.settings_routes import bootstrap
-from backend.pane_autostart import start_automatic
 from backend.app_factory import lifespan
+from backend.pane_autostart import start_automatic
 from backend.panes import Pane
 from tests._test_paths import TEMP
 from tests.layout_fixture import write_pane_layout

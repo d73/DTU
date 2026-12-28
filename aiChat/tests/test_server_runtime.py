@@ -9,11 +9,10 @@ from contextlib import ExitStack
 from threading import Event
 from unittest.mock import Mock, patch
 
-from httpx import ASGITransport, AsyncClient
-from websockets.sync.client import connect
-
 from aichat.server.server_runtime import start_background_runners
+from httpx import ASGITransport, AsyncClient
 from tests.test_readiness import LocalServerTestCase, base_url, reserve_ports
+from websockets.sync.client import connect
 
 _LOOPBACK_IDLE_CONFIG = """
 from aichat.common import config_loader

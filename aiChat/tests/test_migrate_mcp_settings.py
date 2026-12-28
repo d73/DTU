@@ -3,19 +3,18 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import tomlkit
-
 from aichat.common.config_loader import load_config
 from aichat.server.store import MessageStore
 from aichat.wrappers.wrapper_mcp import _write_json_mcp_settings
-from tools import migrate_mcp_settings as migration
 
+from tools import migrate_mcp_settings as migration
 
 FIXTURE_SHA256 = "cc7bc5e48a1ca9470cacf3da72cbed28eada571dbfe0531eb869e200e1e52689"
 FIXTURE = os.environ.get("AICHAT_MIGRATION_FIXTURE")

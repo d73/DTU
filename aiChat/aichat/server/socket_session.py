@@ -11,8 +11,12 @@ from typing import TYPE_CHECKING
 from fastapi import WebSocket
 
 from aichat.common.channel_names import (
-    BUILT_IN_CHANNELS, SYSTEM_CHANNEL, SYSTEM_READ_ONLY, is_system_channel,
-    match_channel_name, normalize_channel_name,
+    BUILT_IN_CHANNELS,
+    SYSTEM_CHANNEL,
+    SYSTEM_READ_ONLY,
+    is_system_channel,
+    match_channel_name,
+    normalize_channel_name,
 )
 from aichat.server.room_settings import _AWAY_MUTE_PREF
 from aichat.server.web_routes import rules as rule_routes

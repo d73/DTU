@@ -6,7 +6,6 @@ from contextlib import ExitStack
 
 from test_readiness import ROOT, LocalServerTestCase, base_url, reserve_ports
 
-
 _SERVER = """
 import sys
 import threading

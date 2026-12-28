@@ -7,10 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from aichat.server import app
-from aichat.server.agents import AgentTrigger, take_trigger
 from aichat.jobs.job_watchdog import JobWatchdog, interval_seconds
 from aichat.jobs.jobs import JobStore
+from aichat.server import app
+from aichat.server.agents import AgentTrigger, take_trigger
 from aichat.server.store import MessageStore
 
 

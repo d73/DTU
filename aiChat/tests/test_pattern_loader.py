@@ -1,13 +1,20 @@
 """Check classifier behavior with isolated fixtures and shipped patterns."""
-from pathlib import Path
-from contextlib import redirect_stdout
-from io import StringIO
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 from aichat.wrappers import pattern_loader
-from aichat.wrappers.pattern_loader import ROOT, PatternStore, compile_rule, parse_file, preview, validate_files
+from aichat.wrappers.pattern_loader import (
+    ROOT,
+    PatternStore,
+    compile_rule,
+    parse_file,
+    preview,
+    validate_files,
+)
 
 
 class PatternLoaderTests(unittest.TestCase):

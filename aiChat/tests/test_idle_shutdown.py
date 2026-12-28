@@ -3,10 +3,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aichat.server.schedules import ScheduleStore
-
 from aichat.server import idle_shutdown
 from aichat.server.idle_shutdown import IdleShutdown
+from aichat.server.schedules import ScheduleStore
 
 
 class IdleShutdownTests(unittest.TestCase):

@@ -1,18 +1,17 @@
 """Test durable validation and the browser-visible local write contract."""
 
 import json
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
-
-from fastapi import FastAPI
-from starlette.testclient import TestClient
 
 from aichat.common.config_loader import load_config
 from aichat.common.web_ports import WebPortError, WebPortStore, launch_scope
 from aichat.server.port_settings import WebPortSettings
-from aichat.server.web_routes.runtime import build_router, RuntimeHandlers
+from aichat.server.web_routes.runtime import RuntimeHandlers, build_router
+from fastapi import FastAPI
+from starlette.testclient import TestClient
 
 
 class WebPortTests(unittest.TestCase):

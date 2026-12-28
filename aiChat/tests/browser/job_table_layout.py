@@ -5,11 +5,9 @@ from functools import partial
 from pathlib import Path
 from threading import Thread
 
-from playwright.sync_api import expect, sync_playwright
-
 from job_scroll import FixtureServer, QuietHandler
+from playwright.sync_api import expect, sync_playwright
 from side_panels import mock_chat_routes
-
 
 LONG_PATH = r"C:\Users\Example\Documents\Github\Temp\Scratch\worker\aichat-job-detail-table-regression-fixture"
 SPEC = f"""| Field | Value |

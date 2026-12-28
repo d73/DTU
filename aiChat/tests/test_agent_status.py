@@ -7,8 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from aichat.jobs.job_lifecycle import ACTIVE, TODO
-from aichat.jobs.jobs import JobStore
 from aichat.jobs.job_service import JobService
+from aichat.jobs.jobs import JobStore
 from aichat.server import app, mcp_bridge
 from aichat.server.agent_status import USAGE, build_snapshot, resolve_targets
 from aichat.server.store import MessageStore
@@ -200,10 +200,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.multiple(
             mcp_bridge, store=self.store, summaries=self.summaries, jobs=self.jobs, router=app.router,
         ))
-        self.enterContext(patch.multiple(mcp_bridge.presence, **{
-            "_last_seen": {}, "_activity": {}, "_activity_known": {}, "_activity_ts": {},
-            "_reported_activity": {}, "_idle_since": {}, "_needs_input_ts": {},
-        }))
+        self.enterContext(patch.multiple(mcp_bridge.presence, _last_seen={}, _activity={}, _activity_known={}, _activity_ts={}, _reported_activity={}, _idle_since={}, _needs_input_ts={}))
         for name in ("idle", "busy", "pending"):
             mcp_bridge.presence.start_registration_presence(name, activity_known=True)
             mcp_bridge.presence.set_active(name, name != "idle")

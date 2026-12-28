@@ -2,9 +2,8 @@
 import os
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
-
 from browser_fixture import serve_browser_files
+from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parent.parent
 with serve_browser_files(root) as base_url:

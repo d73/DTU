@@ -12,9 +12,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
-
 from aichat.common.subprocess_helpers import run_hidden
-from aichat.server import app, channel_work_folders as folders, mcp_bridge
+from aichat.server import app, mcp_bridge
+from aichat.server import channel_work_folders as folders
 
 
 class ChannelWorkFolderTests(unittest.IsolatedAsyncioTestCase):

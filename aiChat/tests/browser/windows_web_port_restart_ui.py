@@ -2,13 +2,12 @@
 
 import json
 import os
-from pathlib import Path
 import socket
 import sys
 import unittest
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-
 from side_panel_restore import mock_markdown
 from web_port_settings import open_port_settings
 

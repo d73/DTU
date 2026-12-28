@@ -5,39 +5,57 @@ Serves Streamable HTTP at /mcp.
 
 import asyncio
 import json
-import time
 import logging
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 if TYPE_CHECKING:
-    from aichat.server.store import MessageStore
-    from aichat.server.registry import RuntimeRegistry
-    from aichat.server.rules import RuleStore
-    from aichat.server.summaries import SummaryStore
     from aichat.jobs.jobs import JobStore
     from aichat.mail.relay import DecisionMailRelayCoordinator
+    from aichat.server.registry import RuntimeRegistry
+    from aichat.server.rules import RuleStore
+    from aichat.server.store import MessageStore
+    from aichat.server.summaries import SummaryStore
 
 from mcp.server.fastmcp import Context, FastMCP
 from pydantic import Field
-from aichat.common.channel_names import SYSTEM_READ_ONLY, is_system_channel
-from aichat.jobs.job_lifecycle import TODO
-from aichat.jobs.jobs import AssignmentConflict, InvalidJobReply, UnavailableJobReply
-from aichat.jobs.job_service import JobAssignmentService, JobPostContext, JobService
+
+from aichat.common.attachment_storage import copy_image_attachment
+from aichat.common.channel_names import (
+    SYSTEM_READ_ONLY,
+    is_system_channel,
+    match_channel_name,
+)
 from aichat.common.rotation import missing_record
+from aichat.common.upload_layout import resolve_upload_root
+from aichat.jobs.job_lifecycle import TODO
+from aichat.jobs.job_service import JobAssignmentService, JobPostContext, JobService
+from aichat.jobs.jobs import AssignmentConflict, InvalidJobReply, UnavailableJobReply
 from aichat.mail.leader_relay import (
-    LeaderRelay, ReportKind, claim_instructions, valid_identifier, validate_report,
+    LeaderRelay,
+    ReportKind,
+    claim_instructions,
+    valid_identifier,
+    validate_report,
 )
 from aichat.server.agent_roles import AgentRoles
 from aichat.server.presence import (
-    ACTIVITY_TIMEOUT as ACTIVITY_TIMEOUT, NEEDS_INPUT_TIMEOUT as NEEDS_INPUT_TIMEOUT,
-    PRESENCE_TIMEOUT as PRESENCE_TIMEOUT, StatusPresence as StatusPresence, PresenceTracker,
+    ACTIVITY_TIMEOUT as ACTIVITY_TIMEOUT,
+)
+from aichat.server.presence import (
+    NEEDS_INPUT_TIMEOUT as NEEDS_INPUT_TIMEOUT,
+)
+from aichat.server.presence import (
+    PRESENCE_TIMEOUT as PRESENCE_TIMEOUT,
+)
+from aichat.server.presence import (
+    PresenceTracker,
+)
+from aichat.server.presence import (
+    StatusPresence as StatusPresence,
 )
 from aichat.server.read_positions import ReadPositions
-
-from aichat.common.attachment_storage import copy_image_attachment
-from aichat.common.upload_layout import resolve_upload_root
-from aichat.common.channel_names import match_channel_name
 
 log = logging.getLogger(__name__)
 
@@ -889,7 +907,11 @@ def chat_channel_work_folder(channel: str, ctx: Context | None = None) -> str:
     if not _authenticated_instance(ctx):
         return "Error: authenticated agent session required."
     from aichat.paths import config_dir
-    from aichat.server.channel_work_folders import channel_context, read_instructions, saved_folders
+    from aichat.server.channel_work_folders import (
+        channel_context,
+        read_instructions,
+        saved_folders,
+    )
 
     settings = room_settings or {}
     name = match_channel_name(channel, settings.get("channels", ["general"]))
@@ -1363,6 +1385,7 @@ def run_http_server(plugin_tools=(), readiness=None, *, admission=None, listener
 
     import uvicorn
     from starlette.responses import Response
+
     from aichat.server.readiness import _MCP_READY_PATH
 
     app = server.streamable_http_app()

@@ -7,11 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from parity.http_ws_fixtures import web_server
-
 from aichat.server import mcp_bridge
 from aichat.server.store import MessageStore
 from aichat.server.summaries import MAX_CHARS, SummaryStore
+from parity.http_ws_fixtures import web_server
 
 
 class SummaryStoreTests(unittest.TestCase):

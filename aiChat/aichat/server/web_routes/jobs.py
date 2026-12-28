@@ -12,17 +12,22 @@ from fastapi.responses import JSONResponse
 
 from aichat.common.channel_names import SYSTEM_READ_ONLY, is_system_channel
 from aichat.common.decision_cards import DecisionRejected
-
 from aichat.jobs.job_reopen import ReopenConflict
 from aichat.jobs.job_watchdog import JobWatchdog, WatchdogConflict
 from aichat.jobs.jobs import (
-    AssignmentConflict, DecisionReconciliationPending, JobPinConflict, InvalidJobReply, UnavailableJobReply, JobStore, WaitPermissionError,
+    AssignmentConflict,
+    DecisionReconciliationPending,
+    InvalidJobReply,
+    JobPinConflict,
+    JobStore,
+    UnavailableJobReply,
+    WaitPermissionError,
     normalize_waiting_on,
 )
 from aichat.server.agents import AgentTrigger
+from aichat.server.http_errors import error_response, json_object, operator_required
 from aichat.server.registry import RuntimeRegistry
 from aichat.server.store import MessageStore
-from aichat.server.http_errors import error_response, json_object, operator_required
 
 
 @dataclass

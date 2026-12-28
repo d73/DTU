@@ -22,13 +22,13 @@ Usage (from wrapper.py):
 """
 
 import json
-import threading
 import logging
 import sys
-from http.server import HTTPServer, BaseHTTPRequestHandler
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
-from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 log = logging.getLogger(__name__)
 

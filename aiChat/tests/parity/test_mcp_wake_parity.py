@@ -15,13 +15,12 @@ from contextlib import AsyncExitStack, ExitStack
 from unittest.mock import Mock, patch
 
 import httpx
+from aichat.server.agents import take_identity_trigger
+from aichat.wrappers import wrapper
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from websockets.sync.client import connect
-
-from aichat.wrappers import wrapper
-from aichat.server.agents import take_identity_trigger
 from tests.test_readiness import ROOT, LocalServerTestCase, base_url, reserve_ports
+from websockets.sync.client import connect
 
 _LOOPBACK_CONFIG = """
 from pathlib import Path

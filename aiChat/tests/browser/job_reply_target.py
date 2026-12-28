@@ -9,7 +9,6 @@ from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
-
 from voice_typing import SPEECH_API, speech
 
 
@@ -487,7 +486,7 @@ def check_job_voice_typing(page, url):
     channel_draft = page.locator("#input")
     channel_mic = page.locator("#mic")
     draft = conversation.get_by_role("textbox", name="Job message")
-    job_mic = conversation.get_by_role("button", name=re.compile("Voice typing", re.I))
+    job_mic = conversation.get_by_role("button", name=re.compile("Voice typing", re.IGNORECASE))
     back = conversation.get_by_role("button", name="Back to Jobs")
     first_job = page.get_by_role("button", name="Job #42: First voice Job", exact=True)
     second_job = page.get_by_role("button", name="Job #43: Second voice Job", exact=True)

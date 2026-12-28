@@ -1,6 +1,6 @@
 import asyncio
-import threading
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
@@ -11,10 +11,10 @@ from backend import app_factory, service
 from backend import pane_autostart as startup
 from backend.api import pane_routes
 from backend.api.pane_routes import pane_action
-from backend.pane_autostart import start_automatic
 from backend.app_factory import lifespan
 from backend.app_state import AppState
 from backend.bridge import PaneBridge, read_frame, write_frame
+from backend.pane_autostart import start_automatic
 from backend.panes import Pane, wait_for_process_exit
 from tests._test_paths import TEMP
 from tests.layout_fixture import write_pane_layout

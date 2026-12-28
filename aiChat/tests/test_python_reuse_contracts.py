@@ -6,9 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-from aichat.server import app
-from aichat.server import mcp_bridge
-from aichat.server import server_runtime
+from aichat.server import app, mcp_bridge, server_runtime
 from aichat.wrappers import wrapper_unix
 
 

@@ -1,20 +1,18 @@
+import unittest
 from contextlib import ExitStack
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 from uuid import UUID
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
-from aichat.server import app
 from aichat.common.attachment_storage import copy_image_attachment
-from aichat.server import mcp_bridge
 from aichat.jobs.job_service import JobService
 from aichat.jobs.jobs import JobStore
+from aichat.server import app, mcp_bridge
 from aichat.server.store import MessageStore
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 class MCPImageLimitTests(unittest.TestCase):

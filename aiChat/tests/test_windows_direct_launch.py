@@ -1,13 +1,13 @@
 """Isolated Windows boundary checks for the direct interactive launcher."""
 
-from contextlib import closing
 import os
-from pathlib import Path
 import socket
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 
@@ -95,9 +95,8 @@ try {
 
         from aichat.server.windows_launch_native import ControlBusy, checkout_lock
 
-        with checkout_lock(self.path):
-            with self.open_from_powershell() as child:
-                self.assertEqual(child.wait(timeout=15), 13)
+        with checkout_lock(self.path), self.open_from_powershell() as child:
+            self.assertEqual(child.wait(timeout=15), 13)
         with self.open_from_powershell(hold=True) as child:
             try:
                 deadline = time.monotonic() + 10

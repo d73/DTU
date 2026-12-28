@@ -1,12 +1,17 @@
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, replace
+from pathlib import Path
 from unittest.mock import patch
 
-from aichat.server.loop_trip_journal import RECORD_LIMIT, RETENTION_SECONDS, TripJournal, TripRecord
+from aichat.server.loop_trip_journal import (
+    RECORD_LIMIT,
+    RETENTION_SECONDS,
+    TripJournal,
+    TripRecord,
+)
 
 
 class TripJournalTests(unittest.TestCase):

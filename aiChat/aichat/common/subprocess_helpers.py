@@ -1,6 +1,7 @@
 """Shared options for subprocesses that should run without a console window."""
 
 import subprocess
+
 from aichat.paths import INSTALL_ROOT
 
 

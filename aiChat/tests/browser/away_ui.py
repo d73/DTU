@@ -6,9 +6,8 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
-
 from agent_pill_order import free_ports, heartbeat, register, server
+from playwright.sync_api import expect, sync_playwright
 from toolbar_reorder import DEFAULT_ORDER, drag_before, wait_for_order
 
 

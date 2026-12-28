@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -12,7 +12,6 @@ from threading import Thread
 from urllib.parse import urlsplit
 
 from playwright.sync_api import TimeoutError, expect, sync_playwright
-
 from side_panels import QuietHandler, mock_chat_routes
 
 NOW = 1_800_000_000
@@ -38,7 +37,7 @@ CONTROL_IDLE_CLOCK = r"""(() => {
 
 
 def timestamp(seconds):
-    return datetime.fromtimestamp(seconds, timezone.utc)
+    return datetime.fromtimestamp(seconds, UTC)
 
 
 def check_board(page, url, mode, width, screenshots):

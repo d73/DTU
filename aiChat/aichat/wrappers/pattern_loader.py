@@ -8,9 +8,9 @@ import sys
 import time
 from pathlib import Path
 
-from aichat.paths import INSTALL_ROOT
-
 import regex
+
+from aichat.paths import INSTALL_ROOT
 from aichat.wrappers import screen_state
 
 ROOT = INSTALL_ROOT / 'patterns'

@@ -24,9 +24,9 @@ import sys
 import tomllib
 from pathlib import Path
 
-from aichat.paths import INSTALL_ROOT
 from aichat.common.role_labels import validate_role_groups
 from aichat.common.web_ports import WebPortStore
+from aichat.paths import INSTALL_ROOT
 
 ROOT = INSTALL_ROOT
 LAYOUT_MARKER = Path("config/.layout-authority")

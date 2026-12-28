@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "http://127.0.0.1:8121"
 FAILED_TEXT = "#all Keep Unicode café\n#invalid Unrecognized"

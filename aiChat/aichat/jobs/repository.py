@@ -4,14 +4,18 @@ import threading
 import time
 import uuid
 from abc import abstractmethod
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
 
-from aichat.common.channel_names import SYSTEM_READ_ONLY, is_system_channel, normalize_channel_name
+from aichat.common.channel_names import (
+    SYSTEM_READ_ONLY,
+    is_system_channel,
+    normalize_channel_name,
+)
 from aichat.common.decision_cards import ordinary_decision
 from aichat.common.listeners import Listeners
 from aichat.common.rotation import (
