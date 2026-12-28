@@ -50,7 +50,7 @@ class BuilderLaunchTests(unittest.TestCase):
             env = {**os.environ, "TERMGRID_PYTHONW": str(Path(sys.executable).with_name("pythonw.exe"))}
             env.pop("PYTHONPATH", None)
             marker = root / "opened"
-            for command in (["team-builder.bat"], ["start.bat", "--team-builder"]):
+            for command in ([r".\team-builder.bat"], [r".\start.bat", "--team-builder"]):
                 result = subprocess.run(
                     [os.environ["COMSPEC"], "/d", "/c", *command], cwd=root, env=env,
                     creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=20,
