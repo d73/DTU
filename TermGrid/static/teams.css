@@ -60,7 +60,6 @@ nav,footer,.row,.person,.tools,.node,.tag{display:flex;align-items:center;gap:12
 .tag:before{content:"";background:currentColor;border-radius:50%;width:7px;height:7px}
 .wrap{margin:auto;--article-inset:32px}
 .wrap>.row>.tools:has([data-do=manage]){margin-left:auto;padding-right:calc(var(--article-inset) + 1px);justify-content:flex-end}
-.team-entry [data-do=deploy],.team-entry [data-do=stop]{margin-left:auto}
 .row{justify-content:space-between;flex-wrap:wrap}
 .row.roster-header{align-items:flex-start}
 .roster-header>div:first-child{flex:1 1 240px}
@@ -126,12 +125,10 @@ td .person{gap:6px}
 [role=alert]:empty{display:none}
 .team-entry{overflow-wrap:anywhere;container-type:inline-size}
 .team-entry>div:first-child{flex:1;min-width:0}
-.team-entry .tools{width:390px;max-width:100%}
-@container (max-width:540px){.team-entry .tools{width:100%}}
-.team-entry .tools{gap:8px}
-/* Match the transparent Rename button's border and left padding. */
-.team-entry .tag:has(+ [data-do=stop]){margin-left:15px}
-.team-entry [data-do=delete]{color:var(--danger)}
+.team-entry .tools{gap:20px}
+.team-entry :is([data-do=stop],[data-do=deploy]) path{fill:currentColor}
+.team-entry button[aria-pressed=true]{opacity:1}
+.team-entry [data-do=delete]:hover{color:var(--danger)}
 button.team-icon{display:inline-grid;place-items:center;width:40px;height:40px;padding:0}
 .summary{padding:12px 0;border-bottom:1px solid var(--line)}
 .seats{grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:15px}

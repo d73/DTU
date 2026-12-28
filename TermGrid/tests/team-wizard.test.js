@@ -210,10 +210,14 @@ test('saved teams and launch controls omit project actions and labels', () => {
 test('the saved team list offers stop and switch in the current window', () => {
   const state = wizard(candidate(trio()).directory);
   state.activeTeam = 'Second';
-  assert.match(list(state), /Deploy/);
+  assert.match(list(state), /Delete Trio/);
+  assert.match(list(state), /Deploy Trio/);
+  assert.doesNotMatch(list(state), /Rename|aria-pressed="true"|data-do="stop"/);
   state.activeTeam = 'Trio';
   assert.match(list(state), /Stop team/);
   assert.match(list(state), /Running here/);
+  assert.match(list(state), /data-do="deploy"[^>]*disabled aria-pressed="true"/);
+  assert.doesNotMatch(list(state), /data-do="delete"/);
   assert.doesNotMatch(list(state), /Open team controls|Open running team/);
 });
 

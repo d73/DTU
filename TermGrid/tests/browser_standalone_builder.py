@@ -48,7 +48,7 @@ def exercise(url, profile):
             alpha = wizard.locator(".team-entry").filter(has_text="Alpha")
             alpha.get_by_text("Running", exact=True).wait_for()
             page.unroute("**/api/teams/status", running)
-            alpha.get_by_role("button", name="Rename Alpha").wait_for()
+            alpha.get_by_role("button", name="Delete Alpha").wait_for()
             with page.expect_response("**/api/teams"):
                 click("Refresh")
             page.evaluate("window.chrome.webview = {postMessage: msg => window.exitRequest = msg}")
@@ -119,18 +119,16 @@ def exercise(url, profile):
                 if (!root.querySelector('[aria-label="Deploy Alpha"]') ||
                     root.querySelector('[aria-label="Deploy Beta"]')) throw Error('Incorrect deployment controls');
             }""")
-            page.once("dialog", lambda dialog: dialog.accept("Renamed"))
-            click("Rename Alpha")
             with page.expect_response("**/api/teams/deploy") as response:
-                click("Deploy Renamed")
+                click("Deploy Alpha")
             assert response.value.ok, response.value.text()
             assert response.value.request.post_data_json["chatFirst"] is True
             assert not page.locator("dialog.projects").count()
             page.once("dialog", lambda dialog: dialog.dismiss())
-            click("Delete Renamed")
+            click("Delete Alpha")
             page.once("dialog", lambda dialog: dialog.accept())
-            click("Delete Renamed")
-            page.get_by_role("button", name="Deploy Renamed").wait_for(state="detached")
+            click("Delete Alpha")
+            page.get_by_role("button", name="Deploy Alpha").wait_for(state="detached")
             assert not errors, errors
             page.evaluate("""async () => {
                 const {initialState, draftData, draftKey} = await import('/static/team-model.js');
@@ -264,9 +262,9 @@ def main():
             deploy.assert_called_once()
             command, _, env = deploy.call_args.args
             assert env["DTU_DEPLOY_PROJECT"] == "null"
-            assert command == ["DTU.exe", "--deploy", "Renamed"]
+            assert command == ["DTU.exe", "--deploy", "Alpha"]
             assert env["DTU_CHAT_FIRST"] == "0"
-            profiles = list((root.parent / "profiles").glob("Renamed */TermGrid/start.jsonc"))
+            profiles = list((root.parent / "profiles").glob("Alpha */TermGrid/start.jsonc"))
             assert len(profiles) == 1 and ".deleted_" in profiles[0].parents[1].name
 
 

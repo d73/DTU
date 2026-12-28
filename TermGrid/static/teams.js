@@ -194,15 +194,10 @@ export async function openTeams(transport, build, panel = null) {
       case 'manage':
         if (!state.dirty || confirm('Discard unsaved team changes?')) await reopen();
         return;
-      case 'rename':
       case 'delete': {
         const team = state.saved[i];
         const body = { team, action, revision: state.revision };
-        if (action === 'rename') {
-          const name = prompt('Rename ' + team + ' to', team);
-          if (name === null || name.trim() === team) return;
-          body.newName = name.trim();
-        } else if (!confirm('Delete ' + team + ' and unlink its folders? The profile folder, including chat data, will be permanently deleted after 7 days. Agent records, workspaces and linked folders will be kept.')) return;
+        if (!confirm('Delete ' + team + ' and unlink its folders? The profile folder, including chat data, will be permanently deleted after 7 days. Agent records, workspaces and linked folders will be kept.')) return;
         await post('/manage', body);
         await reopen();
         return;

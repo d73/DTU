@@ -63,28 +63,28 @@ async function reviewStop({ dialog, request }, activeTeam, incoming, chatFirst) 
   return result ? { ...payload, confirm: result } : null;
 }
 
-function launchControls(name, index, activeTeam, allOnLeave, standalone) {
-  const running = activeTeam === name;
-  if (running && standalone) return '<span class="tag">Running</span>';
-  if (running) return '<span class="tag">Running here</span>' + button('stop', 'Stop team');
-  if (allOnLeave) return '<small>All members on leave</small>';
-  return button('deploy', 'Deploy', 'primary', `data-index="${index}" aria-label="Deploy ${esc(name)}"`);
-}
-
 export function list({ draft, saved, directory, activeTeam, activeTeams = [activeTeam], recoveryTeams = [], standalone }) {
   function teamRow(name, index) {
     const { members } = directory.teams[name];
     const count = Object.keys(members).length;
     const allOnLeave = Object.keys(members).every(agent => directory.agents[agent].status === 'on_leave');
     const label = esc(name);
-    const edit = button('edit', 'Edit', '', `data-index="${index}" aria-label="Edit ${label}"`);
-    const running = activeTeams.includes(name);
-    const manage = running ? '' : ['Rename', 'Delete'].map(action =>
-      button(action.toLowerCase(), action, 'quiet', `data-index="${index}" aria-label="${action} ${label}"`)).join('');
+    const running = activeTeam === name || activeTeams.includes(name);
+    const recovery = recoveryTeams.includes(name);
+    const canStop = !standalone && activeTeam === name && !recovery;
+    const attrs = 'data-index="' + index + '"';
+    const edit = iconButton('edit', 'Edit ' + name, 'M4 16 16 4l4 4L8 20l-5 1zM14 6l4 4', '', attrs);
+    const middle = running
+      ? iconButton('stop', canStop ? 'Stop team' : 'Stop unavailable here', 'M5 5h14v14H5z', '', canStop ? '' : 'disabled')
+      : iconButton('delete', 'Delete ' + name, 'M3 6h18M9 3h6M5 9l1 12h12l1-12M10 10v7M14 10v7', '', attrs);
+    const run = iconButton('deploy', running ? 'Running ' + name : 'Deploy ' + name, 'M6 4l13 8-13 8z',
+      running ? 'primary' : '', attrs + (running ? ' disabled aria-pressed="true"' : recovery || allOnLeave ? ' disabled' : ''));
+    const status = recovery ? '<small>Verify this team’s previous shutdown</small>' :
+      running ? '<span class="tag">' + (canStop ? 'Running here' : 'Running') + '</span>' :
+      allOnLeave ? '<small>All members on leave</small>' : '';
     return `<div class="row summary team-entry" data-inspect-team="${label}">
-      <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p></div>
-      <div class="tools">${edit}${manage}${recoveryTeams.includes(name) ? '<small>Verify this team’s previous shutdown</small>' :
-        running && name !== activeTeam ? '<span class="tag">Running</span>' : launchControls(name, index, activeTeam, allOnLeave, standalone)}</div>
+      <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p>${status}</div>
+      <div class="tools">${edit}${middle}${run}</div>
     </div>`;
   }
   const create = iconButton('new', 'Create team', 'M12 5v14M5 12h14', 'primary');
