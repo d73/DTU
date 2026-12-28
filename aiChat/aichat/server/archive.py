@@ -3,14 +3,18 @@
 import hashlib
 import io
 import json
+import math
 import re
 import time
 import uuid
 import zipfile
+import zlib
+from lzma import LZMAError
 from collections.abc import Callable
 
 from aichat.common.channel_names import is_system_channel, normalize_channel_name
 from aichat.common.rotation import history_maintenance_lock as _import_lock
+from aichat.server.summaries import valid_summary_text
 from aichat.server.system_events import SYSTEM_EVENT_UID_PREFIX
 
 SCHEMA_VERSION = 1
@@ -42,6 +46,32 @@ def _job_archive_order(job: dict) -> int:
         return 0
 
 
+def _valid_timestamp(value) -> bool:
+    return (value is None
+            or type(value) is int and -(2**63) <= value < 2**63
+            or isinstance(value, float) and math.isfinite(value))
+
+
+def _valid_message(record) -> bool:
+    return (isinstance(record, dict)
+            and all(isinstance(record.get(key, ""), str) for key in ("sender", "text", "type"))
+            and all(record.get(key) is None or isinstance(record[key], str)
+                    for key in ("uid", "reply_to_uid"))
+            and _valid_timestamp(record.get("timestamp")))
+
+
+def _valid_job(job) -> bool:
+    if not isinstance(job, dict):
+        return False
+    history = job.get("messages", [])
+    return (isinstance(history, list) and all(_valid_message(msg) for msg in history)
+            and all(isinstance(job.get(key, ""), str) for key in ("title", "type", "created_by"))
+            and all(job.get(key) is None or isinstance(job[key], str)
+                    for key in ("uid", "body", "assignee", "status"))
+            and _valid_timestamp(job.get("created_at"))
+            and _valid_timestamp(job.get("updated_at")))
+
+
 def _fingerprint(record: dict) -> str:
     """Deterministic fingerprint for legacy records without uid."""
     # Use fields that exist on the record type (messages vs jobs vs rules)
@@ -52,7 +82,16 @@ def _fingerprint(record: dict) -> str:
         record.get("channel", ""),
         record.get("body", ""),
     ]
-    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+    # Preserve legacy string fingerprints even when optional fields are null.
+    payload = "|".join(part if isinstance(part, str) else "" for part in parts)
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def _job_message_uid(message: dict) -> str:
+    if message.get("uid"):
+        return message["uid"]
+    payload = f"{message.get('sender', '')}|{message.get('text', '')}|{message.get('timestamp', '')}"
+    return "fp-" + hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
 def _ensure_uid(record: dict) -> str:
@@ -97,9 +136,7 @@ def _export_jobs(jobs_list, message_uids) -> list[dict]:
         exported_msgs = []
         for jm in ej.get("messages", []):
             ejm = dict(jm)
-            ejm["uid"] = jm.get("uid") or "fp-" + hashlib.sha256(
-                f"{jm.get('sender', '')}|{jm.get('text', '')}|{jm.get('timestamp', '')}".encode()
-            ).hexdigest()[:16]
+            ejm["uid"] = _job_message_uid(jm)
             exported_msgs.append(ejm)
         ej["messages"] = exported_msgs
         for local_field, uid_field in (("anchor_msg_id", "anchor_message_uid"),
@@ -194,34 +231,41 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
                summary_store, channel_list, max_channels, can_restore_jobs, browser_authorized):
     warnings = []
 
-    # Validate zip
+    # Read all recognized members before merging. A late CRC failure must
+    # not leave an earlier section committed without an import report.
+    names = ("manifest.json", "jobs.json", "messages.jsonl", "rules.json", "summaries.json")
     try:
-        zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
-    except zipfile.BadZipFile:
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+            total_size = sum(info.file_size for info in zf.infolist())
+            if total_size > MAX_IMPORT_SIZE:
+                return {"ok": False, "error": (
+                    f"archive too large ({total_size // 1024 // 1024}MB, "
+                    f"limit {MAX_IMPORT_SIZE // 1024 // 1024}MB)"
+                )}
+            available = set(zf.namelist())
+            sections = {name: zf.read(name) for name in names if name in available}
+    except (zipfile.BadZipFile, RuntimeError, EOFError, OSError, ValueError, zlib.error, LZMAError):
         return {"ok": False, "error": "invalid zip archive"}
 
-    # Check total uncompressed size
-    total_size = sum(info.file_size for info in zf.infolist())
-    if total_size > MAX_IMPORT_SIZE:
-        return {"ok": False, "error": f"archive too large ({total_size // 1024 // 1024}MB, limit {MAX_IMPORT_SIZE // 1024 // 1024}MB)"}
-
     # Read manifest
-    if "manifest.json" not in zf.namelist():
+    if "manifest.json" not in sections:
         return {"ok": False, "error": "missing manifest.json"}
 
     try:
-        manifest = json.loads(zf.read("manifest.json"))
-    except (json.JSONDecodeError, KeyError):
+        manifest = json.loads(sections.pop("manifest.json"))
+    except (ValueError, RecursionError):
         return {"ok": False, "error": "corrupt manifest.json"}
 
+    if not isinstance(manifest, dict) or type(manifest.get("schema_version", 0)) is not int:
+        return {"ok": False, "error": "invalid manifest.json"}
     if manifest.get("schema_version", 0) > SCHEMA_VERSION:
         return {"ok": False, "error": f"unsupported archive schema_version: {manifest.get('schema_version')}. Update aiChat to import this archive."}
 
     imported_jobs = []
-    if "jobs.json" in zf.namelist():
+    if "jobs.json" in sections:
         try:
-            imported_jobs = json.loads(zf.read("jobs.json"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
+            imported_jobs = json.loads(sections.pop("jobs.json"))
+        except (ValueError, RecursionError):
             warnings.append("jobs.json was malformed; skipped")
         if not isinstance(imported_jobs, list):
             return {"ok": False, "error": "jobs.json must contain an array of Job records"}
@@ -231,7 +275,7 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
     if imported_jobs:
         if can_restore_jobs is None or not can_restore_jobs():
             raise ArchiveImportDenied("Local operator session required to restore Jobs.")
-        if any(not isinstance(job, dict) for job in imported_jobs):
+        if not all(_valid_job(job) for job in imported_jobs):
             return {"ok": False, "error": "jobs.json must contain an array of Job records"}
     elif not browser_authorized:
         raise ArchiveImportDenied("Browser session required to import an archive without Jobs")
@@ -294,18 +338,20 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
     imported_uid_to_local_id = {}  # archive uid → new local id
     pending_replies = []  # (new_local_id, reply_to_uid)
     pending_sources = []
-    if "messages.jsonl" in zf.namelist():
-        raw = zf.read("messages.jsonl").decode("utf-8", errors="replace")
+    if "messages.jsonl" in sections:
+        raw = sections.pop("messages.jsonl").decode("utf-8", errors="replace")
         for line in raw.strip().split("\n"):
             line = line.strip()
             if not line:
                 continue
             try:
                 msg = json.loads(line)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
+                msg = None
+            if not _valid_message(msg):
                 msg_report["skipped"] += 1
                 continue
-            msg_uid = msg.get("uid") or "fp-" + _fingerprint(msg)
+            msg_uid = _ensure_uid(msg)
             # Archive inputs cannot claim the trusted UID namespace or event provenance.
             if isinstance(msg_uid, str) and msg_uid.startswith(SYSTEM_EVENT_UID_PREFIX):
                 msg_uid = "archive-" + msg_uid
@@ -375,11 +421,11 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
     # --- Import jobs (Issue #3: preserve status, timestamps, job message identity) ---
     job_report = {"created": 0, "updated": 0, "messages_created": 0, "duplicates": 0, "conflicts": 0}
     _job_id_remap = {}  # old numeric job_id → new local job_id
-    if "jobs.json" in zf.namelist() and jobs_store:
+    if imported_jobs and jobs_store:
         # New Jobs get the next local rank in their status. Create the lowest
         # archived ranks first to restore their order without reordering local Jobs.
         for job in sorted(imported_jobs, key=_job_archive_order):
-            job_uid = job.get("uid") or "fp-" + _fingerprint(job)
+            job_uid = _ensure_uid(job)
             old_id = job.get("id")
             if job_uid in existing_job_ids:
                 if type(old_id) is int:
@@ -432,9 +478,7 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
                 continue
             # Import job messages with preserved identity
             for jm in job.get("messages", []):
-                jm_uid = jm.get("uid") or "fp-" + hashlib.sha256(
-                    f"{jm.get('sender', '')}|{jm.get('text', '')}|{jm.get('timestamp', '')}".encode()
-                ).hexdigest()[:16]
+                jm_uid = _job_message_uid(jm)
                 jobs_store.add_message(
                     job_id=new_job["id"],
                     sender=jm.get("sender", "unknown"),
@@ -490,10 +534,10 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
 
     # --- Import rules ---
     rule_report = {"created": 0, "duplicates": 0, "conflicts": 0}
-    if "rules.json" in zf.namelist() and rules_store:
+    if "rules.json" in sections and rules_store:
         try:
-            imported_rules = json.loads(zf.read("rules.json"))
-        except json.JSONDecodeError:
+            imported_rules = json.loads(sections.pop("rules.json"))
+        except (ValueError, RecursionError):
             imported_rules = []
             warnings.append("rules.json was malformed; skipped")
         if not isinstance(imported_rules, list):
@@ -519,13 +563,23 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
 
     # --- Import summaries (Issue #4: resolve channels properly) ---
     summary_report = {"created": 0, "updated": 0, "skipped": 0}
-    if "summaries.json" in zf.namelist() and summary_store:
+    if "summaries.json" in sections and summary_store:
         try:
-            imported_summaries = json.loads(zf.read("summaries.json"))
-        except json.JSONDecodeError:
+            imported_summaries = json.loads(sections.pop("summaries.json"))
+        except (ValueError, RecursionError):
             imported_summaries = []
             warnings.append("summaries.json was malformed; skipped")
+        if not isinstance(imported_summaries, list):
+            warnings.append("summaries.json was not a list; skipped")
+            imported_summaries = []
         for summary in imported_summaries:
+            if (not isinstance(summary, dict)
+                    or not valid_summary_text(summary.get("text"))
+                    or not isinstance(summary.get("author", "import"), str)
+                    or (summary.get("uid") is not None and not isinstance(summary["uid"], str))
+                    or not _valid_timestamp(summary.get("updated_at"))):
+                summary_report["skipped"] += 1
+                continue
             raw_channel = summary.get("channel", "")
             if not raw_channel:
                 summary_report["skipped"] += 1
@@ -537,30 +591,11 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
                 summary_report["skipped"] += 1
                 warnings.append(f"summary for '{raw_channel}' skipped (channel unavailable)")
                 continue
-            existing = summary_store.get(channel)
-            s_uid = summary.get("uid")
-            s_updated = summary.get("updated_at")
-            if existing:
-                if (s_updated or 0) > existing.get("updated_at", 0):
-                    summary_store.write(
-                        channel=channel,
-                        text=summary.get("text", ""),
-                        author=summary.get("author", "import"),
-                        uid=s_uid,
-                        updated_at=s_updated,
-                    )
-                    summary_report["updated"] += 1
-                else:
-                    summary_report["skipped"] += 1
-            else:
-                summary_store.write(
-                    channel=channel,
-                    text=summary.get("text", ""),
-                    author=summary.get("author", "import"),
-                    uid=s_uid,
-                    updated_at=s_updated,
-                )
-                summary_report["created"] += 1
+            outcome = summary_store.merge_archive(
+                channel, summary["text"], summary.get("author", "import"),
+                summary.get("uid"), summary.get("updated_at"),
+            )
+            summary_report[outcome] += 1
     report["sections"]["summaries"] = summary_report
 
     return report

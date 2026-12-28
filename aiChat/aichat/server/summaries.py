@@ -44,6 +44,10 @@ class _SummaryFile:
         )
 
 
+def valid_summary_text(text: object) -> bool:
+    return isinstance(text, str) and 0 < len(text.strip()) <= MAX_CHARS
+
+
 class SummaryStore:
     def __init__(self, path: str):
         self._file = _SummaryFile(path)
@@ -68,20 +72,36 @@ class SummaryStore:
         uid: str | None = None,
         updated_at: float | None = None,
     ) -> dict | None:
-        text = text.strip()
-        if not text or len(text) > MAX_CHARS:
+        if not valid_summary_text(text):
             return None
         with self._lock:
-            entry = {
-                "uid": uid or str(uuid.uuid4()),
-                "text": text,
-                "author": author,
-                "updated_at": updated_at if updated_at is not None else time.time(),
-                "message_id": message_id,
-            }
-            self._summaries[channel] = entry
-            self._file.save(self._summaries)
-            return dict(entry)
+            return self._write_locked(channel, text, author, message_id, uid, updated_at)
+
+    def merge_archive(self, channel: str, text: str, author: str,
+                      uid: str | None, updated_at: float | None) -> str:
+        """Compare and replace under one lock so a newer live write wins."""
+        if not valid_summary_text(text):
+            return "skipped"
+        with self._lock:
+            existing = self._summaries.get(channel)
+            if existing:
+                previous = existing.get("updated_at", 0)
+                if not isinstance(previous, (int, float)) or (updated_at or 0) <= previous:
+                    return "skipped"
+            self._write_locked(channel, text, author, 0, uid, updated_at)
+            return "updated" if existing else "created"
+
+    def _write_locked(self, channel, text, author, message_id, uid, updated_at):
+        entry = {
+            "uid": uid or str(uuid.uuid4()),
+            "text": text.strip(),
+            "author": author,
+            "updated_at": updated_at if updated_at is not None else time.time(),
+            "message_id": message_id,
+        }
+        self._summaries[channel] = entry
+        self._file.save(self._summaries)
+        return dict(entry)
 
     def delete(self, channel: str) -> bool:
         with self._lock:

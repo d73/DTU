@@ -118,6 +118,86 @@ class ArchiveRoundTripTests(unittest.TestCase):
         self.source_store, self.source_jobs, self.source_rules, self.source_summaries = make_stores(self.root / "source")
         self.target_store, self.target_jobs, self.target_rules, self.target_summaries = make_stores(self.root / "target")
 
+    def import_sections(self, channels, **sections):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as output:
+            sections.setdefault("manifest.json", {"schema_version": archive.SCHEMA_VERSION})
+            for name, value in sections.items():
+                output.writestr(name, value if isinstance(value, bytes) else json.dumps(value))
+        return archive.import_archive(
+            data.getvalue(), self.target_store, self.target_jobs, self.target_rules,
+            self.target_summaries, channels, can_restore_jobs=lambda: True,
+        )
+
+    def test_invalid_manifest_returns_an_import_error(self):
+        for manifest in ([], {"schema_version": "1"}, b"\xff"):
+            with self.subTest(manifest=manifest):
+                result = self.import_sections(["general"], **{"manifest.json": manifest})
+                self.assertFalse(result["ok"])
+                self.assertIn("manifest.json", result["error"])
+
+    def test_invalid_job_history_rejected_before_any_merge(self):
+        for history in (None, [None], [{"text": 42}]):
+            with self.subTest(history=history):
+                channels = ["general"]
+                result = self.import_sections(channels, **{
+                    "messages.jsonl": {"channel": "planning", "text": "first"},
+                    "jobs.json": [{"title": "partial", "messages": history}],
+                })
+                self.assertFalse(result["ok"])
+                self.assertIn("jobs.json", result["error"])
+                self.assertEqual(channels, ["general"])
+                self.assertEqual(self.target_store.get_recent(), [])
+                self.assertEqual(self.target_jobs.list_all(), [])
+
+    def test_invalid_chat_records_do_not_interrupt_bulk_flush(self):
+        records = [{"text": "first"}, None, {"uid": [1]}, {"reply_to_uid": {}},
+                   {"timestamp": 10**30}, {"text": "last"}]
+        result = self.import_sections(["general"], **{
+            "messages.jsonl": b"\n".join(json.dumps(row).encode() for row in records),
+        })
+        self.assertEqual(result["sections"]["messages"]["skipped"], 4)
+        loaded = MessageStore(str(self.root / "target" / "messages.jsonl"))
+        self.assertEqual([row["text"] for row in loaded.get_recent()], ["first", "last"])
+
+    def test_invalid_summaries_do_not_create_channels_or_inflate_counts(self):
+        channels = ["general"]
+        result = self.import_sections(channels, **{
+            "summaries.json": [{"channel": "empty", "text": " "}, None,
+                               {"channel": "general", "text": "saved", "updated_at": 5},
+                               {"channel": "general", "text": "bad", "updated_at": "6"}],
+            "rules.json": b"\xff",
+        })
+        self.assertEqual(channels, ["general"])
+        self.assertEqual(result["sections"]["summaries"], {"created": 1, "updated": 0, "skipped": 3})
+        self.assertEqual(self.target_summaries.get("general")["text"], "saved")
+        self.assertIn("rules.json was malformed; skipped", result["warnings"])
+
+    def test_summary_merge_keeps_newest_value_across_reload(self):
+        self.target_summaries.write("general", "original", "worker", updated_at=3)
+        records = [{"channel": "general", "text": text, "updated_at": stamp}
+                   for text, stamp in [("new", 4), ("equal", 4), ("older", 2)]]
+        result = self.import_sections(["general"], **{"summaries.json": records})
+        self.assertEqual(result["sections"]["summaries"], {"created": 0, "updated": 1, "skipped": 2})
+        loaded = SummaryStore(self.root / "target" / "summaries.json")
+        self.assertEqual(loaded.get("general")["text"], "new")
+
+    def test_corrupt_late_zip_member_rejected_before_messages_are_added(self):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as output:
+            output.writestr("manifest.json", "{}")
+            output.writestr("messages.jsonl", '{"text": "first", "channel": "planning"}')
+            output.writestr("summaries.json", '[{"text": "original"}]')
+        damaged = data.getvalue().replace(b"original", b"modified")
+        channels = ["general"]
+        result = archive.import_archive(
+            damaged, self.target_store, self.target_jobs, self.target_rules,
+            self.target_summaries, channels,
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(channels, ["general"])
+        self.assertEqual(self.target_store.get_recent(), [])
+
     def test_round_trip_preserves_distinct_expanded_channel_names(self):
         long_name = 'x' * 99 + 'z'
         names = ['.config', 'release.v2', 'release_v2', 'release-v2', long_name, 'legacy-' + 'y' * 22]
