@@ -8,9 +8,11 @@ import socket
 import subprocess
 import sys
 import time
+from collections import deque
 from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Thread
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -32,14 +34,17 @@ def server(directory, ports, *, root=None):
     root = ROOT if root is None else root
     web, http = ports
     url = f"http://127.0.0.1:{web}"
-    log_path = directory / "server.log"
-    with log_path.open("w", encoding="utf-8") as log:
-        process = subprocess.Popen([
-            sys.executable, str(root / "scripts/run.py"), "--port", str(web),
-            "--mcp-http-port", str(http),
-            "--data-dir", str(directory / "data"), "--upload-dir", str(directory / "uploads"),
-        ], cwd=root, stdout=log, stderr=subprocess.STDOUT,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    # A Windows venv launches a child interpreter. Drain its output to EOF
+    # before removing the fixture, even if the launcher exits first.
+    output = deque(maxlen=200)
+    with subprocess.Popen([
+        sys.executable, str(root / "scripts/run.py"), "--port", str(web),
+        "--mcp-http-port", str(http),
+        "--data-dir", str(directory / "data"), "--upload-dir", str(directory / "uploads"),
+    ], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+        reader = Thread(target=output.extend, args=(process.stdout,), daemon=True)
+        reader.start()
         try:
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline and process.poll() is None:
@@ -49,7 +54,7 @@ def server(directory, ports, *, root=None):
                 except (URLError, TimeoutError):
                     time.sleep(0.1)
             else:
-                raise RuntimeError(log_path.read_text(encoding="utf-8"))
+                raise RuntimeError("Server startup failed: " + "".join(tuple(output)))
             yield url
         finally:
             if process.poll() is None:
@@ -65,6 +70,9 @@ def server(directory, ports, *, root=None):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=8)
+            reader.join(timeout=8)
+            if reader.is_alive():
+                raise RuntimeError("Server output stream remained open after shutdown")
 
 
 def post(url, route, payload, headers=None):

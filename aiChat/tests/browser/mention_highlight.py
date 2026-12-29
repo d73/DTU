@@ -123,7 +123,11 @@ def check_highlights(page, url, screenshots):
         assert storage() == mode
 
     def dimensions(bubble):
-        return bubble.evaluate("el => { const {width, height} = el.getBoundingClientRect(); return [width, height]; }")
+        # Compare at Chromium layout precision, not floating point viewport noise.
+        return bubble.evaluate("""el => {
+            const {width, height} = el.getBoundingClientRect();
+            return [width, height].map(value => Math.round(value * 64) / 64);
+        }""")
 
     open_settings()
     expect(mention).to_have_value("highlight")
