@@ -120,6 +120,16 @@ class WebSecurityHttpTests(LocalServerTestCase):
         match = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', index.text)
         self.assertIsNotNone(match)
         browser = {"X-Session-Token": match[1]}
+        for headers in ({}, browser):
+            response = self.client.post(origin + "/api/heartbeat/unknown-visitor", headers=headers)
+            self.assertEqual(response.status_code, 403)
+        agent = self.client.post(origin + "/api/register", json={"base": "codex"}).json()
+        heartbeat = origin + "/api/heartbeat/" + agent["name"]
+        self.assertEqual(self.client.post(heartbeat).status_code, 403)
+        self.assertEqual(self.client.post(heartbeat, headers={"X-Agent-Token": "stale"}).status_code, 409)
+        valid = self.client.post(heartbeat, headers={"Authorization": "Bearer " + agent["token"]})
+        self.assertEqual(valid.status_code, 200)
+        self.assertEqual(valid.json()["name"], agent["name"])
         uploads = self.temp / "web-security-uploads"
         uploads.mkdir(exist_ok=True)
         (uploads / "fixture.png").write_bytes(b"image fixture")

@@ -220,6 +220,15 @@ class AppAuthEndpointTests(unittest.TestCase):
             asyncio.run(app._handle_new_message({**message, "sender_kind": "human"}))
             self.assertFalse(router.is_paused("ops"))
 
+    def test_tokenless_heartbeat_cannot_update_presence_for_any_name(self):
+        registered = self.registry.register("claude")
+        for name in ("unknown-visitor", registered["name"]):
+            with self.subTest(name=name), mock.patch.object(mcp_bridge, "presence") as presence:
+                request = FakeRequest(body={"active": True, "needs_input": True})
+                response = asyncio.run(app.heartbeat(name, request))
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(presence.mock_calls, [])
+
     def test_heartbeat_requires_valid_token_for_registered_agent(self):
         inst = self.registry.register("claude")
 

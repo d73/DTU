@@ -332,14 +332,12 @@ class IdentityHandlers:
         """
         from aichat.server import mcp_bridge
         auth_inst = self.resolve_authenticated_agent(request)
-        presented_token = self.extract_agent_token(request)
-        if presented_token and not auth_inst:
-            return error_response("stale_session", 409)
-        registry = self.get_registry()
-        if registry and registry.is_agent_family(agent_name) and not auth_inst:
+        if not auth_inst:
+            if self.extract_agent_token(request):
+                return error_response("stale_session", 409)
             return error_response("authenticated agent session required", 403)
 
-        current_name = auth_inst["name"] if auth_inst else agent_name
+        current_name = auth_inst["name"]
         try:
             body = await request.json()
         except ValueError as exc:
@@ -356,7 +354,7 @@ class IdentityHandlers:
         runtime_answer = None
         quota_binding = None
         recovery = body.get("mention_recovery")
-        if auth_inst and "managed_status" in body:
+        if "managed_status" in body:
             _activity_changed = mcp_bridge.presence.report_managed_status(current_name, body["managed_status"])
             runtime_answer = self.update_runtime_request(auth_inst, body.get("runtime_request"))
             quota_binding = body.get("quota_binding")
@@ -374,7 +372,7 @@ class IdentityHandlers:
             if mcp_bridge.presence.is_needs_input(current_name) != needs_val:
                 _activity_changed = True
             mcp_bridge.presence.set_needs_input(current_name, needs_val)
-        if (quota_binding and auth_inst and agent_name == current_name
+        if (quota_binding and agent_name == current_name
                 and is_loopback_request(request)
                 and not any(h in request.headers for h in ("origin", "forwarded", "x-forwarded-for"))
                 and (producers := self.get_producers())):
@@ -385,47 +383,46 @@ class IdentityHandlers:
         # Immediately broadcast on activity state change (don't wait for background checker)
         if _activity_changed:
             await self.broadcast_status()
-        if auth_inst and (session_engine := self.get_session_engine()):
+        if session_engine := self.get_session_engine():
             session_engine.retry_pending_wakes(current_name, auth_inst.get("identity_id"))
         # Return canonical name so wrapper can track renames
         resp = {"ok": True, "name": current_name}
         if runtime_answer:
             resp["runtime_answer"] = runtime_answer
-        if auth_inst:
-            resp["pending"] = auth_inst["state"] == "pending"
-            if (not resp["pending"] and (agents := self.get_agents()) and isinstance(recovery, dict)
-                    and recovery.get("identity_id") == auth_inst["identity_id"]):
-                try:
-                    attempts = recovery.get("attempts")
-                    if isinstance(attempts, list):
-                        for attempt in attempts:
-                            if not isinstance(attempt, dict) or type(attempt.get("accepted")) is not bool:
-                                continue
-                            accepted = attempt["accepted"]
-                            message_id = attempt.get("message_id")
-                            keys = attempt.get("receipts")
-                            if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
-                                keys = []
-                            if type(message_id) is int:
-                                agents.mentions.terminal_attempt(
-                                    auth_inst["identity_id"], message_id, accepted,
-                                    receipts=keys,
-                                    final=attempt.get("final") is True,
-                                )
-                            elif keys:
-                                agents.mentions.history.attempt(
-                                    auth_inst["identity_id"], keys, accepted, failed=True,
-                                )
-                    if recovery.get("ready") is True and not agents.quota_pause(auth_inst["identity_id"]):
-                        reserved_id = recovery.get("reserved_id")
-                        resp["mention_wake"] = agents.mentions.claim(
-                            auth_inst["identity_id"], self.get_store().get_by_id,
-                            reserved_id=reserved_id if type(reserved_id) is int else None,
-                        )
-                    resp["mention_pending"] = agents.mentions.has_pending_followup(auth_inst["identity_id"])
-                except OSError:
-                    self.logger.exception("Could not update mention recovery state")
-                    return error_response("Mention recovery state could not be saved", 503)
+        resp["pending"] = auth_inst["state"] == "pending"
+        if (not resp["pending"] and (agents := self.get_agents()) and isinstance(recovery, dict)
+                and recovery.get("identity_id") == auth_inst["identity_id"]):
+            try:
+                attempts = recovery.get("attempts")
+                if isinstance(attempts, list):
+                    for attempt in attempts:
+                        if not isinstance(attempt, dict) or type(attempt.get("accepted")) is not bool:
+                            continue
+                        accepted = attempt["accepted"]
+                        message_id = attempt.get("message_id")
+                        keys = attempt.get("receipts")
+                        if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+                            keys = []
+                        if type(message_id) is int:
+                            agents.mentions.terminal_attempt(
+                                auth_inst["identity_id"], message_id, accepted,
+                                receipts=keys,
+                                final=attempt.get("final") is True,
+                            )
+                        elif keys:
+                            agents.mentions.history.attempt(
+                                auth_inst["identity_id"], keys, accepted, failed=True,
+                            )
+                if recovery.get("ready") is True and not agents.quota_pause(auth_inst["identity_id"]):
+                    reserved_id = recovery.get("reserved_id")
+                    resp["mention_wake"] = agents.mentions.claim(
+                        auth_inst["identity_id"], self.get_store().get_by_id,
+                        reserved_id=reserved_id if type(reserved_id) is int else None,
+                    )
+                resp["mention_pending"] = agents.mentions.has_pending_followup(auth_inst["identity_id"])
+            except OSError:
+                self.logger.exception("Could not update mention recovery state")
+                return error_response("Mention recovery state could not be saved", 503)
         return resp
 
 
