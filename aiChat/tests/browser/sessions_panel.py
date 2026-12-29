@@ -4,13 +4,12 @@ import json
 import os
 import re
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-from side_panels import QuietHandler, mock_chat_routes
+from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 
 
 def check_sessions(page, url):
@@ -73,7 +72,10 @@ def check_sessions(page, url):
     page.goto(url)
     username = page.evaluate("username")
     bar = page.locator("#session-bar")
-    expect(bar).to_be_visible()
+    try:
+        expect(bar).to_be_visible()
+    except AssertionError as error:
+        raise AssertionError(f"Sessions startup failed. Page errors: {errors}, requests: {requests}") from error
     expect(bar.locator(".session-phase")).to_have_text("Read (1/2)")
     expect(bar.locator(".session-waiting")).to_have_text("Waiting for codex")
     assert requests == ["templates", "active-all", "active"], requests
@@ -142,7 +144,7 @@ def check_sessions(page, url):
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    server = ThreadingHTTPServer(
+    server = FixtureServer(
         ("127.0.0.1", 0), partial(QuietHandler, directory=str(root)),
     )
     Thread(target=server.serve_forever, daemon=True).start()
