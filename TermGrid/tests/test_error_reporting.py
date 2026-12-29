@@ -25,6 +25,14 @@ class ErrorWrappingTests(unittest.TestCase):
                 self.assertEqual([line for line in lines if len(line) > MAX_ERROR_LINE], ["\t" + location])
                 self.assertEqual("".join(line.removeprefix("\t") for line in lines), detail)
 
+    def test_timestamp_in_prose_is_not_a_source_location(self):
+        for path in ("/var/log/app.log", r"C:\logs\app.log"):
+            with self.subTest(path=path):
+                detail = path + " was rotated " + "after cleanup " * 14 + "at 10:30:00"
+                lines = format_error("Notice", detail).splitlines()[1:]
+                self.assertTrue(all(len(line) <= MAX_ERROR_LINE for line in lines))
+                self.assertEqual("".join(line.removeprefix("\t") for line in lines), detail)
+
     def test_quoted_paths_with_spaces_survive_in_one_message(self):
         path = "C:\\Team Files\\" + "a" * 120
         detail = f"Could not copy '{path}.txt' to \"{path}.bak\""

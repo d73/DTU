@@ -11,7 +11,9 @@ MAX_ERROR_LINE = 119
 _ROOT = r"(?:[A-Za-z]:[\\/]|\\\\|/)"
 _ABSOLUTE_PATH = re.compile(
     rf"""(?<!\S)(?:"{_ROOT}[^"]+"|'{_ROOT}[^']+'|"""
-    rf"{_ROOT}[^:]+:\d+:\d+:?|"
+    # A spaced path needs a separator or extension in its last word. Otherwise
+    # a later clock such as "at 10:30:00" looks like file coordinates.
+    rf"{_ROOT}(?:[^\s:]+|[^:]*[\\/.][^\s:\\/.]+):\d+:\d+:?|"
     rf"(?<=Layout: ){_ROOT}.+|(?<=Working directory: ){_ROOT}.+|"
     rf"{_ROOT}\S+)"
 )
