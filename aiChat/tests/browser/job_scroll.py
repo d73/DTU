@@ -86,6 +86,9 @@ def check(page, url):
         handleServerEvent({ type: 'history_complete', has_more: {} });
     }""", [main_message(i) for i in range(1000, 1080)])
     page.wait_for_function("!historyLoading")
+    # Inbox restoration and opening Jobs each preserve scroll over multiple frames.
+    # Let the first finish before the second captures the inline scroll behavior.
+    page.wait_for_function("document.getElementById('timeline').style.scrollBehavior === ''")
     page.locator("#jobs-toggle").click()
     page.evaluate("""() => {
         agentConfig = {c1: {label: 'Worker One'}, c2: {label: 'Worker Two'}};
@@ -180,16 +183,16 @@ def check(page, url):
             check_arrow(main_jump)
         else:
             expect(main_jump).to_be_hidden()
-    # A pending layout correction can overwrite the initial scroll. Require
-    # the exact offset to survive two frames before appending the unread row.
-    page.wait_for_function("""async () => {
-        const timeline = document.getElementById('timeline');
+    page.locator("#timeline").evaluate("""timeline => {
         window.keepTimelinePosition();
         timeline.scrollTo({ top: 240, behavior: 'instant' });
+    }""")
+    page.wait_for_function("""async () => {
+        const timeline = document.getElementById('timeline');
+        if (timeline.scrollTop !== 240 || window.autoScroll) return false;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         return timeline.scrollTop === 240 && !window.autoScroll;
     }""")
-    page.wait_for_function("!window.autoScroll && document.getElementById('timeline').scrollTop === 240")
     expect(page.locator("#scroll-anchor")).to_be_visible()
     page.evaluate("message => window.appendMessage(message)", main_message(1080, "Main unread message"))
     expect(page.locator("#unread-message-status")).to_have_text("1 unread message")
