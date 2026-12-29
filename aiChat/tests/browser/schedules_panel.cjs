@@ -4,10 +4,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const source = require('./chat-source.cjs');
-const panelCode = source.slice(source.indexOf('function handleScheduleEvent('), source.indexOf('// --- Schedule popover ---'));
-// Shared helper that keeps the five right-hand slide-out panels mutually exclusive.
-const sidePanelCode = source.slice(source.indexOf('// All right-hand slide-out panels'), source.indexOf('function toggleSettings()'));
+const panelCode = fs.readFileSync(path.join(__dirname, '../../static/chat/schedules.js'), 'utf8');
+const sidePanelCode = fs.readFileSync(path.join(__dirname, '../../static/chat/panels.js'), 'utf8');
+const presence = fs.readFileSync(path.join(__dirname, '../../static/presence-ui.js'), 'utf8');
+const headers = fs.readFileSync(path.join(__dirname, '../../static/session-headers.js'), 'utf8');
 
 class Element {
     constructor() { this.children = []; this.dataset = {}; this.attributes = {}; this.className = ''; this.textContent = ''; }
@@ -29,26 +29,30 @@ class Element {
     appendChild(node) { this.append(node); }
     replaceChildren(...nodes) { this.children = nodes; }
     setAttribute(name, value) { this.attributes[name] = value; }
-    focus() { this.focused = true; }
     querySelector(selector) { return this.children.find(child => child.classList.contains(selector.slice(1))); }
 }
 
 function harness() {
-    const ids = Object.fromEntries(['schedules-panel', 'schedules-list', 'schedules-badge', 'schedules-toggle', 'schedules-feedback', 'jobs-panel', 'jobs-toggle', 'rules-panel', 'rules-toggle', 'settings-bar', 'settings-toggle', 'pins-panel', 'pins-toggle'].map(id => [id, new Element()]));
+    const ids = Object.fromEntries(['schedules-panel', 'schedules-list', 'schedules-badge', 'schedules-toggle', 'schedules-feedback', 'inbox-panel', 'inbox-toggle', 'jobs-panel', 'jobs-toggle', 'rules-panel', 'rules-toggle', 'settings-bar', 'settings-toggle', 'pins-panel', 'pins-toggle'].map(id => [id, new Element()]));
     ids['schedules-panel'].className = 'hidden';
-    for (const id of ['jobs-panel', 'rules-panel', 'settings-bar', 'pins-panel']) ids[id].className = '';
     const calls = [];
     const ctx = vm.createContext({
+        setInterval() {},
         document: {
+            addEventListener() {},
             getElementById: id => ids[id],
             createElement: () => new Element(),
             querySelectorAll: () => ids['schedules-list'].children.filter(el => el.classList.contains('schedule-card')),
         },
-        window: { _preserveScroll: fn => fn() },
-        SESSION_TOKEN: 'test-token',
+        window: { _preserveScroll: fn => fn(), __SESSION_TOKEN__: 'test-token' },
+        _helpResizeHandler() {},
         fetch: async (url, options) => { calls.push({ url, ...options }); return { ok: false }; },
     });
-    vm.runInContext('let schedulesList = [];\n' + sidePanelCode + panelCode, ctx);
+    vm.runInContext(headers, ctx);
+    vm.runInContext(presence, ctx);
+    ctx.presenceUi = ctx.window.createPresenceUi({ readAgents: () => ({}) });
+    vm.runInContext(sidePanelCode, ctx);
+    vm.runInContext('let schedulesList = [];\n' + panelCode, ctx);
     const task = (id, extra = {}) => ({ id, prompt: 'Daily summary', targets: ['codex'], channel: 'stocks', daily_at: '08:00', active: true, next_run: Date.now() / 1000 + 3600, ...extra });
     return { ctx, ids, calls, task };
 }
@@ -76,17 +80,20 @@ test('panel toggle and create confirmation expose tasks, with accessible button 
     assert.equal(ids['schedules-toggle'].attributes['aria-expanded'], 'true');
     assert.match(ids['schedules-list'].children[0].textContent, /No scheduled tasks/);
     assert.equal(ids['schedules-feedback'].textContent, 'Scheduled task created.');
-    ctx.toggleSchedulesPanel(false);
+    ctx.toggleSchedulesPanel();
+    assert.equal(ids['schedules-panel'].inert, false);
+    ctx.setSidePanelOpen('inbox');
+    assert.equal(ids['inbox-panel'].inert, false);
     assert.equal(ids['schedules-panel'].classList.contains('hidden'), true);
     assert.equal(ids['schedules-toggle'].attributes['aria-expanded'], 'false');
-    assert.equal(ids['schedules-toggle'].focused, true);
+    assert.equal(ids['schedules-panel'].inert, true);
 });
 
 test('cards retain full prompts, channel, targets, and one-shot timing; countdown refresh preserves controls', () => {
     const { ctx, ids, task } = harness();
     const prompt = '<img src=x onerror=alert(1)> ' + 'Long prompt '.repeat(25);
     ctx.handleScheduleEvent('create', task('once', { prompt, one_shot: true }));
-    ctx.toggleSchedulesPanel(true);
+    ctx.toggleSchedulesPanel();
     const row = ids['schedules-list'].children[0];
     assert.equal(row.querySelector('.schedule-prompt').textContent, prompt);
     assert.equal(row.querySelector('.schedule-targets').textContent, '@codex');
@@ -133,14 +140,14 @@ test('failed actions retain the task and display an error; duplicate clicks are 
     assert.equal(ids['schedules-feedback'].classList.contains('error'), true);
 });
 
-test('closeSidePanels closes every other right-hand panel and clears their active state', () => {
+test('setSidePanelOpen closes every other right-hand panel and clears their active state', () => {
     const { ctx, ids } = harness();
-    for (const name of ['jobs', 'rules', 'settings', 'pins']) ids[name + '-toggle'].className = 'active';
+    for (const name of ['inbox', 'jobs', 'rules', 'settings', 'pins']) ids[name + '-toggle'].className = 'active';
     ids['schedules-panel'].className = '';
-    ctx.closeSidePanels('settings');
+    ctx.setSidePanelOpen('settings');
     assert.equal(ids['settings-bar'].classList.contains('hidden'), false);
     assert.equal(ids['settings-toggle'].classList.contains('active'), true);
-    for (const id of ['jobs-panel', 'rules-panel', 'pins-panel', 'schedules-panel']) assert.equal(ids[id].classList.contains('hidden'), true, id);
-    for (const id of ['jobs-toggle', 'rules-toggle', 'pins-toggle']) assert.equal(ids[id].classList.contains('active'), false, id);
+    for (const id of ['inbox-panel', 'jobs-panel', 'rules-panel', 'pins-panel', 'schedules-panel']) assert.equal(ids[id].classList.contains('hidden'), true, id);
+    for (const id of ['inbox-toggle', 'jobs-toggle', 'rules-toggle', 'pins-toggle']) assert.equal(ids[id].classList.contains('active'), false, id);
     assert.equal(ids['schedules-toggle'].attributes['aria-expanded'], 'false');
 });

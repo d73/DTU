@@ -1,13 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 
-const source = require('./chat-source.cjs');
-function between(from, to) {
-    return source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
-}
+const fs = require('node:fs');
+const path = require('node:path');
 
 const rename = {
     type: 'channel_renamed', old_name: 'work', new_name: 'renamed',
@@ -16,40 +12,38 @@ const rename = {
 
 function passiveTab(historyLoading) {
     const activity = [];
-    const mentionRenames = [];
     const message = { dataset: { channel: 'work' } };
     const tab = vm.createContext({
         historyLoading, pendingLiveEvents: [], earlierHistory: { work: true },
         activeChannel: 'work', channelList: ['general', 'work'], channelUnread: { work: 2 },
-        composer: { mentions: { renameChannel: (...names) => mentionRenames.push(names) } }, lastMessageDates: {}, pendingChannelSwitch: null,
+        lastMessageDates: {},
         document: { getElementById: () => ({ children: [message] }) },
         window: {
-            HeaderToolbar: { updateAway() {} },
+            HeaderToolbar: { updateAway() {}, updateIdleMinutes() {} },
             _setActiveChannel(name) { tab.activeChannel = name; activity.push(name); },
             setChannelPrefs(prefs) { tab.channelPrefs = prefs; },
         },
         Store: { set() {} }, Hub: { emit() {} }, localStorage: { setItem() {} },
         _seededUiPrefs: true, _seededColors: true, pendingAppearanceSettings: new Map(),
-        applyAgentColorSettings() {},
+        applyAgentColorSettings() {}, applySidebarWidth() {}, alertControls: { applyAwayMute() {} },
         resetEarlierHistory() {}, filterMessagesByChannel() {}, renderChannelTabs() {},
         updateEarlierHistoryControl() {},
     });
-    vm.runInContext([
-        between('function handleServerEvent(', 'function connectWebSocket('),
-        between('function applySettings(', '// All right-hand slide-out panels'),
-    ].join('\n'), tab);
-    return { tab, activity, message, mentionRenames };
+    for (const file of ['socket.js', 'settings.js']) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, '../../static/chat', file), 'utf8'), tab, { filename: file });
+    }
+    return { tab, activity, message };
 }
 
 test('passive tab follows the rename without briefly visiting General', () => {
-    const { tab, activity, message, mentionRenames } = passiveTab(false);
+    const { tab, activity, message } = passiveTab(false);
     tab.handleServerEvent(rename);
     assert.deepEqual(activity, ['renamed']);
     assert.deepEqual(tab.channelList, rename.data.channels);
     assert.deepEqual(tab.channelPrefs.archived, ['renamed']);
     assert.equal(message.dataset.channel, 'renamed');
     assert.equal(tab.earlierHistory.renamed, true);
-    assert.deepEqual(mentionRenames, [['work', 'renamed']]);
+    assert.deepEqual(tab.channelUnread, { renamed: 2 });
 });
 
 test('later settings cannot overtake a rename buffered during history replay', () => {

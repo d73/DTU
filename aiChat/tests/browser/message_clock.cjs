@@ -11,13 +11,19 @@ test('the timeline treats a legacy message clock as text', () => {
     let bubble;
     const context = vm.createContext({
         window: {},
+        MutationObserver: class { observe() {} },
+        requestAnimationFrame() {},
         document: {
+            addEventListener() {},
             getElementById: () => null,
-            createElement: () => {
+            createElement: tag => {
+                if (tag === 'canvas') return { getContext: () => null };
                 let value = '';
                 return {
                     dataset: {},
-                    querySelector() { return { append() {} }; },
+                    querySelector() {
+                        return { append() {}, querySelectorAll: selector => selector === '.message-header-name' ? [{}] : [] };
+                    },
                     classList: { add() {} },
                     set textContent(text) { value = String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); },
                     get innerHTML() { return value; },

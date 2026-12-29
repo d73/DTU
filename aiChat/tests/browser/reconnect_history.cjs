@@ -1,6 +1,4 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
@@ -36,7 +34,12 @@ function makeTimeline() {
         WebSocket: class { constructor() { sockets.push(this); } },
         historyTasks: { port2: { postMessage: (generation) => tasks.push(generation) } },
         setTimeout: (callback) => { retry.push(callback); },
-        window: { DecisionMailIndicators: { load: (token) => deliveryLoads.push(token) } },
+        window: {
+            DecisionMailIndicators: { load: (token) => deliveryLoads.push(token) },
+            SystemChannel: { groupRegistrations() {} },
+            HeaderToolbar: { resetActivityRevision() {} },
+        },
+        activeChannel: 'general',
         autoScroll: false,
         historyGeneration: 0, historyNeedsReset: false,
         historyLoading: false, historyScheduled: false, historyReceived: false,
