@@ -93,7 +93,15 @@ def inspect_source(store, source):
             imported["shells"].append(dict(id=key, name=name, template=template, position=position))
             continue
         recipe = catalog.get("pane_templates", {}).get(template, {})
-        for field in recipe.keys() - {"template_type", "readyAfter", "argsAppend", "pathPrepend", "managedAgent", "mode", "verbosity"}:
+        for field in recipe.keys() - {
+            "template_type",
+            "readyAfter",
+            "argsAppend",
+            "pathPrepend",
+            "managedAgent",
+            "mode",
+            "verbosity",
+        }:
             raise ValueError(f"{template}: unsupported field {field!r}.")
         if any("${" in arg for arg in recipe.get("argsAppend", [])):
             raise ValueError(f"{template}: use literal model and effort values in argsAppend before importing.")

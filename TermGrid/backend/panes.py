@@ -298,7 +298,11 @@ class Pane:
         self._attach_session(process, job, gate, generation, elevated=True)
 
     def _attach_session(self, process, job, gate, generation, *, elevated):
-        screen = ScreenModel() if self.definition.get("ptyBridge") is True and not self.definition.get("managedAgent") else None
+        screen = (
+            ScreenModel()
+            if self.definition.get("ptyBridge") is True and not self.definition.get("managedAgent")
+            else None
+        )
         with self.lock, self._session_lock:
             old_quota_session, self._quota_session = self._quota_session, None
             if old_quota_session is not None:

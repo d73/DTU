@@ -45,7 +45,8 @@ class ElevatedIpcTests(unittest.TestCase):
             self.assertEqual(child.wait(timeout=5), 0)
         finally:
             if child.poll() is None:
-                child.kill(); child.wait()
+                child.kill()
+                child.wait()
             listener.close()
     def test_rejects_wrong_client_process(self):
         address, listener = new_listener()
@@ -56,7 +57,8 @@ class ElevatedIpcTests(unittest.TestCase):
             child.wait(timeout=5)
         finally:
             if child.poll() is None:
-                child.kill(); child.wait()
+                child.kill()
+                child.wait()
             listener.close()
     def test_rejects_wrong_server_process(self):
         address, listener = new_listener()
@@ -69,7 +71,8 @@ class ElevatedIpcTests(unittest.TestCase):
             self.assertNotEqual(child.wait(timeout=5), 0)
         finally:
             if child.poll() is None:
-                child.kill(); child.wait()
+                child.kill()
+                child.wait()
             listener.close()
     def test_unconnected_pipe_times_out(self):
         _, listener = new_listener()
@@ -87,21 +90,29 @@ class ElevatedIpcTests(unittest.TestCase):
     def test_elevation_failure_does_not_run_regular_shell(self):
         pane = Pane({'id': 'test', 'title': 'test', 'role': 'shell', 'shellType': 'cmd',
                      'elevated': True, 'command': ['cmd.exe'], 'cwd': os.getcwd()}, None)
-        with patch('backend.elevated_process.ElevatedProcess', side_effect=RuntimeError('declined')):
-            with self.assertRaisesRegex(RuntimeError, 'declined'):
-                pane.start()
+        with (
+            patch('backend.elevated_process.ElevatedProcess', side_effect=RuntimeError('declined')),
+            self.assertRaisesRegex(RuntimeError, 'declined'),
+        ):
+            pane.start()
         self.assertIsNone(pane.process)
         self.assertFalse(pane.snapshot()['administrator'])
 
     def test_uac_decline_is_reported(self):
         from backend import elevated_process
-        with (patch.object(elevated_process.shell, 'ShellExecuteExW', return_value=0),
-              patch.object(elevated_process.ctypes, 'get_last_error', return_value=1223),
-              patch.object(elevated_process.importlib.util, 'find_spec', return_value=SimpleNamespace(origin=str(Path(__file__).resolve()))),
-              patch.object(elevated_process.ole, 'CoInitializeEx', return_value=0),
-              patch.object(elevated_process.ole, 'CoUninitialize')):
-            with self.assertRaisesRegex(RuntimeError, 'declined'):
-                elevated_process.launch_helper('unused')
+        with (
+            patch.object(elevated_process.shell, 'ShellExecuteExW', return_value=0),
+            patch.object(elevated_process.ctypes, 'get_last_error', return_value=1223),
+            patch.object(
+                elevated_process.importlib.util,
+                'find_spec',
+                return_value=SimpleNamespace(origin=str(Path(__file__).resolve())),
+            ),
+            patch.object(elevated_process.ole, 'CoInitializeEx', return_value=0),
+            patch.object(elevated_process.ole, 'CoUninitialize'),
+            self.assertRaisesRegex(RuntimeError, 'declined'),
+        ):
+            elevated_process.launch_helper('unused')
 
     def test_manual_test_reports_acceptance_and_refusal(self):
         spec = importlib.util.spec_from_file_location('manual_elevated', Path(__file__).with_name('manual_elevated.py'))
@@ -119,11 +130,23 @@ class ElevatedIpcTests(unittest.TestCase):
                 pass
             def isalive(self):
                 return False
-        with patch.object(sys, 'argv', ['manual_elevated.py', 'approve', '--shell', 'cmd']), patch.object(module, 'ElevatedProcess', return_value=FakeProcess()):
+
+        with (
+            patch.object(sys, 'argv', ['manual_elevated.py', 'approve', '--shell', 'cmd']),
+            patch.object(module, 'ElevatedProcess', return_value=FakeProcess()),
+        ):
             module.main()
-        with patch.object(sys, 'argv', ['manual_elevated.py', 'decline', '--shell', 'cmd']), patch.object(module, 'refusal_test_unavailable', return_value=None), patch.object(module, 'ElevatedProcess', side_effect=RuntimeError('Administrator permission was declined')):
+        with (
+            patch.object(sys, 'argv', ['manual_elevated.py', 'decline', '--shell', 'cmd']),
+            patch.object(module, 'refusal_test_unavailable', return_value=None),
+            patch.object(module, 'ElevatedProcess', side_effect=RuntimeError('Administrator permission was declined')),
+        ):
             module.main()
-        with patch.object(sys, 'argv', ['manual_elevated.py', 'decline', '--shell', 'cmd']), patch.object(module, 'refusal_test_unavailable', return_value='No UAC prompt is configured.'), patch.object(module, 'ElevatedProcess') as launch:
+        with (
+            patch.object(sys, 'argv', ['manual_elevated.py', 'decline', '--shell', 'cmd']),
+            patch.object(module, 'refusal_test_unavailable', return_value='No UAC prompt is configured.'),
+            patch.object(module, 'ElevatedProcess') as launch,
+        ):
             with self.assertRaisesRegex(SystemExit, 'SKIPPED'):
                 module.main()
             launch.assert_not_called()
@@ -168,9 +191,11 @@ class ElevatedIpcTests(unittest.TestCase):
             text = ''
             while 'termgrid_admin_roundtrip' not in text:
                 text += output.get(timeout=10)
-            expression = ("$p=[Security.Principal.WindowsPrincipal]"
-                          "[Security.Principal.WindowsIdentity]::GetCurrent();"
-                          "'TERMGRID_NORMAL_TOKEN=' + $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)")
+            expression = (
+                "$p=[Security.Principal.WindowsPrincipal]"
+                "[Security.Principal.WindowsIdentity]::GetCurrent();"
+                "'TERMGRID_NORMAL_TOKEN=' + $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+            )
             process.write(subprocess.list2cmdline([powershell, '-NoProfile', '-Command', expression]) + '\r')
             text = ''
             while True:
@@ -188,7 +213,8 @@ class ElevatedIpcTests(unittest.TestCase):
         finally:
             for child in children:
                 if child.poll() is None:
-                    child.kill(); child.wait()
+                    child.kill()
+                    child.wait()
 
 if __name__ == '__main__':
     unittest.main()

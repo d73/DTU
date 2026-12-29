@@ -93,7 +93,10 @@ class RetirementTests(unittest.TestCase):
             result = change_project(self.store, {"team": team, "action": "link", "path": str(project),
                                                  "revision": self.revision})
             self.revision = result["revision"]
-        with patch("backend.team_store.write_bytes", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with (
+            patch("backend.team_store.write_bytes", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
             self.retire()
         self.assertIn("Beta", self.store.snapshot()["directory"]["teams"])
         self.assertTrue((self.folder / "start.jsonc").exists())

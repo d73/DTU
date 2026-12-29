@@ -14,14 +14,22 @@ def require_elevation():
     api.GetCurrentProcess.restype = wintypes.HANDLE
     api.CloseHandle.argtypes = [wintypes.HANDLE]
     security.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
-    security.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    security.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
     token = wintypes.HANDLE()
     elevation = wintypes.DWORD()
     length = wintypes.DWORD()
     if not security.OpenProcessToken(api.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        if not security.GetTokenInformation(token, 20, ctypes.byref(elevation), ctypes.sizeof(elevation), ctypes.byref(length)):
+        if not security.GetTokenInformation(
+            token, 20, ctypes.byref(elevation), ctypes.sizeof(elevation), ctypes.byref(length)
+        ):
             raise ctypes.WinError(ctypes.get_last_error())
         if elevation.value != 1:
             raise PermissionError('Administrator permission was not granted')
@@ -60,7 +68,11 @@ def run(address, parent_pid, bootstrap_exe, bootstrap_script, package_path=''):
         command, cwd, env = request['command'], request['cwd'], request['env']
         if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
             raise ValueError('Invalid terminal command')
-        if not isinstance(cwd, str) or not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
+        if (
+            not isinstance(cwd, str)
+            or not isinstance(env, dict)
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items())
+        ):
             raise ValueError('Invalid terminal environment')
         process, job, gate = spawn_gated_pty(
             PtyProcess.spawn, [bootstrap_exe, '-I', bootstrap_script], command,
@@ -87,7 +99,13 @@ def run(address, parent_pid, bootstrap_exe, bootstrap_script, package_path=''):
             kind = frame['type']
             if kind == 'input' and isinstance(frame.get('text'), str):
                 process.write(frame['text'])
-            elif kind == 'resize' and type(frame.get('rows')) is int and type(frame.get('cols')) is int and 1 <= frame['rows'] <= 1000 and 1 <= frame['cols'] <= 1000:
+            elif (
+                kind == 'resize'
+                and type(frame.get('rows')) is int
+                and type(frame.get('cols')) is int
+                and 1 <= frame['rows'] <= 1000
+                and 1 <= frame['cols'] <= 1000
+            ):
                 process.setwinsize(frame['rows'], frame['cols'])
             elif kind == 'interrupt':
                 process.sendintr()

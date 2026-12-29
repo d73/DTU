@@ -82,7 +82,9 @@ class FreshSetupTests(unittest.TestCase):
                 log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else "No setup log"
                 self.assertTrue(marker.exists(), log)
                 self.assertEqual(Path(marker.read_text()), target)
-                with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{port}/api/bootstrap", timeout=3) as response:
+                with build_opener(ProxyHandler({})).open(
+                    f"http://127.0.0.1:{port}/api/bootstrap", timeout=3
+                ) as response:
                     boot = json.load(response)
                 self.assertEqual(boot["profile"], "default")
                 self.assertEqual(boot["panes"], [])

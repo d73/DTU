@@ -134,7 +134,9 @@ def recover_edit(store):
     for repair in repairs:
         _replace(store.root, *repair)
     for name in archived:
-        _remove_empty_profile(store, team_folder(store.root, name, identity) if identity else store.profile_folder(name))
+        _remove_empty_profile(
+            store, team_folder(store.root, name, identity) if identity else store.profile_folder(name)
+        )
     store.journal.unlink()
 
 
@@ -190,9 +192,13 @@ def summary(store, old, directory, name, changes):
     # Bind the review to the exact roster and settings, including members on leave.
     agents = {n: directory["agents"][n] for n in team["members"]}
     fingerprint = digest(json.dumps([team, agents], sort_keys=True).encode())
-    return {"affectedTeams": affected, "files": [str(change.path) for change in changes],
-            "restart": bool(set(store.activation()["activeTeams"]).intersection(affected)), "availability": availability,
-            "fingerprint": fingerprint}
+    return {
+        "affectedTeams": affected,
+        "files": [str(change.path) for change in changes],
+        "restart": bool(set(store.activation()["activeTeams"]).intersection(affected)),
+        "availability": availability,
+        "fingerprint": fingerprint,
+    }
 
 
 def review_profile(store, old, directory, name):
@@ -225,7 +231,11 @@ def _update_profiles(store, old, candidate, revision, affected, reviewed, retire
     for name in affected:
         if name not in old["teams"]:
             continue
-        if name != removed and not retirement and directory["teams"][name].get("imported") != old["teams"][name].get("imported"):
+        if (
+            name != removed
+            and not retirement
+            and directory["teams"][name].get("imported") != old["teams"][name].get("imported")
+        ):
             raise TeamConflict("Keep imported pane mappings and console definitions intact.")
         edits = profile_changes(store, old, directory, name, deleting=deleting and name == removed)
         if reviewed and (name, summary(store, old, directory, name, edits)) != reviewed:

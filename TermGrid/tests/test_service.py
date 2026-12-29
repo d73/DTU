@@ -126,9 +126,11 @@ class ServiceSecurityTests(unittest.TestCase):
 
             issued = self.client.post("/api/ws-ticket", headers=self.auth, json={"purpose": "presence"})
             socket_path = "/ws/presence?ticket=" + issued.json()["ticket"]
-            with self.assertRaises(WebSocketDisconnect) as rejection:
-                with peer.websocket_connect("ws://127.0.0.1:8792" + socket_path, headers=peer_origin):
-                    self.fail("The peer accepted another app's ticket")
+            with (
+                self.assertRaises(WebSocketDisconnect) as rejection,
+                peer.websocket_connect("ws://127.0.0.1:8792" + socket_path, headers=peer_origin),
+            ):
+                self.fail("The peer accepted another app's ticket")
             self.assertEqual(rejection.exception.code, 1008)
             with self.client.websocket_connect("ws://127.0.0.1:8791" + socket_path, headers=self.origin):
                 self.assertTrue(self.state.presence.sockets)
@@ -330,9 +332,11 @@ class ServiceSecurityTests(unittest.TestCase):
         address = "ws://127.0.0.1:8791/ws/term/test?ticket=" + ticket
         with self.client.websocket_connect(address, headers=self.origin) as socket:
             self.assertEqual(socket.receive_json(), {"inputOwner": True})
-        with self.assertRaises(WebSocketDisconnect) as denied:
-            with self.client.websocket_connect(address, headers=self.origin):
-                self.fail("A consumed terminal ticket was accepted")
+        with (
+            self.assertRaises(WebSocketDisconnect) as denied,
+            self.client.websocket_connect(address, headers=self.origin),
+        ):
+            self.fail("A consumed terminal ticket was accepted")
         self.assertEqual(denied.exception.code, 1008)
 
     def test_managed_two_windows_transfer_without_pty_writes(self):
@@ -353,7 +357,9 @@ class ServiceSecurityTests(unittest.TestCase):
 
         def connect():
             ticket = self.client.post("/api/ws-ticket", headers=self.auth, json={"paneId": "test"}).json()["ticket"]
-            return self.client.websocket_connect("ws://127.0.0.1:8791/ws/term/test?ticket=" + ticket, headers=self.origin)
+            return self.client.websocket_connect(
+                "ws://127.0.0.1:8791/ws/term/test?ticket=" + ticket, headers=self.origin
+            )
 
         cmd = {"managed": dict(version=1, generation="current", revision=1, action="send", id="a", text="hello")}
         with connect() as first, connect() as second:

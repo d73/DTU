@@ -74,9 +74,11 @@ class TeamTests(unittest.TestCase):
         request = dict(team="Alpha", action="rename", newName="One", revision=revision)
         with self.assertRaises(TeamConflict):
             manage_team(self.store, request | {"newName": "beta"})
-        with patch.object(self.store, "activation", return_value=dict(activeTeam="Alpha", recoveryRequired=False)):
-            with self.assertRaises(TeamConflict):
-                manage_team(self.store, request)
+        with (
+            patch.object(self.store, "activation", return_value=dict(activeTeam="Alpha", recoveryRequired=False)),
+            self.assertRaises(TeamConflict),
+        ):
+            manage_team(self.store, request)
         with patch.object(self.store.repository, "replace", side_effect=OSError), self.assertRaises(OSError):
             manage_team(self.store, request)
         self.assertTrue((folder / "start.jsonc").exists())
@@ -89,7 +91,9 @@ class TeamTests(unittest.TestCase):
         self.assertFalse(room.exists())
         self.assertFalse(folder.parent.exists())
         self.assertFalse((folder / "start.jsonc").exists())
-        self.assertEqual(identity, json.loads((self.store.profile_folder("One") / "start.jsonc").read_text())["profile"])
+        self.assertEqual(
+            identity, json.loads((self.store.profile_folder("One") / "start.jsonc").read_text())["profile"]
+        )
         self.assertEqual("Keep", (self.store.profile_folder("One") / "rules.txt").read_text())
         self.assertEqual(["One", "Beta"], self.store.snapshot()["directory"]["projects"][0]["teams"])
         with self.assertRaises(TeamConflict):
@@ -128,7 +132,10 @@ class TeamTests(unittest.TestCase):
         from backend.team_operations import manage_team
         revision = self.store.save(self.value, "new")["revision"]
         folder = self.store.profile_folder("Alpha")
-        with patch.object(self.store.repository, "replace", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with (
+            patch.object(self.store.repository, "replace", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
             manage_team(self.store, dict(team="Alpha", action="delete", revision=revision))
         self.assertFalse(folder.parent.exists())
         self.assertIn("Alpha", self.store.snapshot()["directory"]["teams"])
@@ -490,11 +497,16 @@ class TeamTests(unittest.TestCase):
                 TeamLease(self.root).acquire(self.profile("Alpha"))
             raise RuntimeError("fixture failure")
 
-        with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(path)}),
-              patch.dict(os.environ, {"DTU_CHAT_ENDPOINT": "{}"}),
-              patch("backend.picker.prepare", return_value=({"AICHAT_PORT": "8338", "DTU_CHAT_TEAM": "Alpha"}, {"pid": 1234})),
-              patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=web),
-              patch.object(service, "run_startup_hook", side_effect=check_hook) as hook):
+        with (
+            patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(path)}),
+            patch.dict(os.environ, {"DTU_CHAT_ENDPOINT": "{}"}),
+            patch(
+                "backend.picker.prepare",
+                return_value=({"AICHAT_PORT": "8338", "DTU_CHAT_TEAM": "Alpha"}, {"pid": 1234}),
+            ),
+            patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=web),
+            patch.object(service, "run_startup_hook", side_effect=check_hook) as hook,
+        ):
             other = TeamLease(self.root)
             other.acquire(self.profile("Alpha"))
             try:

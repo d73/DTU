@@ -87,9 +87,11 @@ def check(page, chat):
         if "--escape" in sys.argv:
             for key in ['source','preview','header']:
                 if not chat and not page.locator('.theme-options').is_visible():
-                    if not page.locator('nav [data-section=themes]').is_visible(): page.locator('[data-action=settings]').click()
+                    if not page.locator('nav [data-section=themes]').is_visible():
+                        page.locator('[data-action=settings]').click()
                     page.locator('nav [data-section=themes]').click()
-                if chat and not page.locator('#pack-editor').is_visible(): page.locator('[data-theme-packs]').click()
+                if chat and not page.locator('#pack-editor').is_visible():
+                    page.locator('[data-theme-packs]').click()
                 page.locator('#pack-editor' if chat else '.theme-row:first-child .theme-action').click()
                 ed=page.frame_locator('.theme-editor-view iframe')
                 expect(ed.locator('#editor')).to_be_visible()
@@ -100,7 +102,8 @@ def check(page, chat):
                     ed.locator('#editor').press('Escape')
                 elif key=='preview':
                     ed.frame_locator('iframe').locator('body').press('Escape')
-                else: page.locator('.theme-editor-view button').press('Escape')
+                else:
+                    page.locator('.theme-editor-view button').press('Escape')
                 expect(page.locator('.theme-editor-view')).to_have_count(0)
                 print('PASS',root.name,key)
             return
@@ -115,7 +118,9 @@ def check(page, chat):
             )
             code = editor.locator('#editor')
             expect(code).to_have_value(re.compile(r'/\* Shared \*/'))
-            assert re.sub(r'/\*.*?\*/', '', code.input_value(), flags=re.S) == code.evaluate('(el,css) => visibleOpacity(css)', blueprint)
+            assert re.sub(r'/\*.*?\*/', '', code.input_value(), flags=re.S) == code.evaluate(
+                '(el,css) => visibleOpacity(css)', blueprint
+            )
             assert '/ 100%)' in code.input_value()
             expect(editor.locator('#save')).to_be_disabled()
             assert not page.evaluate('suitePacks.current()')

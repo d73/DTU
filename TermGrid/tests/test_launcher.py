@@ -18,13 +18,18 @@ class LauncherTests(unittest.TestCase):
                 root = Path(directory)
                 layout = SimpleNamespace(path=root / "start.jsonc", profile="test", startup_cmd=(),
                                          workspaces=[{"host": h} if h else {} for h in hosts])
-                with (patch.object(launcher, "app_root", return_value=root),
-                      patch.object(launcher, "InstanceLock"), patch.object(launcher.Profile, "find"),
-                      patch.object(launcher, "picker_notifier", return_value=MagicMock()) as picker,
-                      patch.object(launcher, "desktop_executable", return_value="host.exe"),
-                      patch.object(launcher, "open_desktop") as native,
-                      patch.object(launcher, "report_endpoint", side_effect=lambda _: native.assert_called_once()) as report,
-                      patch.object(launcher, "start", return_value=SimpleNamespace(port=8791)) as start):
+                with (
+                    patch.object(launcher, "app_root", return_value=root),
+                    patch.object(launcher, "InstanceLock"),
+                    patch.object(launcher.Profile, "find"),
+                    patch.object(launcher, "picker_notifier", return_value=MagicMock()) as picker,
+                    patch.object(launcher, "desktop_executable", return_value="host.exe"),
+                    patch.object(launcher, "open_desktop") as native,
+                    patch.object(
+                        launcher, "report_endpoint", side_effect=lambda _: native.assert_called_once()
+                    ) as report,
+                    patch.object(launcher, "start", return_value=SimpleNamespace(port=8791)) as start,
+                ):
                     self.assertEqual(launcher.main(layout), 0)
                     start.assert_called_once()
                     native.assert_called_once_with("host.exe", 8791)

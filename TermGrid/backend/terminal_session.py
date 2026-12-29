@@ -98,7 +98,9 @@ async def run_terminal_session(state, ws, pane):
                     if "managed" in event:
                         async with pane.input_gate:
                             host = getattr(getattr(pane, "bridge", None), "host", None)
-                            result = host.command(event["managed"]) if host and pane.connections.owner is queue else "denied"
+                            result = (
+                                host.command(event["managed"]) if host and pane.connections.owner is queue else "denied"
+                            )
                             pane.connections.send(queue, ("managedResult", result))
                     elif event.get("managedTurnAction") in ("queue", "steer"):
                         async with pane.input_gate:

@@ -92,7 +92,9 @@ try:
         assert page.locator(".dialog").is_visible()
         assert page.get_by_role("button", name="Chatroom", exact=True).evaluate("el => document.activeElement === el")
         page.keyboard.press("Tab")
-        assert page.get_by_role("button", name="Team Builder", exact=True).evaluate("el => document.activeElement === el")
+        assert page.get_by_role("button", name="Team Builder", exact=True).evaluate(
+            "el => document.activeElement === el"
+        )
         page.keyboard.press("Shift+Tab")
         assert page.get_by_role("button", name="Chatroom", exact=True).evaluate("el => document.activeElement === el")
         page.get_by_role("button", name="Add Builder").click()
@@ -117,7 +119,9 @@ try:
         assert page.locator('.floating-tooltip').text_content() == 'running'
         assert page.locator('.tile-status').first.get_attribute('title') is None
         page.locator('[data-action="add-workspace"]').hover()
-        assert page.locator('.floating-tooltip').evaluate("e => { const r=e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }")
+        assert page.locator('.floating-tooltip').evaluate(
+            "e => { const r=e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }"
+        )
         assert page.evaluate("""() => {
             const el = document.createElement('div');
             document.body.append(el);

@@ -65,7 +65,10 @@ class StartEntryTests(unittest.TestCase):
                 " | {'catalog': str(layout.catalog.path)}))\n"
                 " tmp.replace(root/'normal')\n return 0\n", encoding="utf-8",
             )
-            (app / "scripts" / "setup" / "setup-termgrid.pyw").write_text("from pathlib import Path\nimport os\nroot=Path.cwd()\nos.chdir(root.parent)\n(root/'setup').touch()\n", encoding="utf-8")
+            (app / "scripts" / "setup" / "setup-termgrid.pyw").write_text(
+                "from pathlib import Path\nimport os\nroot=Path.cwd()\nos.chdir(root.parent)\n(root/'setup').touch()\n",
+                encoding="utf-8",
+            )
             pythonw = str(Path(sys.executable).with_name("pythonw.exe"))
             env = os.environ.copy()
             env.pop("PYTHONPATH", None)

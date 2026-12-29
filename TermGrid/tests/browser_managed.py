@@ -495,7 +495,9 @@ def verify_turn_action(page, view, peer, commands):
         name="invalid.json", mimeType="application/json",
         buffer=b'{"version":1,"preferences":{"managedTurnAction":"send","fontSize":20}}',
     ))
-    expect(dialog.locator(".settings-utility-status")).to_have_text("Settings file contains an unknown or invalid value.")
+    expect(dialog.locator(".settings-utility-status")).to_have_text(
+        "Settings file contains an unknown or invalid value."
+    )
     expect(choices.get_by_role("button", name="Steer")).to_have_attribute("aria-pressed", "true")
     page.locator("nav [data-section=appearance]").click()
     expect(page.get_by_label("TermGrid terminal font size", exact=True)).to_have_value("14")
@@ -680,13 +682,16 @@ def pending_import_trace(page):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    with serve_browser_files(root / "static") as origin, BrowserDiagnostics() as diagnostics:
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(
-                headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
-            )
-            page = browser.new_page(viewport={"width": 850, "height": 530}, timezone_id="America/Los_Angeles")
-            diagnostics.watch(page, "managed")
-            page.route("**/static/**", lambda route: route.continue_(url=route.request.url.replace("/static/", "/")))
-            verify(page, origin)
-            browser.close()
+    with (
+        serve_browser_files(root / "static") as origin,
+        BrowserDiagnostics() as diagnostics,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch(
+            headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
+        )
+        page = browser.new_page(viewport={"width": 850, "height": 530}, timezone_id="America/Los_Angeles")
+        diagnostics.watch(page, "managed")
+        page.route("**/static/**", lambda route: route.continue_(url=route.request.url.replace("/static/", "/")))
+        verify(page, origin)
+        browser.close()

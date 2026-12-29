@@ -38,7 +38,8 @@ try:
         page.get_by_label('Tab name', exact=True).fill('  Renamed  ')
         page.get_by_label('Tab name', exact=True).press('Enter')
         assert page.locator('.tab-label').first.inner_text() == 'Renamed'
-        tab.focus(); page.keyboard.press('F2')
+        tab.focus()
+        page.keyboard.press('F2')
         page.get_by_label('Tab name', exact=True).fill('discarded')
         page.keyboard.press('Escape')
         assert page.locator('.tab-label').first.inner_text() == 'Renamed'
@@ -180,7 +181,9 @@ try:
             return widths()
         }''')
         assert resumed != page.evaluate('initialWidths')
-        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))")
+        page.evaluate(
+            "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))"
+        )
         assert resumed == page.evaluate('widths()')
         active = page.locator('.tab[data-workspace][aria-selected=true]')
         active.click()
@@ -199,5 +202,7 @@ try:
         browser.close()
         print('PASS: tab actions, rename, confirmation, undo, and themes')
 finally:
-    server.shutdown(); server.server_close(); thread.join()
+    server.shutdown()
+    server.server_close()
+    thread.join()
 

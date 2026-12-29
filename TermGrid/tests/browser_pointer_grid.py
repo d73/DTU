@@ -118,7 +118,9 @@ def check_pointer_layout(browser, base, layout):
     assert layout.read_bytes() == authored
     assert len(saves) == 4, saves
     assert not errors, errors
-    print(f"PASS: resize, open drop and later saves applied integer coordinates; authored layout kept ({row_expression})")
+    print(
+        f"PASS: resize, open drop and later saves applied integer coordinates; authored layout kept ({row_expression})"
+    )
 
 
 def main():

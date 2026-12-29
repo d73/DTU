@@ -486,7 +486,10 @@ class PersonalLayoutTests(unittest.TestCase):
         runtime = LayoutRuntime(layout, self.root)
         boot = runtime.settings()
         revision = runtime.revision
-        with patch('backend.layout_runtime.write_text', side_effect=PermissionError), self.assertRaises(PermissionError):
+        with (
+            patch('backend.layout_runtime.write_text', side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
             self.save(runtime, activeWorkspaceId=boot['workspaces'][1]['id'])
         self.assertEqual(runtime.settings(), boot)
         self.assertEqual(runtime.revision, revision)

@@ -12,11 +12,16 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler,
 Thread(target=server.serve_forever, daemon=True).start()
 try:
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER') or None, args=['--disable-gpu'])
+        browser = p.chromium.launch(
+            headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER') or None, args=['--disable-gpu']
+        )
         page = browser.new_page(viewport={'width': 1100, 'height': 900})
         errors=[]
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.add_init_script("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => { window.copied = text; }}, configurable: true})")
+        page.add_init_script(
+            "Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => { "
+            "window.copied = text; }}, configurable: true})"
+        )
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
         page.get_by_role('button', name='Settings', exact=True).click()
         page.get_by_role('tab', name='Terminal').click()
@@ -78,4 +83,5 @@ try:
         print('PASS: setting persistence, Ctrl+C and right-click copy actual xterm selection')
         browser.close()
 finally:
-    server.shutdown(); server.server_close()
+    server.shutdown()
+    server.server_close()

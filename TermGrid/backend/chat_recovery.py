@@ -87,9 +87,9 @@ def recover_chat(lock, identity, recovered, active):
             return
         if _winapi.WaitForSingleObject(handle, 1500) == 0 or not orphan():
             return
-        if signal_shutdown(owner):
-            if _winapi.WaitForSingleObject(handle, 5000) == 0:
-                return
+        if (signal_shutdown(owner)
+                and _winapi.WaitForSingleObject(handle, 5000) == 0):
+            return
         if orphan():
             _winapi.TerminateProcess(handle, 1)
             if _winapi.WaitForSingleObject(handle, 5000):

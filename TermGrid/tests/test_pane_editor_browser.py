@@ -30,7 +30,9 @@ class PaneEditorBrowserTest(unittest.TestCase):
             worker.start()
             try:
                 with sync_playwright() as driver:
-                    browser = driver.chromium.launch(headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER"))
+                    browser = driver.chromium.launch(
+                        headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
+                    )
                     try:
                         page = browser.new_page(viewport={"width": 1100, "height": 850})
                         page.set_default_timeout(5000)

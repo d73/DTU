@@ -83,7 +83,9 @@ def check_drag_cancellation(page):
     tiles = page.locator(".grid .tile")
     positions = "tiles => tiles.map(tile => [tile.dataset.pane, tile.style.gridColumn, tile.style.gridRow])"
     initial = tiles.evaluate_all(positions)
-    artifacts = page.locator(".drag-pill, .origin-placeholder, .drop-target, .swap-target, .edge-preview, .grid-preview")
+    artifacts = page.locator(
+        ".drag-pill, .origin-placeholder, .drop-target, .swap-target, .edge-preview, .grid-preview"
+    )
 
     for event in ("pointercancel", "blur"):
         page.mouse.move(origin["x"] + 70, origin["y"] + 15)

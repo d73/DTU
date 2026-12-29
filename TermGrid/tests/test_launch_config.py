@@ -63,7 +63,9 @@ class LaunchConfigTests(unittest.TestCase):
         legacy = self.root / "generic.json"
         legacy.write_text(json.dumps(self.definition | {"port": 8701}), encoding="utf-8")
         current = self.root / 'config/default.jsonc'
-        current.write_text(json.dumps(self.definition | {"port": 8702, "template_file": "../templates.jsonc"}), encoding="utf-8")
+        current.write_text(
+            json.dumps(self.definition | {"port": 8702, "template_file": "../templates.jsonc"}), encoding="utf-8"
+        )
         with (patch.dict(os.environ, {}, clear=True), patch.dict("sys.modules", {"backend.launcher": None})):
             self.assertEqual(0, launch_entry.main(["--validate"]))
             self.assertEqual(str(current), os.environ["TERMGRID_INSTANCE_CONFIG"])

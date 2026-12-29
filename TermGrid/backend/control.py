@@ -48,11 +48,15 @@ def startup_log_details(path: Path, offset: int) -> str:
     )
     # WebSocket access logs may contain short-lived credentials in query strings.
     output = re.sub(r'([?&](?:ticket|token|key)=)[^\s&"\']+', r'\1[redacted]', output, flags=re.I)
-    return ('[Earlier output omitted]\n' if start > offset else '') + (output or 'No new log output was available for this attempt.')
+    return ('[Earlier output omitted]\n' if start > offset else '') + (
+        output or 'No new log output was available for this attempt.'
+    )
 
 
 def startup_failure(reason: str, path: Path, offset: int) -> RuntimeError:
-    return RuntimeError(f'{reason}\nLog: {path.resolve()}\n\nOutput from this attempt:\n{startup_log_details(path, offset)}')
+    return RuntimeError(
+        f'{reason}\nLog: {path.resolve()}\n\nOutput from this attempt:\n{startup_log_details(path, offset)}'
+    )
 
 
 def operation_lock(profile):

@@ -154,7 +154,9 @@ class StartupHookTests(unittest.TestCase):
         migrated = jsonc.patch(document, updated, array_identity=lambda index, _: index)
         sample.write_bytes(migrated.encode("utf-8"))
 
-        self.assertEqual(original.replace(document.root.value["startup_cmd"][0], migrated_command[0], 1), Document(sample).source)
+        self.assertEqual(
+            original.replace(document.root.value["startup_cmd"][0], migrated_command[0], 1), Document(sample).source
+        )
         self.assertEqual(updated, Document(sample).root.value)
 
         windows = self.parent / "aiChat" / "windows"
@@ -172,7 +174,9 @@ class StartupHookTests(unittest.TestCase):
         script.write_text(
             f"from pathlib import Path\nPath({str(receipt)!r}).touch()\n", encoding="utf-8"
         )
-        self.configure("raise AssertionError('wrong script ran')", command=[sys.executable, "../aiChat/windows/sync.py"])
+        self.configure(
+            "raise AssertionError('wrong script ran')", command=[sys.executable, "../aiChat/windows/sync.py"]
+        )
         layout = load_layout(self.layout, root=self.root)
         layout.data_dir.mkdir(parents=True, exist_ok=True)
         startup_hook.run_startup_hook(layout, self.root)
@@ -205,9 +209,11 @@ class StartupHookTests(unittest.TestCase):
         preflight = load_layout(self.layout, root=self.root)
         updated = preflight.raw | {"settings": {"fontSize": 16}}
         for edit in (serialize_layout, rebuild_layout):
-            with self.subTest(edit=edit.__name__):
-                with self.assertRaisesRegex(ValueError, "working directory does not exist"):
-                    edit(preflight, updated)
+            with (
+                self.subTest(edit=edit.__name__),
+                self.assertRaisesRegex(ValueError, "working directory does not exist"),
+            ):
+                edit(preflight, updated)
         self.assertFalse(self.cwd.exists())
         self.assertFalse(self.scratch.exists())
 
@@ -293,9 +299,11 @@ class StartupHookTests(unittest.TestCase):
             f"subprocess.Popen([sys.executable, '-c', {child!r}], creationflags=subprocess.CREATE_NO_WINDOW)\n"
             "time.sleep(10)\n"
         )
-        with patch.object(startup_hook, "HOOK_TIMEOUT", 2):
-            with self.assertRaisesRegex(RuntimeError, "startup_cmd timed out"):
-                service.main()
+        with (
+            patch.object(startup_hook, "HOOK_TIMEOUT", 2),
+            self.assertRaisesRegex(RuntimeError, "startup_cmd timed out"),
+        ):
+            service.main()
         self.assertTrue(started.is_file(), "the descendant must start before the timeout")
         time.sleep(2)
         self.assertFalse(late.exists(), "a timed-out descendant must not continue running")

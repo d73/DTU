@@ -41,7 +41,9 @@ try:
         page.get_by_role('button', name='Add Builder').click()
         page.get_by_role('textbox', name='Pane name').fill('Temporarypane')
         page.get_by_role('button', name='Create & start').click()
-        page.locator('.tile').filter(has=page.get_by_text('Temporarypane', exact=True)).get_by_role('button', name='Close pane').click()
+        page.locator('.tile').filter(has=page.get_by_text('Temporarypane', exact=True)).get_by_role(
+            'button', name='Close pane'
+        ).click()
         page.locator('.dialog button[value="confirm"]').click()
         page.get_by_role('heading', name='Add a pane to "New team"').wait_for()
         cancel = page.locator('.empty-cancel')
@@ -84,7 +86,9 @@ try:
         assert page.locator('.agent-reopen').count() == 0
         page.locator('.dialog button[value="cancel"]').click()
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
+        page.goto(
+            f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle'
+        )
         page.get_by_role('button', name='Workspace', exact=True).click()
         assert page.locator('.empty-cancel').count() == 0
         page.locator('.empty-choices button').click()
@@ -97,11 +101,15 @@ try:
         workspace.fill('New terminal')
         workspace.press('Enter')
         first_shell = page.get_by_role('button', name='Add PowerShell', exact=True)
-        assert page.get_by_role('button', name='Chatroom', exact=True).evaluate('button => button === document.activeElement')
+        assert page.get_by_role('button', name='Chatroom', exact=True).evaluate(
+            'button => button === document.activeElement'
+        )
         first_shell.press('Enter')
         assert page.get_by_label('Shell', exact=True).input_value() == 'powershell'
         assert not errors, errors
         browser.close()
         print('PASS: launchpad selection, cancel, themes, drag-in and no reopen controls')
 finally:
-    server.shutdown(); server.server_close(); thread.join()
+    server.shutdown()
+    server.server_close()
+    thread.join()

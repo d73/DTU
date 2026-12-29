@@ -51,4 +51,6 @@ MockTransport.prototype.bootstrap = async function() {
         browser.close()
         print('PASS: blank generic workspace and two-pane Consoles workspace')
 finally:
-    server.shutdown(); server.server_close(); thread.join()
+    server.shutdown()
+    server.server_close()
+    thread.join()

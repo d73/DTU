@@ -35,7 +35,9 @@ def refusal_test_unavailable():
     else:
         return 'The test is already running as administrator.'
     try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System') as key:
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+        ) as key:
             enabled = winreg.QueryValueEx(key, 'EnableLUA')[0]
             behavior = winreg.QueryValueEx(key, 'ConsentPromptBehaviorAdmin')[0]
     except OSError:
@@ -60,7 +62,9 @@ def main():
     if args.decision == 'decline':
         reason = refusal_test_unavailable()
         if reason:
-            raise SystemExit(f'SKIPPED: {reason} A real decline test needs a non-elevated terminal and a policy that prompts.')
+            raise SystemExit(
+                f'SKIPPED: {reason} A real decline test needs a non-elevated terminal and a policy that prompts.'
+            )
     shell = os.environ.get('COMSPEC') if args.shell == 'cmd' else shutil.which('powershell.exe')
     if not shell or not Path(shell).is_file():
         raise RuntimeError('Selected shell is not installed')
@@ -90,7 +94,10 @@ def main():
                 raise RuntimeError('Portable directory does not contain termgrid-service.exe')
             sys.executable = str(service)
             sys.frozen = True
-        print(f'If Windows requests administrator permission, choose {args.decision.upper()} for the {args.shell} test.', flush=True)
+        print(
+            f'If Windows requests administrator permission, choose {args.decision.upper()} for the {args.shell} test.',
+            flush=True,
+        )
         try:
             process = ElevatedProcess(definition, environment)
         except RuntimeError as exc:

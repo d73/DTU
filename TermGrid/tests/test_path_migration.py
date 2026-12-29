@@ -80,9 +80,11 @@ class LayoutPathTests(unittest.TestCase):
                 return SimpleNamespace(st_mode=stat.S_IFLNK)
             return lstat(path)
 
-        with patch.object(Path, "lstat", inspect):
-            with self.assertRaisesRegex(ValueError, "redirected layout path") as error:
-                select_layout(self.root, layout)
+        with (
+            patch.object(Path, "lstat", inspect),
+            self.assertRaisesRegex(ValueError, "redirected layout path") as error,
+        ):
+            select_layout(self.root, layout)
         self.assertIn(str(layout), str(error.exception))
 
     @unittest.skipUnless(os.name == "nt", "Windows directory junction")
@@ -140,9 +142,11 @@ class LayoutPathTests(unittest.TestCase):
         with patch.dict(os.environ, {"TERMGRID_PROFILE": "DEFAULT"}, clear=True):
             self.assertEqual(shipped, select_layout(self.root))
         self.assertEqual(profile_data_dir(self.root, "default"), profile_data_dir(self.root, "DEFAULT"))
-        with patch.dict(os.environ, {"TERMGRID_PROFILE": "CON"}, clear=True):
-            with self.assertRaisesRegex(ValueError, "Invalid Windows profile directory name"):
-                select_layout(self.root)
+        with (
+            patch.dict(os.environ, {"TERMGRID_PROFILE": "CON"}, clear=True),
+            self.assertRaisesRegex(ValueError, "Invalid Windows profile directory name"),
+        ):
+            select_layout(self.root)
 
     def test_control_requires_exact_layout(self):
         current = layouts_dir(self.root) / "work.jsonc"

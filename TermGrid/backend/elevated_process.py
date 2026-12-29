@@ -34,8 +34,16 @@ shell.ShellExecuteExW.restype = wintypes.BOOL
 
 def launch_helper(address):
     root = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent
-    bootstrap_exe = root / '_bootstrap' / 'python.exe' if getattr(sys, 'frozen', False) else Path(getattr(sys, '_base_executable', sys.executable))
-    bootstrap_script = root / '_bootstrap' / 'pane_bootstrap.py' if getattr(sys, 'frozen', False) else root / 'backend' / 'pane_bootstrap.py'
+    bootstrap_exe = (
+        root / '_bootstrap' / 'python.exe'
+        if getattr(sys, 'frozen', False)
+        else Path(getattr(sys, '_base_executable', sys.executable))
+    )
+    bootstrap_script = (
+        root / '_bootstrap' / 'pane_bootstrap.py'
+        if getattr(sys, 'frozen', False)
+        else root / 'backend' / 'pane_bootstrap.py'
+    )
     if getattr(sys, 'frozen', False):
         executable = Path(sys.executable)
         args = ['--elevated-helper', address, str(os.getpid()), str(bootstrap_exe), str(bootstrap_script), '']
@@ -45,8 +53,22 @@ def launch_helper(address):
         if not spec or not spec.origin:
             raise RuntimeError('Administrator terminal requires pywinpty')
         site = str(Path(spec.origin).parent.parent)
-        isolated_loader = "import runpy,sys;sys.path.append(sys.argv.pop(1));runpy.run_module('backend.elevated_helper',run_name='__main__')"
-        args = ['-I', '-B', '-c', isolated_loader, str(root), address, str(os.getpid()), str(bootstrap_exe), str(bootstrap_script), site]
+        isolated_loader = (
+            "import runpy,sys;sys.path.append(sys.argv.pop(1));"
+            "runpy.run_module('backend.elevated_helper',run_name='__main__')"
+        )
+        args = [
+            '-I',
+            '-B',
+            '-c',
+            isolated_loader,
+            str(root),
+            address,
+            str(os.getpid()),
+            str(bootstrap_exe),
+            str(bootstrap_script),
+            site,
+        ]
     info = ShellExecuteInfo()
     info.cbSize = ctypes.sizeof(info)
     info.fMask = 0x00000040 | 0x00000400  # NOCLOSEPROCESS, NO_UI
@@ -84,7 +106,10 @@ class ElevatedProcess:
             if not self.pid:
                 raise ctypes.WinError(ctypes.get_last_error())
             self.connection = accept_helper(listener, self.pid, self.isalive)
-            send(self.connection, {'type': 'start', 'command': definition['command'], 'cwd': definition['cwd'], 'env': environment})
+            send(
+                self.connection,
+                {'type': 'start', 'command': definition['command'], 'cwd': definition['cwd'], 'env': environment},
+            )
             if not self.connection.poll(15):
                 raise TimeoutError('Administrator terminal did not start')
             frame = receive(self.connection)
@@ -110,7 +135,9 @@ class ElevatedProcess:
                     self.exitstatus = frame.get('code')
                     break
                 elif frame['type'] == 'error':
-                    self._output.put('\r\nAdministrator terminal error: ' + str(frame.get('message', 'unknown error')) + '\r\n')
+                    self._output.put(
+                        '\r\nAdministrator terminal error: ' + str(frame.get('message', 'unknown error')) + '\r\n'
+                    )
                     break
                 else:
                     raise ValueError('Invalid administrator terminal output')

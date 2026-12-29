@@ -244,7 +244,9 @@ def exercise(browser, url, kind):
         install(page, source, chat)
         assert colors(page, targets[:2]) == ["rgb(35, 69, 103)", "rgb(171, 205, 239)"], kind
     install(page, whole + "header, .topbar, .mast {background-image: linear-gradient(red, blue);}", chat)
-    expect(page.locator(targets[0]).first).to_have_css("background-image", "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))")
+    expect(page.locator(targets[0]).first).to_have_css(
+        "background-image", "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"
+    )
     install(page, wallpaper.replace("--blur: 2", "--blur: 999"), chat)
     assert "Could not restore" in page.locator("#pack-status").text_content()
     for mode in ("light", "dark") if chat else ("day", "night"):

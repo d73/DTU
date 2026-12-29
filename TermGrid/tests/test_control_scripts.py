@@ -65,7 +65,9 @@ class ControlScriptsTests(unittest.TestCase):
             result = self.run_batch(app, 'stop.bat', '--config', config.name, '--force', caller=caller)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assert_selection(app, ['stop', '--force'], config.name, caller=caller)
-            self.assertEqual(Path((app / 'interpreter.txt').read_text()), app / 'data' / '.venv' / 'Scripts' / 'python.exe')
+            self.assertEqual(
+                Path((app / 'interpreter.txt').read_text()), app / 'data' / '.venv' / 'Scripts' / 'python.exe'
+            )
             self.assertFalse((app / 'backend' / '__pycache__').exists())
             result = self.run_batch(app, 'stop.bat', '--force')
             self.assertEqual(result.returncode, 0, result.stderr)

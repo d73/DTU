@@ -31,7 +31,8 @@ with serve_browser_files(root) as base_url, sync_playwright() as p:
  planner.click()
  assert name.input_value() == 'Planner2'
  assert page.get_by_role('button',name='Create & start').is_enabled()
- name.fill(''); name.press_sequentially('a' * 81)
+ name.fill('')
+ name.press_sequentially('a' * 81)
  assert len(name.input_value()) == 80
  page.get_by_role('radio',name='Planner').focus()
  page.keyboard.press('ArrowLeft')

@@ -15,7 +15,9 @@ with serve_browser_files(root) as base_url:
         page.goto(f'{base_url}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
         page.get_by_role('button', name='Workspace', exact=True).click()
         page.get_by_role('button', name='Add pane', exact=True).click()
-        assert page.get_by_role('button', name='Chatroom', exact=True).evaluate('button => button === document.activeElement')
+        assert page.get_by_role('button', name='Chatroom', exact=True).evaluate(
+            'button => button === document.activeElement'
+        )
         first = page.get_by_role('button', name='Add PowerShell', exact=True)
         first.press('Enter')
         shell = page.get_by_label('Shell', exact=True)

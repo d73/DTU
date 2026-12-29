@@ -44,7 +44,13 @@ class SessionTests(unittest.TestCase):
 
     def test_workspace_labels_reopen_in_builder(self):
         from backend.layout_runtime import LayoutRuntime
-        for path in (".venv/Scripts/python.exe", "scripts/wrapper.py", "aichat/wrappers/managed.py", "aichat/common/pty_bridge.py"):
+
+        for path in (
+            ".venv/Scripts/python.exe",
+            "scripts/wrapper.py",
+            "aichat/wrappers/managed.py",
+            "aichat/common/pty_bridge.py",
+        ):
             file = self.store.root.parent / "aiChat" / path
             file.parent.mkdir(parents=True)
             file.touch()
@@ -65,9 +71,12 @@ class SessionTests(unittest.TestCase):
         before = runtime.path.read_bytes()
         revision = self.store.read()[1]
         settings["workspaces"][0]["name"] = "Rollback"
-        with patch.object(runtime, "prepare_workspaces"), patch.object(runtime, "save_session", side_effect=OSError):
-            with self.assertRaises(OSError):
-                runtime.commit(runtime.settings_update(settings))
+        with (
+            patch.object(runtime, "prepare_workspaces"),
+            patch.object(runtime, "save_session", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
+            runtime.commit(runtime.settings_update(settings))
         self.assertEqual(runtime.path.read_bytes(), before)
         self.assertEqual(self.store.read()[1], revision)
 
@@ -152,8 +161,11 @@ class SessionTests(unittest.TestCase):
             self.assertFalse(selected.config.panes)
             return None, endpoint
 
-        with (patch.object(service, "INSTALL_ROOT", self.store.root), patch.object(service, "select_layout", return_value=path),
-              patch.object(service, "serve_layout", side_effect=serve)):
+        with (
+            patch.object(service, "INSTALL_ROOT", self.store.root),
+            patch.object(service, "select_layout", return_value=path),
+            patch.object(service, "serve_layout", side_effect=serve),
+        ):
             service.main()
         self.assertEqual(attempts, [path, self.folder / "start.jsonc", self.folder / "start.jsonc", path])
 
@@ -348,17 +360,25 @@ class SessionTests(unittest.TestCase):
         def stop(pane, **kwargs):
             events.append(("stop", pane.definition["title"]))
 
-        with (socket.socket() as sock, patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
-              patch.object(service, "report_team_switch", return_value="ok") as register,
-              patch.object(service.picker, "prepare", side_effect=[
-                  ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {"port": 52041, "pid": 52041}),
-                  ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {"port": 52042, "pid": 52042})]),
-              patch("backend.app_factory.start_automatic", side_effect=automatic),
-              patch.object(Pane, "stop", stop),
-              patch("backend.team_profiles.providers", return_value={"codex": True, "claude": True}),
-              patch.object(service, "select_layout", return_value=path),
-              patch.object(service, "claim_port", return_value=sock),
-              patch.object(service, "create_app", side_effect=create)):
+        with (
+            socket.socket() as sock,
+            patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
+            patch.object(service, "report_team_switch", return_value="ok") as register,
+            patch.object(
+                service.picker,
+                "prepare",
+                side_effect=[
+                    ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {"port": 52041, "pid": 52041}),
+                    ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {"port": 52042, "pid": 52042}),
+                ],
+            ),
+            patch("backend.app_factory.start_automatic", side_effect=automatic),
+            patch.object(Pane, "stop", stop),
+            patch("backend.team_profiles.providers", return_value={"codex": True, "claude": True}),
+            patch.object(service, "select_layout", return_value=path),
+            patch.object(service, "claim_port", return_value=sock),
+            patch.object(service, "create_app", side_effect=create),
+        ):
             sock.bind(("127.0.0.1", 0))
             base = f"http://127.0.0.1:{sock.getsockname()[1]}"
             thread = Thread(target=serve, daemon=True)
@@ -461,15 +481,22 @@ class SessionTests(unittest.TestCase):
                     for key in ("chat_ms", "lease_ms", "dlbd_ms"):
                         self.assertTrue(0 <= row[key] <= row["pre_serve_ms"])
                 self.assertEqual([entry.args[0] for entry in register.call_args_list], ["Alpha", "Beta"])
-                self.assertEqual(events, ([("start", None)] if dtu else []) + [("start", "Alpha"), ("stop", "Ada"), ("stop", "Lee"),
-                                          ("start", "Beta"), ("stop", "Sam")] + ([] if dtu else [("start", None)]))
+                self.assertEqual(
+                    events,
+                    ([("start", None)] if dtu else [])
+                    + [("start", "Alpha"), ("stop", "Ada"), ("stop", "Lee"), ("start", "Beta"), ("stop", "Sam")]
+                    + ([] if dtu else [("start", None)]),
+                )
             finally:
                 if apps and apps[-1].state.termgrid.shutdown:
                     apps[-1].state.termgrid.shutdown()
                 thread.join(timeout=5)
         self.assertFalse(thread.is_alive())
         self.assertFalse(errors, errors)
-        self.assertEqual({"activeTeam": None, "activeTeams": [], "recoveryTeams": [], "recoveryRequired": False}, self.store.activation())
+        self.assertEqual(
+            {"activeTeam": None, "activeTeams": [], "recoveryTeams": [], "recoveryRequired": False},
+            self.store.activation(),
+        )
 
     def test_restarted_pane_cannot_be_stopped_with_old_review(self):
         pane = Pane({"id": "first", "title": "Ada"}, None)

@@ -82,5 +82,7 @@ async def wait_for_service(service):
             detail = "invalid readiness URL or response"
         await asyncio.sleep(min(service["intervalSeconds"], max(0, deadline - loop.time())))
     name = service["name"]
-    return (f"Service {name} did not become ready within {timeout:g}s ({check['url']}, {detail or 'request timed out'}). "
-            f"Start {name} and retry.")
+    return (
+        f"Service {name} did not become ready within {timeout:g}s ({check['url']}, {detail or 'request timed out'}). "
+        f"Start {name} and retry."
+    )

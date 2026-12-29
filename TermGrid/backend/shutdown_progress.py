@@ -180,7 +180,7 @@ def window():
     def render():
         count.config(text=f"{len(done)} of {len(steps)}")
         bar["value"] = len(done)
-        for label, (title, keys) in zip(labels, groups):
+        for label, (title, keys) in zip(labels, groups, strict=False):
             symbol = mark(keys)
             label.config(text=f"{symbol}    {title}", fg={"✓": "#007563", "✕": "#a32222"}.get(symbol, "#102b4c"))
         pos = panel.yview()[0]

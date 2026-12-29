@@ -106,8 +106,12 @@ class ArgsAppendTests(unittest.TestCase):
                           '--add-dir', scratch], self.args(catalog, 'worker')[6:])
 
     def test_extends_override_form_accepts_args_append(self):
-        catalog = self.load({'extends': {'template_types': {'codex_leader': {}}, 'pane_templates': {}},
-                             'pane_templates': {'x': {'template_type': 'codex_leader', 'argsAppend': ['--model', 'g']}}})
+        catalog = self.load(
+            {
+                'extends': {'template_types': {'codex_leader': {}}, 'pane_templates': {}},
+                'pane_templates': {'x': {'template_type': 'codex_leader', 'argsAppend': ['--model', 'g']}},
+            }
+        )
         self.assertEqual(['--model', 'g'], self.args(catalog, 'x')[-2:])
 
     def test_scratch_is_a_reserved_per_pane_variable(self):
@@ -118,7 +122,12 @@ class ArgsAppendTests(unittest.TestCase):
         with self.assertRaisesRegex(LayoutConfigError, 'reserved variable name'):
             self.load({'variables': {'scratch': 'x'}, 'pane_templates': {'x': {'executable': 'tool.exe'}}})
         with self.assertRaisesRegex(LayoutConfigError, 'only available in a pane recipe'):
-            self.load({'variables': {'v': '${scratch}'}, 'pane_templates': {'x': {'executable': 'tool.exe', 'args': ['${v}']}}})
+            self.load(
+                {
+                    'variables': {'v': '${scratch}'},
+                    'pane_templates': {'x': {'executable': 'tool.exe', 'args': ['${v}']}},
+                }
+            )
 
     def test_local_profile_catalogs_load(self):
         # Profile catalogs are git-ignored personal files, so check whichever exist on this machine.

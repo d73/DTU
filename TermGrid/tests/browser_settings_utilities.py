@@ -32,9 +32,21 @@ try:
         exported = json.loads(Path(download_info.value.path()).read_text(encoding='utf-8'))
         assert exported['version'] == 1 and 'workspaces' not in exported['preferences']
         assert 'saveLayoutOnEdit' not in exported['preferences']
-        page.locator('.settings-dialog input[type=file]').set_input_files({'name': 'bad.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"workspaces":[]}}'})
+        page.locator('.settings-dialog input[type=file]').set_input_files(
+            {
+                'name': 'bad.json',
+                'mimeType': 'application/json',
+                'buffer': b'{"version":1,"preferences":{"workspaces":[]}}',
+            }
+        )
         assert page.get_by_text('Settings file contains an unknown or invalid value.').is_visible()
-        page.locator('.settings-dialog input[type=file]').set_input_files({'name': 'good.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light"}}'})
+        page.locator('.settings-dialog input[type=file]').set_input_files(
+            {
+                'name': 'good.json',
+                'mimeType': 'application/json',
+                'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light"}}',
+            }
+        )
         page.wait_for_timeout(500)
         page.get_by_role('button', name='Settings', exact=True).click()
         page.locator('nav [data-section=appearance]').click()
@@ -59,4 +71,5 @@ try:
         browser.close()
         print('PASS: advanced settings, export, validated import and reset')
 finally:
-    server.shutdown(); server.server_close()
+    server.shutdown()
+    server.server_close()

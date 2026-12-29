@@ -80,8 +80,13 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
                 async with lifespan(app):
                     boot = await bootstrap(state)
                     definition = {
-                        'workspaceId': boot['settings']['activeWorkspaceId'], 'template': 'prompt', 'name': 'Custom shell',
-                        'revision': boot['revision'], 'cwd': tmp, 'command': 'echo one', 'autoStart': False,
+                        'workspaceId': boot['settings']['activeWorkspaceId'],
+                        'template': 'prompt',
+                        'name': 'Custom shell',
+                        'revision': boot['revision'],
+                        'cwd': tmp,
+                        'command': 'echo one',
+                        'autoStart': False,
                     }
                     with self.assertRaises(HTTPException) as rejected:
                         await create_pane(state, definition)
@@ -99,10 +104,14 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn('TERMGRID_CMD_RAW', pane.terminal_launch()[1])
                     self.assertIsNone(pane.process)
                     draft = layout_runtime(state).config
-                    self.assertEqual(draft.raw['workspaces'][0]['panes'][0]['startupCommand'], 'Write-Output ${literal}')
+                    self.assertEqual(
+                        draft.raw['workspaces'][0]['panes'][0]['startupCommand'], 'Write-Output ${literal}'
+                    )
                     self.assertEqual(draft.panes[0]['command'][1:], ['-NoExit'])
                     with self.assertRaises(HTTPException):
-                        await update_pane(state, pane_id, {'cwd': str(directory / 'missing'), 'revision': edited['revision']})
+                        await update_pane(
+                            state, pane_id, {'cwd': str(directory / 'missing'), 'revision': edited['revision']}
+                        )
                     self.assertEqual((layout.read_bytes(), layout.stat().st_mtime_ns), before)
                     self.assertEqual((await bootstrap(state))['revision'], edited['revision'])
 
@@ -111,9 +120,11 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
             missing = str(Path(tmp) / 'removed.exe')
             pane = Pane({'id': 'shell', 'title': 'Shell', 'role': 'shell',
                          'command': [missing], 'cwd': tmp}, asyncio.get_running_loop())
-            with patch.object(pane, 'start') as start:
-                with self.assertRaisesRegex(RuntimeError, 'Executable does not exist'):
-                    await start_pane(pane)
+            with (
+                patch.object(pane, 'start') as start,
+                self.assertRaisesRegex(RuntimeError, 'Executable does not exist'),
+            ):
+                await start_pane(pane)
             start.assert_not_called()
 
     def test_launch_strips_reserved_bridge_values_from_recipe_environment(self):

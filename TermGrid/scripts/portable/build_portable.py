@@ -78,7 +78,9 @@ def check_contents(bundle, public_static):
         if rel.startswith("_internal/static/"):
             if rel.removeprefix("_internal/") not in public_static:
                 raise RuntimeError(f"Untracked static asset: {rel}")
-        elif rel not in public and not rel.startswith(("_internal/", "_bootstrap/", "licenses/", "desktop/bin/Release/net8.0-windows/")):
+        elif rel not in public and not rel.startswith(
+            ("_internal/", "_bootstrap/", "licenses/", "desktop/bin/Release/net8.0-windows/")
+        ):
             raise RuntimeError(f"Unexpected portable file: {rel}")
         if path.suffix.lower() in {".log", ".jsonl", ".pem", ".key", ".env", ".lock"} or path.name == ".env":
             raise RuntimeError(f"Private file in portable bundle: {rel}")

@@ -25,7 +25,9 @@ class CatalogConfigMigrationTests(unittest.TestCase):
     def write_defaults(self, **changes):
         defaults = {'min_port': 8791, 'max_port': 8800, 'settings': {'fontSize': 17, 'theme': 'system'},
                     'pane_templates': {}}
-        self.defaults.write_text('// Shared defaults\n' + json.dumps(defaults | changes, indent=2), encoding='utf-8-sig')
+        self.defaults.write_text(
+            '// Shared defaults\n' + json.dumps(defaults | changes, indent=2), encoding='utf-8-sig'
+        )
 
     def layout(self, name='profile.jsonc', **fields):
         path = self.root / name
@@ -207,7 +209,9 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         shutil.copy2(original, moved)
         spaces = [{'workspace': 'Fixture', 'panes': ['fixture-shell']}]
         with_original = load_layout(self.layout(template_file='catalog.jsonc', workspaces=spaces), root=self.root)
-        with_moved = load_layout(self.layout(template_file='./config/relocated.jsonc', workspaces=spaces), root=self.root)
+        with_moved = load_layout(
+            self.layout(template_file='./config/relocated.jsonc', workspaces=spaces), root=self.root
+        )
         self.assertEqual(with_original.panes[0]['command'], with_moved.panes[0]['command'])
         self.assertEqual(with_original.panes[0]['cwd'], with_moved.panes[0]['cwd'])
 

@@ -143,7 +143,9 @@ class LayoutRuntime:
                          and selected_catalog == self.catalog_path
                          and selected_catalog.read_bytes() == self.catalog_bytes)
         except (OSError, ValueError) as exc:
-            raise LayoutConflict('The layout or catalog became unreadable. Restart TermGrid after restoring it.') from exc
+            raise LayoutConflict(
+                'The layout or catalog became unreadable. Restart TermGrid after restoring it.'
+            ) from exc
         if not unchanged:
             raise LayoutConflict('The layout or catalog was edited on disk. Restart TermGrid to load the changes.')
 
@@ -318,7 +320,9 @@ class LayoutRuntime:
                 check_workspace_directory(path, catalog.location, create=True)
 
     def raw_workspaces(self):
-        return {space['id']: raw for space, raw in zip(self.config.workspaces, self.config.raw['workspaces'], strict=True)}
+        return {
+            space['id']: raw for space, raw in zip(self.config.workspaces, self.config.raw['workspaces'], strict=True)
+        }
 
     def pane_entries(self, entries):
         for entry in entries:

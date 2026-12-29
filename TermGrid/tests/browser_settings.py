@@ -52,7 +52,10 @@ try:
         page = browser.new_page(viewport={'width': 1100, 'height': 900})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&testReplay=1', wait_until='networkidle')
+        page.goto(
+            f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&testReplay=1', wait_until='networkidle'
+        )
+
         def select_section(section):
             item = page.locator(f'nav [data-section={section}]')
             if item.is_hidden():
@@ -94,7 +97,7 @@ try:
         page.locator('.theme-options').get_by_text('Blueprint', exact=True).click()
         blueprint = images()
         page.locator('.theme-options').get_by_text('Lagoon', exact=True).click()
-        assert all(old != new for old, new in zip(blueprint, images()))
+        assert all(old != new for old, new in zip(blueprint, images(), strict=False))
         assert page.evaluate("document.adoptedStyleSheets.length") > before
         page.locator('.theme-options').get_by_text('Default', exact=True).click()
         select_section('appearance')
@@ -104,7 +107,7 @@ try:
         select_section('appearance')
         page.locator('[data-mode=dark]').click()
         select_section('themes')
-        assert all(old != new for old, new in zip(day, images()))
+        assert all(old != new for old, new in zip(day, images(), strict=False))
         page.set_viewport_size({'width': 390, 'height': 840})
         assert scenes.first.bounding_box()['y'] < scenes.last.bounding_box()['y']
         assert scenes.last.bounding_box()['x'] + scenes.last.bounding_box()['width'] <= 390
@@ -165,14 +168,22 @@ try:
         assert 'Alt+W' in page.locator('[data-binding=close]').inner_text()
         select_section('terminal')
         assert page.get_by_label('Terminal scrollback').is_hidden()
-        assert page.get_by_role('button', name='5000 lines of scrollback', exact=True).get_attribute('aria-pressed') == 'true'
+        assert (
+            page.get_by_role('button', name='5000 lines of scrollback', exact=True).get_attribute('aria-pressed')
+            == 'true'
+        )
         page.get_by_role('button', name='10000 lines of scrollback').click()
         assert page.get_by_label('Terminal scrollback').input_value() == '10000'
         assert page.get_by_label('Terminal scrollback').is_hidden()
         page.get_by_role('button', name='Custom…').click()
         assert page.get_by_label('Terminal scrollback').evaluate('(el) => el === document.activeElement')
         page.get_by_label('Terminal scrollback').fill('12345')
-        assert all(v == 'false' for v in page.locator('.settings-presets button').evaluate_all("els => els.map(e => e.getAttribute('aria-pressed'))"))
+        assert all(
+            v == 'false'
+            for v in page.locator('.settings-presets button').evaluate_all(
+                "els => els.map(e => e.getAttribute('aria-pressed'))"
+            )
+        )
         page.get_by_role('button', name='visual attention alert').click()
         page.get_by_role('button', name='Steer', exact=True).click()
         assert page.evaluate("JSON.parse(localStorage.getItem('termgrid-mock-settings')).managedTurnAction") == 'steer'
@@ -184,7 +195,10 @@ try:
         page.locator('.dialog[open] button[value="confirm"]').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         assert page.evaluate("localStorage.getItem('termgrid-theme')") == 'dark'
-        page.evaluate('''() => { const original = Terminal.prototype.paste; Terminal.prototype.paste = function(text) { window.__pasted = text; return original.call(this, text); }; }''')
+        page.evaluate(
+            "() => { const original = Terminal.prototype.paste; Terminal.prototype.paste = function(text) "
+            "{ window.__pasted = text; return original.call(this, text); }; }"
+        )
         page.locator('.tile[data-pane="planner"] textarea').evaluate('''el => {
             const data = new DataTransfer(); data.setData('text/plain', 'one\\ntwo');
             el.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
@@ -200,7 +214,10 @@ try:
         page.locator('.dialog[open] button[value="confirm"]').click()
         page.wait_for_function("window.__pasted === 'one\\ntwo'", timeout=3000)
         assert 'one\rtwo' in page.evaluate('window.__termgridReplayReplies || []')
-        page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: {readText: async () => 'one\\ntwo'}, configurable: true})")
+        page.evaluate(
+            "Object.defineProperty(navigator, 'clipboard', {value: {readText: async () => 'one\\ntwo'}, "
+            "configurable: true})"
+        )
         page.locator('.terminal').first.click(button='right')
         assert page.get_by_text('Paste multiple lines?').is_visible()
         page.locator('.dialog[open] button[value="cancel"]').click()
@@ -212,7 +229,10 @@ try:
         assert page.get_by_label('Terminal palette').input_value() == 'light'
         assert page.locator('[name=cursorStyle]').input_value() == 'bar'
         assert not page.get_by_label('Cursor blink').is_checked()
-        assert page.locator('.terminal').first.evaluate('el => getComputedStyle(el).backgroundColor') == 'rgb(255, 255, 255)'
+        assert (
+            page.locator('.terminal').first.evaluate('el => getComputedStyle(el).backgroundColor')
+            == 'rgb(255, 255, 255)'
+        )
         select_section('terminal')
         assert page.get_by_role('switch', name='Multi-line paste guard').is_checked()
         select_section('hotkeys')
@@ -261,8 +281,14 @@ try:
         page.get_by_role('button', name='Create & start').click()
         page.wait_for_function("document.querySelectorAll('.tile').length === 2")
         page.wait_for_timeout(500)
-        layout = page.evaluate("JSON.parse(localStorage.getItem('termgrid-mock-settings')).workspaces.find(w => w.name === 'Tiling test').layout")
-        assert sorted((rect['x'], rect['y'], rect['w'], rect['h']) for rect in layout.values()) == [(0, 0, 6, 12), (6, 0, 6, 12)]
+        layout = page.evaluate(
+            "JSON.parse(localStorage.getItem('termgrid-mock-settings')).workspaces.find(w => w.name === "
+            "'Tiling test').layout"
+        )
+        assert sorted((rect['x'], rect['y'], rect['w'], rect['h']) for rect in layout.values()) == [
+            (0, 0, 6, 12),
+            (6, 0, 6, 12),
+        ]
         assert not errors, errors
         print('PASS: settings controls, validation, cancel, save and themes')
         check_native_settings(browser, f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1')

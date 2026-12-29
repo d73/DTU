@@ -231,7 +231,9 @@ def check_editor_order(page, host, chat):
         {"id": "a", "name": "First", "layout": {}},
         {"id": "b", "name": "Second", "layout": {}},
     ]
-    page.add_init_script(f"localStorage.setItem('termgrid-mock-settings', JSON.stringify({{workspaces:{json.dumps(spaces)}}}))")
+    page.add_init_script(
+        f"localStorage.setItem('termgrid-mock-settings', JSON.stringify({{workspaces:{json.dumps(spaces)}}}))"
+    )
     page.goto(host + "/static/index.html?mock=1", wait_until="networkidle")
     page.locator('[data-action="settings"]').click()
     page.get_by_role("button", name="Edit Default", exact=True).click()

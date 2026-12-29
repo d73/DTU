@@ -19,5 +19,7 @@ for (let n = 0; n <= 32; n++) {
   result.push(autoRetile(layout));
 }
 console.log(JSON.stringify(result));'''
-        browser = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', script], cwd=ROOT, text=True))
+        browser = json.loads(
+            subprocess.check_output(['node', '--input-type=module', '-e', script], cwd=ROOT, text=True)
+        )
         self.assertEqual(browser, [auto_tile([f'p{i}' for i in range(n)]) for n in range(33)])

@@ -95,7 +95,11 @@ with serve_browser_files(root) as base_url:
         assert page.get_by_role('radio', name='Builder').get_attribute('aria-checked') == 'true'
         page.locator('.dialog button[value=cancel]').click()
         page.wait_for_timeout(100)
-        page.evaluate("async () => { const {MockTransport} = await import('/static/mock.js'); MockTransport.prototype.action = async () => { throw new Error('Administrator permission was declined'); }; }")
+        page.evaluate(
+            "async () => { const {MockTransport} = await import('/static/mock.js'); "
+            "MockTransport.prototype.action = async () => { throw new Error('Administrator permission was "
+            "declined'); }; }"
+        )
         page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: 'cmd'}))")
         page.get_by_label('Pane name').fill('Deniedadmin')
         page.get_by_label('Run as administrator').check()
@@ -114,8 +118,10 @@ with serve_browser_files(root) as base_url:
         def handle(route):
             if route.request.url.endswith('/api/bootstrap'):
                 route.fulfill(json={'sessionToken': 'test', 'profile': 'ai', 'defaultCwd': str(root),
-                                    'revision': 'one', 'catalog': [{'id': 'cmd', 'label': 'cmd', 'kind': 'shell', 'configurable': True}],
-                                    'panes': [{'id': 'cmd', 'title': 'cmd', 'role': 'shell', 'shellType': 'cmd', 'status': state['status']}],
+                                    'revision': 'one',
+                                    'catalog': [{'id': 'cmd', 'label': 'cmd', 'kind': 'shell', 'configurable': True}],
+                                    'panes': [{'id': 'cmd', 'title': 'cmd', 'role': 'shell',
+                                               'shellType': 'cmd', 'status': state['status']}],
                                     'settings': {'workspaces': [{'id': 'one', 'name': 'Workspace', 'layout': {}}]}})
             elif route.request.url.endswith('/api/ws-ticket'):
                 route.fulfill(json={'ticket': 'test'})

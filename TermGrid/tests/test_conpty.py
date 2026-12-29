@@ -47,9 +47,12 @@ class GatedSpawnTest(unittest.TestCase):
                 make_gate, spawn = Mock(return_value=gate), Mock(return_value=process)
                 steps = {"gate": make_gate, "spawn": spawn, "assign": job.assign, "release": gate.release}
                 steps[failed_step].side_effect = OSError("launch failure")
-                with patch("backend.winjob.Job", return_value=job), patch("backend.winjob.Gate", make_gate):
-                    with self.assertRaisesRegex(OSError, "launch failure"):
-                        spawn_gated_pty(spawn, ["bootstrap"], ["cmd"], cwd="cwd", env={}, event_prefix="test-")
+                with (
+                    patch("backend.winjob.Job", return_value=job),
+                    patch("backend.winjob.Gate", make_gate),
+                    self.assertRaisesRegex(OSError, "launch failure"),
+                ):
+                    spawn_gated_pty(spawn, ["bootstrap"], ["cmd"], cwd="cwd", env={}, event_prefix="test-")
                 job.close.assert_called_once_with()
                 if failed_step == "gate":
                     gate.close.assert_not_called()
@@ -83,7 +86,9 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
         try:
             # The child never reads stdin; a payload exceeding pipe buffers should block.
             with self.assertRaisesRegex(RuntimeError, "timed out"):
-                await asyncio.wait_for(guarded_terminal_write(pane, pane.connections.owner, "x" * (16 * 1024 * 1024), 0.5), 10)
+                await asyncio.wait_for(
+                    guarded_terminal_write(pane, pane.connections.owner, "x" * (16 * 1024 * 1024), 0.5), 10
+                )
             self.assertEqual(pane.status, "stopped")
             self.assertFalse(pane.input_gate.locked())
         finally:

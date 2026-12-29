@@ -349,7 +349,9 @@ main()
                         async with websockets.connect(
                             f"ws://127.0.0.1:{port}/ws/term/test?ticket={second_ticket}", origin=base
                         ) as other:
-                            self.assertEqual(json.loads(await asyncio.wait_for(other.recv(), 10)), {"inputOwner": False})
+                            self.assertEqual(
+                                json.loads(await asyncio.wait_for(other.recv(), 10)), {"inputOwner": False}
+                            )
                         await ws.send(json.dumps({"resize": [90, 25]}))
                         await ws.send(
                             b"echo session=%TERMGRID_INSTANCE_ID%/%TERMGRID_PANE_ID%/%TERMGRID_SESSION_GENERATION%\r"

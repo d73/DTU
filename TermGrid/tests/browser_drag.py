@@ -48,7 +48,10 @@ try:
         page.locator('[data-pane="planner"] .tile-head button[aria-label="Maximize or restore"]').click()
         terminal = page.locator('[data-pane="planner"] .xterm-helper-textarea')
         terminal.focus()
-        terminal.evaluate("e => { window.terminalKeys = []; e.addEventListener('keydown', event => window.terminalKeys.push(event.code)); }")
+        terminal.evaluate(
+            "e => { window.terminalKeys = []; e.addEventListener('keydown', event => "
+            "window.terminalKeys.push(event.code)); }"
+        )
         page.keyboard.press("Alt+Shift+R")
         assert page.locator(".notice-text").inner_text() == "Retiled 4 panes"
         assert "KeyR" not in page.evaluate("window.terminalKeys")
@@ -95,7 +98,9 @@ try:
             grid = page.locator(".grid").bounding_box()
             drag("planner", grid["x"] + 5, grid["y"] + grid["height"] / 2, ".edge-left")
             assert slot("planner") == ["1 / span 6", "1 / span 12"]
-            page.wait_for_function("!Object.hasOwn(JSON.parse(localStorage.getItem('termgrid-mock-settings')), 'preset')")
+            page.wait_for_function(
+                "!Object.hasOwn(JSON.parse(localStorage.getItem('termgrid-mock-settings')), 'preset')"
+            )
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.goto(url, wait_until="networkidle")
         initial = slot("planner"), slot("writer")

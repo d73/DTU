@@ -254,7 +254,9 @@ def main():
             patch("backend.team_builder.start_deployment") as deploy,
             patch("backend.control.start") as service,
         ):
-            launch.side_effect = lambda exe, port, builder: Browser(f"http://127.0.0.1:{port}/", root / "logs/builder/profile")
+            launch.side_effect = lambda exe, port, builder: Browser(
+                f"http://127.0.0.1:{port}/", root / "logs/builder/profile"
+            )
             with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
                 runner.run(serve_builder(root, sock))
             launch.assert_called_once_with("host.exe", ANY, builder=True)

@@ -166,7 +166,10 @@ def validate_import(field, ids):
 
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "groups", "agreement", "order", "positions", "paneIds", "imported", "profileId", "meetingSpace"})
+    check_keys(
+        fields,
+        {"members", "groups", "agreement", "order", "positions", "paneIds", "imported", "profileId", "meetingSpace"},
+    )
     if "meetingSpace" in fields:
         space = fields["meetingSpace"].text()
         if "${" in space:

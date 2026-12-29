@@ -41,7 +41,15 @@ def check_layout_writes(browser, url):
         nonlocal revision, settings
         path = route.request.url.rsplit("/api/", 1)[-1]
         if path == "bootstrap":
-            route.fulfill(json={"sessionToken": "test", "settings": settings, "panes": panes, "catalog": catalog, "revision": str(revision)})
+            route.fulfill(
+                json={
+                    "sessionToken": "test",
+                    "settings": settings,
+                    "panes": panes,
+                    "catalog": catalog,
+                    "revision": str(revision),
+                }
+            )
         elif path == "settings":
             body = route.request.post_data_json
             writes.append(body)
@@ -98,7 +106,9 @@ def check_layout_writes(browser, url):
     assert settings["workspaces"][0]["name"] == "Saved again"
 
     rename(stale, "Rejected stale edit")
-    expect(stale.get_by_role("alert")).to_contain_text("The layout changed. Reload this page to get the current layout.")
+    expect(stale.get_by_role("alert")).to_contain_text(
+        "The layout changed. Reload this page to get the current layout."
+    )
     expect(stale.get_by_role("button", name="Original")).to_be_visible()
     rename(stale, "Still stale")
     expect(stale.get_by_role("button", name="Original")).to_be_visible()
@@ -143,14 +153,18 @@ def check_layout_writes(browser, url):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    with BrowserTestServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root))) as server:
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            executor.submit(server.serve_forever)
-            try:
-                with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER") or None)
-                    check_layout_writes(browser, f"http://127.0.0.1:{server.server_port}/static/index.html")
-                    browser.close()
-            finally:
-                server.shutdown()
+    with (
+        BrowserTestServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root))) as server,
+        ThreadPoolExecutor(max_workers=1) as executor,
+    ):
+        executor.submit(server.serve_forever)
+        try:
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(
+                    headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER") or None
+                )
+                check_layout_writes(browser, f"http://127.0.0.1:{server.server_port}/static/index.html")
+                browser.close()
+        finally:
+            server.shutdown()
     print("PASS: revision checks, validation recovery, catalog choices, and manual/automatic pane creation")
