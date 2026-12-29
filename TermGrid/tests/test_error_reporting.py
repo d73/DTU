@@ -6,10 +6,37 @@ from unittest.mock import patch
 
 from backend import launch_entry
 from backend import pane_autostart as startup
+from backend.error_report import MAX_ERROR_LINE, format_error
 from backend.pane_autostart import start_automatic
 from backend.pane_start import start_pane
 from backend.panes import Pane
 from tests._test_paths import TEMP
+
+
+class ErrorWrappingTests(unittest.TestCase):
+    def test_absolute_paths_stay_copyable_even_beyond_the_margin(self):
+        for root in ("C:\\", "\\\\server\\share\\", "/home/"):
+            with self.subTest(root=root):
+                separator = root[-1]
+                path = root + ("long-directory" + separator) * 10 + "team.jsonc"
+                location = path + ":12:34:"
+                detail = "Layout: " + location + " " + "x" * 250
+                lines = format_error("Failed", detail).splitlines()[1:]
+                self.assertEqual([line for line in lines if len(line) > MAX_ERROR_LINE], ["\t" + location])
+                self.assertEqual("".join(line.removeprefix("\t") for line in lines), detail)
+
+    def test_quoted_paths_with_spaces_survive_in_one_message(self):
+        path = "C:\\Team Files\\" + "a" * 120
+        detail = f"Could not copy '{path}.txt' to \"{path}.bak\""
+        message = format_error(detail)
+        self.assertIn(f"'{path}.txt'", message)
+        self.assertIn(f'"{path}.bak"', message)
+        self.assertEqual(message.replace("\n\t", ""), detail)
+
+    def test_path_that_fits_moves_to_next_line_intact(self):
+        path = "C:\\" + "a" * 95 + "\\team.jsonc"
+        self.assertEqual(format_error("Failed", "Selected layout: " + path),
+                         "Failed\n\tSelected layout: \n\t" + path)
 
 
 class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):

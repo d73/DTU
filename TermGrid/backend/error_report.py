@@ -7,6 +7,41 @@ from textwrap import wrap
 
 MAX_ERROR_LINE = 119
 
+# Coordinates and explicit path fields delimit paths even when they contain spaces.
+_ROOT = r"(?:[A-Za-z]:[\\/]|\\\\|/)"
+_ABSOLUTE_PATH = re.compile(
+    rf"""(?<!\S)(?:"{_ROOT}[^"]+"|'{_ROOT}[^']+'|"""
+    rf"{_ROOT}[^:]+:\d+:\d+:?|"
+    rf"(?<=Layout: ){_ROOT}.+|(?<=Working directory: ){_ROOT}.+|"
+    rf"{_ROOT}\S+)"
+)
+
+
+def _wrap_text(text, indent):
+    return wrap(text, width=MAX_ERROR_LINE, initial_indent=indent, subsequent_indent="\t",
+                break_on_hyphens=False, drop_whitespace=False, expand_tabs=False, replace_whitespace=False)
+
+
+def _wrap_detail(line, indent):
+    # Only a complete absolute path may exceed the margin. Wrap prose normally.
+    start = 0
+    for path in _ABSOLUTE_PATH.finditer(line):
+        if path.start() > start:
+            yield from _wrap_text(line[start:path.start()], indent)
+            indent = "\t"
+        yield indent + path.group()
+        indent = "\t"
+        start = path.end()
+
+    if not start:
+        # For relative locations, keep filename:line:column on the same line.
+        location = re.match(r"^(.+?[\\/])([^\\/]+:\d+:\d+:)(?=\s|$)", line)
+        if location and len(indent) + location.end() > MAX_ERROR_LINE:
+            yield from _wrap_text(location[1], indent)
+            indent = "\t"
+            start = location.start(2)
+    yield from _wrap_text(line[start:], indent)
+
 
 def format_error(headline, *details):
     """Format an error for display, keeping every detail and continuation indented."""
@@ -20,16 +55,7 @@ def format_error(headline, *details):
             if len(indent + line) <= MAX_ERROR_LINE:
                 lines.append(indent + line)
             else:
-                # Keep filename:line:column together when a long directory would split it.
-                location = re.match(r"^(.+?[\\/])([^\\/]+:\d+:\d+:)(?=\s|$)", line)
-                parts = (line,)
-                if location and len(indent) + location.end() > MAX_ERROR_LINE:
-                    parts = (location[1], line[location.start(2):])
-                for part in parts:
-                    lines.extend(wrap(part, width=MAX_ERROR_LINE, initial_indent=indent,
-                                      subsequent_indent="\t", break_on_hyphens=False, drop_whitespace=False,
-                                      expand_tabs=False, replace_whitespace=False))
-                    indent = "\t"
+                lines.extend(_wrap_detail(line, indent))
     return "\n".join(lines)
 
 

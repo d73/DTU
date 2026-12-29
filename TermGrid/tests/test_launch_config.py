@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -150,7 +151,13 @@ class LaunchConfigTests(unittest.TestCase):
         lines = diagnostic.read_text(encoding="utf-16").splitlines()
         self.assertEqual(stderr.getvalue().splitlines(), lines)
         self.assertEqual(lines[0], "TermGrid configuration failed:")
-        self.assertTrue(all(line.startswith("\t") and len(line) < 120 for line in lines[1:]))
+        self.assertTrue(all(line.startswith("\t") for line in lines[1:]))
+        # Only the three copyable paths may exceed the display width.
+        overlong = [line[1:] for line in lines[1:] if len(line) >= 120]
+        self.assertEqual(len(overlong), 3)
+        self.assertEqual(overlong[0], str(self.path))
+        self.assertRegex(overlong[1], rf"^{re.escape(str(self.catalog))}:1:\d+:$")
+        self.assertRegex(overlong[2], rf"^{re.escape(str(self.path))}:2:\d+$")
         details = "".join(line[1:] for line in lines[1:])
         self.assertIn(f"Layout: {self.path}", details)
         self.assertIn(f"{self.catalog}:1:", details)
