@@ -60,9 +60,17 @@ def check(page, url):
     }""", jobs)
     channel = page.locator("#input")
     channel.fill("channel draft")
-    page.evaluate("document.getElementById('timeline').scrollTop = 130")
-    before = page.locator("#timeline").evaluate("el => el.scrollTop")
-    assert before > 0
+    # Wait out Inbox restoration and queued message layout before recording
+    # the channel offset. A smooth scroll can still be in flight on return.
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.wait_for_function("document.getElementById('timeline').style.scrollBehavior === ''")
+    before = 130
+    page.locator("#timeline").evaluate("""(el, top) => {
+        window.keepTimelinePosition();
+        el.scrollTo({top, behavior: 'instant'});
+    }""", before)
+    page.wait_for_function("top => !window.autoScroll && document.getElementById('timeline').scrollTop === top",
+                           arg=before)
     first = side.locator('[data-job-id="41"]')
     second = side.locator('[data-job-id="42"]')
     first.click()
@@ -123,6 +131,8 @@ def check(page, url):
     expect(page.locator("#reply-preview")).to_contain_text("Channel text 7")
     expect(page.locator("#attachments")).to_be_empty()
     expect(first).to_be_focused()
+    page.wait_for_function("top => Math.abs(document.getElementById('timeline').scrollTop - top) < 2",
+                           arg=before)
     assert abs(page.locator("#timeline").evaluate("el => el.scrollTop") - before) < 2
     first.click()
     expect(composer).to_have_value("Job A draft")
