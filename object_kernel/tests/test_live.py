@@ -36,7 +36,7 @@ class LiveObjects(unittest.TestCase):
         self.assertEqual(len(set(refs)), 3)
 
     def test_offline_members(self):
-        target = dict(kind="Member", id="Worker")
+        target = {"kind": "Member", "id": "Worker"}
         with self.assertRaises(ValueError):
             self.call("locate", "builder", **target)
         blue = self.call("locate", "builder", team="Blue", **target)

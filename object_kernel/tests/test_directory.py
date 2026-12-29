@@ -18,11 +18,11 @@ class DirectoryTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
     def test_shared_agent_and_scoped_templates(self):
-        team = dict(groups={"Bots": {}}, agreement="PRIVATE", paneIds={"A": "slot"},
-                    members={"A": dict(reportsTo="Bots", instructions="PRIVATE", jobTitle="Dev"),
-                             "B": dict(reportsTo="A")}, order=["B", "A"])
-        data = dict(agents={"A": dict(ai="codex", token="PRIVATE"), "Idle": {}},
-                    teams={"First": team, "Second": dict(team, profileId="two")})
+        team = {"groups": {"Bots": {}}, "agreement": "PRIVATE", "paneIds": {"A": "slot"},
+                    "members": {"A": {"reportsTo": "Bots", "instructions": "PRIVATE", "jobTitle": "Dev"},
+                             "B": {"reportsTo": "A"}}, "order": ["B", "A"]}
+        data = {"agents": {"A": {"ai": "codex", "token": "PRIVATE"}, "Idle": {}},
+                    "teams": {"First": team, "Second": dict(team, profileId="two")}}
         self.path.write_text("// directory\n" + json.dumps(data), encoding="utf-8-sig")
         graph = load_directory(self.path)
         self.assertNotIn("PRIVATE", json.dumps(graph))

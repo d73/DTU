@@ -50,8 +50,8 @@ class Definitions:
             for key, value in json.loads(layer[2]).items():
                 view[key] = value
                 origins["view"][key] = scope
-        return dict(rules=list(rules.values()), view=view, origins=origins,
-                    version=version.hexdigest())
+        return {"rules": list(rules.values()), "view": view, "origins": origins,
+                    "version": version.hexdigest()}
 
     def save(self, scopes, scope, expected_version, rules, view=None):
         """Replace local rules. An omitted view preserves local presentation."""

@@ -14,8 +14,8 @@ class Proof(unittest.TestCase):
 
     def request(self, ref="Job:112", action="complete", **inputs):
         obj = self.k.dump(ref)
-        return dict(ref=ref, revision=obj["revision"], version=obj["definition"]["version"],
-                    requestId=ref + str(obj["revision"]), action=action, input=inputs)
+        return {"ref": ref, "revision": obj["revision"], "version": obj["definition"]["version"],
+                    "requestId": ref + str(obj["revision"]), "action": action, "input": inputs}
 
     def install(self, ref):
         data = self.request(ref)

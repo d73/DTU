@@ -25,15 +25,15 @@ class InspectorTest(unittest.TestCase):
             ref = body.get("ref", "Job:112")
             kind, key = ref.split(":")
             action = "presence" if kind == "Workspace" else "complete"
-            dump = dict(type=kind, id=key, revision=4, fields={"title": "<script>"},
-                        relations={"workspace": "Workspace:lead"}, history=[],
-                        actions=[dict(name=action, allowed=key != "110", inputSchema={"connected": "integer"} if kind == "Workspace" else {})],
-                        definition=dict(schema={}, rules=[], view={}, origins={}, version=2))
-            result = dict(request=body, before=[dict(rule="review", decision="replace")],
-                          changes={"state": "Review"}, effects=[dict(rule="review",
-                          target=ref, text="Request review")], partial=key == "110",
-                          recorded={"state": "Closed"})
-            responses = {"list": [dict(ref=r, label=r) for r in
+            dump = {"type": kind, "id": key, "revision": 4, "fields": {"title": "<script>"},
+                        "relations": {"workspace": "Workspace:lead"}, "history": [],
+                        "actions": [{"name": action, "allowed": key != "110", "inputSchema": {"connected": "integer"} if kind == "Workspace" else {}}],
+                        "definition": {"schema": {}, "rules": [], "view": {}, "origins": {}, "version": 2}}
+            result = {"request": body, "before": [{"rule": "review", "decision": "replace"}],
+                          "changes": {"state": "Review"}, "effects": [{"rule": "review",
+                          "target": ref, "text": "Request review"}], "partial": key == "110",
+                          "recorded": {"state": "Closed"}}
+            responses = {"list": [{"ref": r, "label": r} for r in
                                   ("Job:112", "Workspace:lead", "Job:110")],
                          "examples": {"rules": [action]}, "preview": result, "invoke": result,
                          "activate": dump, "dump": dump}
@@ -64,7 +64,7 @@ class InspectorTest(unittest.TestCase):
                 if ref == "Job:112":
                     click("Activate")
                     page.locator("#state").wait_for()
-                    self.assertEqual(calls[-1], ("activate", dict(ref=ref, version=2, rules=["complete"])))
+                    self.assertEqual(calls[-1], ("activate", {"ref": ref, "version": 2, "rules": ["complete"]}))
                     with page.expect_response("**/api/invoke"):
                         click("Execute")
                     self.assertTrue(next(b for op,b in calls if op == "invoke")["requestId"])

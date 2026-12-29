@@ -36,8 +36,8 @@ def load_profile(profile_dir, teams_path, *, metadata_only=False):
         ref = kind + ":" + ident
         if ref in objects:
             raise ValueError("Duplicate " + kind)
-        objects[ref] = dict(type=kind, id=ident, revision=1,
-                            fields=fields or {}, relations=links)
+        objects[ref] = {"type": kind, "id": ident, "revision": 1,
+                            "fields": fields or {}, "relations": links}
         return ref
 
     def links(ref):
@@ -68,7 +68,7 @@ def load_profile(profile_dir, teams_path, *, metadata_only=False):
     templates = {}
     by_agent = {}
     for group, row in team.get("groups", {}).items():
-        ref = add("Group", team_ref, row.get("id", group), dict(name=group),
+        ref = add("Group", team_ref, row.get("id", group), {"name": group},
                   members=[], directReports=[], team=team_ref)
         groups.append(ref)
         chart[group] = ref
@@ -78,7 +78,7 @@ def load_profile(profile_dir, teams_path, *, metadata_only=False):
             continue
         row = rows[person]
         entry = directory.get("agents", {}).get(person, {})
-        agent = add("Agent", agents, entry.get("id", person), dict(name=person),
+        agent = add("Agent", agents, entry.get("id", person), {"name": person},
                     memberships=[], sessions=[])
         by_agent[person] = agent
         links(agents)["items"].append(agent)
@@ -107,7 +107,7 @@ def load_profile(profile_dir, teams_path, *, metadata_only=False):
 
     def channel(label):
         if label not in index:
-            ref = add("Channel", chat, label, dict(name=label))
+            ref = add("Channel", chat, label, {"name": label})
             index[label] = ref
             channels.append(ref)
             collection("Jobs", ref)
@@ -161,12 +161,12 @@ def load_profile(profile_dir, teams_path, *, metadata_only=False):
         ch = channel(row.get("channel", "general"))
         life = row.get("lifecycle") or {}
         waiting = row.get("waiting_on")
-        fields = dict(state=states[life.get("core_id") or row.get("status", "open")],
-                      authorId=row.get("created_by"), waitingOn=waiting,
-                      assignee=row.get("assignee"), title=row.get("title", ""),
-                      stage=life.get("stage_id"), outcome=life.get("close_outcome"),
-                      lifecycleVersion=life.get("version", 0),
-                      workRevision=row.get("work_revision", 1), id=row["id"])
+        fields = {"state": states[life.get("core_id") or row.get("status", "open")],
+                      "authorId": row.get("created_by"), "waitingOn": waiting,
+                      "assignee": row.get("assignee"), "title": row.get("title", ""),
+                      "stage": life.get("stage_id"), "outcome": life.get("close_outcome"),
+                      "lifecycleVersion": life.get("version", 0),
+                      "workRevision": row.get("work_revision", 1), "id": row["id"]}
         review = row.get("review")
         if isinstance(review, dict) and review.get("stage") == "Review":
             fields.update(_fields(review, "stage", "authorId", "reviewRevision", "workRevision"))
@@ -186,7 +186,7 @@ def load_profile(profile_dir, teams_path, *, metadata_only=False):
         target = row.get("_wait_target") or row.get("wait_target")
         if target or waiting:
             info = (_fields(target, "kind", "job_id", "job_uid", "name")
-                    if isinstance(target, dict) else dict(kind="person", name=waiting))
+                    if isinstance(target, dict) else {"kind": "person", "name": waiting})
             links(job)["waitTarget"] = add("WaitTarget", job, "wait", info)
             if info.get("kind") == "job":
                 dependencies.append((links(job)["waitTarget"], info.get("job_id")))
@@ -244,7 +244,7 @@ def load_profile(profile_dir, teams_path, *, metadata_only=False):
             ws = spaces[key]
             if row.get("destination"):
                 links(ws)["destination"] = channel(row["destination"])
-            layout = add("Layout", ws, source, dict(source=source), panes=[])
+            layout = add("Layout", ws, source, {"source": source}, panes=[])
             links(ws)[source] = layout
             for pane in row.get("panes", []):
                 template = pane.get("template")

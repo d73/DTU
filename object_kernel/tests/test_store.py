@@ -7,7 +7,7 @@ from object_kernel.store import Conflict, Store
 
 
 def state(revision):
-    return {"Job:1": dict(type="Job", id="1", revision=revision, fields={}, relations={})}
+    return {"Job:1": {"type": "Job", "id": "1", "revision": revision, "fields": {}, "relations": {}}}
 
 
 class StoreTests(unittest.TestCase):

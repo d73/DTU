@@ -16,8 +16,8 @@ def load_directory(teams_path):
         ref = kind + ":" + ident
         if ref in objects:
             raise ValueError("Duplicate " + kind)
-        objects[ref] = dict(type=kind, id=ident, revision=1,
-                            fields=fields or {}, relations=relations)
+        objects[ref] = {"type": kind, "id": ident, "revision": 1,
+                            "fields": fields or {}, "relations": relations}
         return ref
 
     def links(ref):
@@ -47,7 +47,7 @@ def load_directory(teams_path):
 
     for name, team in directory.get("teams", {}).items():
         scope = team.get("profileId") or team.get("id") or "team-" + sha256(name.encode()).hexdigest()[:20]
-        root = add("Team", teams, scope, dict(name=name))
+        root = add("Team", teams, scope, {"name": name})
         links(teams)["items"].append(root)
         groups = collection(root, "Groups")
         members = collection(root, "Members")
@@ -57,7 +57,7 @@ def load_directory(teams_path):
         units = team.get("groups", {})
         rows = team.get("members", {})
         for label, row in units.items():
-            group = add("Group", root, row.get("id", label), dict(name=label),
+            group = add("Group", root, row.get("id", label), {"name": label},
                         team=root, members=[], directReports=[])
             groups.append(group)
             chart[label] = group

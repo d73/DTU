@@ -1,11 +1,12 @@
 import sqlite3
 import unittest
+from typing import ClassVar
 
 from object_kernel.definitions import Definitions
 
 
 class DefinitionTests(unittest.TestCase):
-    scopes = ["Shipped", "User", "Team", "Channel:dtu", "View:one"]
+    scopes: ClassVar[list[str]] = ["Shipped", "User", "Team", "Channel:dtu", "View:one"]
 
     def setUp(self):
         self.db = sqlite3.connect(":memory:")

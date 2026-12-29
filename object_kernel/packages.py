@@ -2,8 +2,8 @@
 
 
 def action(name, patch, when=None, inputs=None, kind="Job"):
-    return dict(id=kind + "-" + name, type=kind, action=name, phase="action",
-                set=patch, when=when or [], inputs=inputs or {})
+    return {"id": kind + "-" + name, "type": kind, "action": name, "phase": "action",
+                "set": patch, "when": when or [], "inputs": inputs or {}}
 
 
 ACTIVE = [["$old.state", "eq", "Active"]]
@@ -31,24 +31,24 @@ DEFAULT = [
 ]
 REVIEWING = ACTIVE + [["$old.stage", "eq", "Review"]]
 REVIEW = [
-    dict(id="review", type="Job", action="complete", phase="before", when=READY,
-         set={"stage": "Review", "reviewRevision": "$old.workRevision"}),
-    dict(id="pending", type="Job", action="complete", phase="before", when=REVIEWING,
-         deny="Already awaiting review"),
-    dict(id="request", type="Job", action="complete", phase="after",
-         when=[["$new.stage", "eq", "Review"]], post=["thread"],
-         text="Please review this revision before completion."),
+    {"id": "review", "type": "Job", "action": "complete", "phase": "before", "when": READY,
+         "set": {"stage": "Review", "reviewRevision": "$old.workRevision"}},
+    {"id": "pending", "type": "Job", "action": "complete", "phase": "before", "when": REVIEWING,
+         "deny": "Already awaiting review"},
+    {"id": "request", "type": "Job", "action": "complete", "phase": "after",
+         "when": [["$new.stage", "eq", "Review"]], "post": ["thread"],
+         "text": "Please review this revision before completion."},
     action("approve", {"state": "Closed", "stage": None, "outcome": "completed"},
            REVIEWING + [["$old.authorId", "ne", None], ["$old.authorId", "ne", "$actor"],
                         ["$old.reviewRevision", "eq", "$old.workRevision"]]),
     action("reject", {"stage": None, "reviewRevision": None}, REVIEWING),
 ]
 HANDOFF = [
-    dict(id="handoff", type="Workspace", action="presence", phase="after",
-         when=[["$old.connected", "gt", 0], ["$new.connected", "eq", 0]],
-         post=["destination", "messages"], select=["destination", "jobs", "items"],
-         filter=[["$item.state", "ne", "Closed"], ["$item.waitingOn", "eq", "$owner"]],
-         text="Open work waiting for you:")
+    {"id": "handoff", "type": "Workspace", "action": "presence", "phase": "after",
+         "when": [["$old.connected", "gt", 0], ["$new.connected", "eq", 0]],
+         "post": ["destination", "messages"], "select": ["destination", "jobs", "items"],
+         "filter": [["$item.state", "ne", "Closed"], ["$item.waitingOn", "eq", "$owner"]],
+         "text": "Open work waiting for you:"}
 ]
 
 
@@ -57,7 +57,7 @@ def demo():
 
     def add(ref, fields=None, **relations):
         kind, key = ref.split(":", 1)
-        objects[ref] = dict(type=kind, id=key, revision=1, fields=fields or {}, relations=relations)
+        objects[ref] = {"type": kind, "id": key, "revision": 1, "fields": fields or {}, "relations": relations}
 
     add("Team:demo", {"name": "Example"}, groups=["Group:leads"], members=["Member:author"],
         profile="Profile:demo")
@@ -77,9 +77,9 @@ def demo():
         for n in numbers:
             ref = f"Job:{n}"
             msg = f"Message:{n}:0"
-            add(ref, dict(title=f"Example {n}", state="Closed" if n == 110 else "Active",
-                          authorId="author", assignee="author", waitingOn="owner",
-                          stage=None, workRevision=1, outcome="completed" if n == 110 else None),
+            add(ref, {"title": f"Example {n}", "state": "Closed" if n == 110 else "Active",
+                          "authorId": "author", "assignee": "author", "waitingOn": "owner",
+                          "stage": None, "workRevision": 1, "outcome": "completed" if n == 110 else None},
                 channel="Channel:" + channel, thread=f"Thread:{n}")
             add(f"Thread:{n}", messages=f"Messages:{n}", job=ref)
             add(f"Messages:{n}", items=[msg])

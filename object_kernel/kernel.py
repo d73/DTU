@@ -43,9 +43,9 @@ class Kernel:
                     expected = {target: dest["revision"], ref: 0}
                     dest["relations"][relation].append(ref)
                     dest["revision"] += 1
-                    msg = dict(type="Message", id=uid, revision=1, relations={"parent": target},
-                               fields=dict(text=effect["text"], rule=effect["rule"],
-                                           cause=effect["cause"], version=effect["version"]))
+                    msg = {"type": "Message", "id": uid, "revision": 1, "relations": {"parent": target},
+                               "fields": {"text": effect["text"], "rule": effect["rule"],
+                                           "cause": effect["cause"], "version": effect["version"]}}
                     self.store.commit("outbox", uid, expected, {target: dest, ref: msg}, {}, [])
                     self.store.finish(key)
             except (KeyError, ValueError, TypeError):
@@ -113,13 +113,13 @@ class Kernel:
             try:
                 require(writable, "Read only")
                 if not r.get("inputs"):
-                    plan(definition["rules"], r["action"], dict(old=obj["fields"], input={},
-                         actor=actor or self.owner, owner=self.owner))
+                    plan(definition["rules"], r["action"], {"old": obj["fields"], "input": {},
+                         "actor": actor or self.owner, "owner": self.owner})
             except ValueError as exc:
                 reason = str(exc)
             props = {k: {"type": t} for k, t in r.get("inputs", {}).items()}
-            actions.append(dict(name=r["action"], allowed=not reason, blockedReason=reason,
-                                inputSchema=dict(type="object", properties=props, required=list(props))))
+            actions.append({"name": r["action"], "allowed": not reason, "blockedReason": reason,
+                                "inputSchema": {"type": "object", "properties": props, "required": list(props)}})
         history = []
         if visible is None:
             for event in self.store.history(ref):
@@ -172,14 +172,14 @@ class Kernel:
                 recorded = old.copy()
                 old.update(state="Active", stage=None, outcome=None)
                 partial = True
-            ctx = dict(old=old, input=data.get("input", {}), actor=actor, owner=self.owner)
+            ctx = {"old": old, "input": data.get("input", {}), "actor": actor, "owner": self.owner}
             try:
                 patch, trace = plan(rules, action, ctx)
             except ValueError as error:
                 if not preview:
                     raise
-                return dict(request=data, before=[dict(decision="DENY")], changes={}, effects=[],
-                            partial=partial, recorded=recorded, reason=str(error))
+                return {"request": data, "before": [{"decision": "DENY"}], "changes": {}, "effects": [],
+                            "partial": partial, "recorded": recorded, "reason": str(error)}
             if obj["type"] == "Workspace" and "connected" in patch:
                 require("destination" in obj["relations"] or not any(
                     r["phase"] == "after" and "destination" in r.get("post", []) for r in rules),
@@ -199,9 +199,9 @@ class Kernel:
                     target = objects[effect["target"]]
                 require(target["type"] == "Messages" and isinstance(target["relations"].get("items"), list),
                         "Invalid post")
-            result = dict(request=data, before=trace, changes=patch, effects=effects,
-                          version=d["version"], partial=partial, recorded=recorded,
-                          reason="Missing historical inputs" if partial else "")
+            result = {"request": data, "before": trace, "changes": patch, "effects": effects,
+                          "version": d["version"], "partial": partial, "recorded": recorded,
+                          "reason": "Missing historical inputs" if partial else ""}
             if preview:
                 return result
             require(not effects or self.post_grant, "Posting disabled")

@@ -89,9 +89,9 @@ class Store:
         events = []
         for key, stamp, actor, request, old, new in rows:
             obj = json.loads(new)
-            events.append(dict(eventId=key, time=stamp, actor=actor, requestId=request,
-                               revision=obj["revision"], old=json.loads(old) if old else None,
-                               new=obj))
+            events.append({"eventId": key, "time": stamp, "actor": actor, "requestId": request,
+                               "revision": obj["revision"], "old": json.loads(old) if old else None,
+                               "new": obj})
         return events
 
     def pending(self):

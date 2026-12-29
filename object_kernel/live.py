@@ -142,8 +142,8 @@ def dispatch(profile_dir, teams_path, operation, data, *, host, jobs=None, actor
     if partial:
         require(fields.get("outcome") in ("completed", None), "Not a completed Job")
         ctx["old"] = dict(fields, state="Active", stage=None, outcome=None)
-    result = dict(request=data, partial=partial, recorded=fields if partial else None,
-                  reason="Missing historical inputs" if partial else "", effects=[], changes={})
+    result = {"request": data, "partial": partial, "recorded": fields if partial else None,
+                  "reason": "Missing historical inputs" if partial else "", "effects": [], "changes": {}}
     try:
         patch, trace = plan(candidate, action, ctx)
         if action == "approve":

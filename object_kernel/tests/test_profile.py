@@ -36,11 +36,11 @@ class SnapshotTests(unittest.TestCase):
 
     def test_threads(self):
         self.write("aiChat/data/jobs.json", [
-            dict(id=i, uid=str(i), status=status, channel="chat",
-                 wait_target=dict(kind="job", job_id=2) if i == 1 else None,
-                 messages=[dict(id=0, sender_identity="PRIVATE", metadata={
-                     "choices": ["a", "b"], "resolved": False}),
-                     dict(id=1, reply_to=0), dict(id=2, reply_to=9)])
+            {"id": i, "uid": str(i), "status": status, "channel": "chat",
+                 "wait_target": {"kind": "job", "job_id": 2} if i == 1 else None,
+                 "messages": [{"id": 0, "sender_identity": "PRIVATE", "metadata": {
+                     "choices": ["a", "b"], "resolved": False}},
+                     {"id": 1, "reply_to": 0}, {"id": 2, "reply_to": 9}]}
             for i, status in enumerate(["open", "done", "archived"])])
         self.load()
         self.assertEqual([j["fields"]["state"] for j in self.objects("Job")],
@@ -52,7 +52,7 @@ class SnapshotTests(unittest.TestCase):
     def test_session_scope(self):
         self.write("TermGrid/layout-session.json", {
             "workspaces": [{"id": "web", "url": "https://example.com/?PRIVATE"}],
-            "sessions": {"w": [dict(id=i, agent="A", active=True) for i in range(2)]}})
+            "sessions": {"w": [{"id": i, "agent": "A", "active": True} for i in range(2)]}})
         self.load()
         self.assertEqual([w["fields"]["connected"] for w in self.objects("Workspace")],
                          [1, None])
