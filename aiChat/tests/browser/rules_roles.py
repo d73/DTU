@@ -15,6 +15,11 @@ from playwright.sync_api import expect, sync_playwright
 from side_panels import QuietHandler, mock_chat_routes
 
 
+class FixtureServer(ThreadingHTTPServer):
+    # Accept Chromium's burst of module requests on Windows.
+    request_queue_size = 64
+
+
 def check_create_layout(page, url, width, theme, screenshots):
     prefs = json.dumps({"theme_mode": theme, "theme_palette": "indigo"})
     page.add_init_script(f"localStorage.setItem('aichat-theme', {json.dumps(prefs)})")
@@ -293,7 +298,7 @@ def main():
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
-    assets = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    assets = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=assets.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
@@ -302,7 +307,7 @@ def main():
             )
             url = f"http://127.0.0.1:{assets.server_port}/static/index.html"
             for theme in ("dark", "light"):
-                for width in (340, 260):
+                for width in (400, 260):
                     page = browser.new_page(viewport={"width": 900, "height": 740})
                     check_create_layout(page, url, width, theme, args.screenshots)
                     page.close()

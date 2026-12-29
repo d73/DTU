@@ -14,6 +14,11 @@ from playwright.sync_api import expect, sync_playwright
 from side_panels import QuietHandler, mock_chat_routes
 
 
+class FixtureServer(ThreadingHTTPServer):
+    # Accept Chromium's burst of module requests on Windows.
+    request_queue_size = 64
+
+
 def check(page, url, screenshots):
     errors, sockets, requests = [], [], {}
     active = {"id": 2, "uid": "active-job", "title": "Check launch behavior", "channel": "general",
@@ -22,7 +27,10 @@ def check(page, url, screenshots):
               "status": "archived", "messages": [], "waiting_on": "Derek", "lifecycle": {
                   "core_id": "core.closed", "close_outcome": "completed", "version": 7,
               }}
-    long_title = "Verify that the title tooltip still shows every word when a job title is truncated in a narrow Jobs panel"
+    long_title = (
+        "Verify that the title tooltip still shows every word when a job title is truncated in a narrow "
+        "Jobs panel across both lines of the card, including this final phrase"
+    )
     project = {"id": 39, "uid": "project-job", "title": long_title, "channel": "d8sleep", "status": "open"}
     legacy = {"id": 41, "uid": "legacy-job", "title": "Imported job", "status": "open"}
     agent_blocked = {"id": 4, "uid": "agent-blocked", "title": "Check process readiness", "channel": "general",
@@ -131,15 +139,18 @@ def check(page, url, screenshots):
     proposal_card.get_by_role("link", name="Job #2").click()
     detail = page.locator("#jobs-conversation-view")
     expect(detail.get_by_text(active["title"])).to_be_visible()
-    detail.get_by_role("textbox", name="Job message").fill("@codex verify setup")
-    detail.get_by_role("button", name="Send", exact=True).click()
-    expect(detail.get_by_role("textbox", name="Job message")).to_have_value("")
+    composer = page.locator("#chat-composer")
+    draft = composer.get_by_role("textbox", name="Message", exact=True)
+    draft.fill("@codex verify setup")
+    composer.get_by_role("button", name="Send", exact=True).click()
+    expect(draft).to_have_value("")
     assert requests["/api/jobs/2/messages"][0]["text"] == "@codex verify setup"
     expect(detail.locator(".job-msg-text")).to_contain_text("verify setup")
     expect(detail.locator(".message-header-recipients")).to_have_text("codex")
     capture("job-detail", detail)
 
-    detail.get_by_role("button", name="Back to Jobs").click()
+    detail.get_by_role("button", name="Back to #general").click()
+    page.locator("#jobs-toggle").click()
     listing = page.locator("#jobs-list-view")
     expect(page.get_by_role("button", name="Create Job", exact=True)).to_have_count(0)
     capture("jobs-sidebar", listing)
@@ -147,7 +158,8 @@ def check(page, url, screenshots):
     expect(project_title).to_have_text(long_title)
     expect(project_title).to_have_attribute("aria-label", f"Job #39: {long_title}")
     expect(listing.locator('.job-card[data-id="39"] .job-channel')).to_have_text("#d8sleep")
-    assert project_title.evaluate("element => element.scrollWidth > element.clientWidth")
+    expect(project_title).to_be_visible()
+    assert project_title.evaluate("element => element.scrollHeight > element.clientHeight")
     expect(listing.locator('.job-card[data-id="41"] .job-title')).to_have_text("Imported job")
     listing.locator(".jobs-group-header.archived").click()
     expect(listing.get_by_role("button", name=closed["title"])).to_be_visible()
@@ -175,12 +187,16 @@ def check(page, url, screenshots):
     assert requests["/api/jobs/3/reopen-requests"] == [
         {"job_uid": closed["uid"], "expected_version": 7, "reason": "Recheck the build."},
     ]
+    detail.get_by_role("button", name="Back to #general").click()
     reopen_card = page.locator('.message[data-id="105"]')
     reopen_card.get_by_role("button", name="Needs clarification").click()
     expect(reopen_card.get_by_text("You chose: Needs clarification")).to_be_visible()
+    listing.get_by_role("button", name=closed["title"]).click()
     expect(detail.get_by_text("Reopen request pending")).to_be_visible()
+    detail.get_by_role("button", name="Back to #general").click()
     reopen_card.get_by_role("button", name="Approve").click()
     expect(reopen_card.get_by_text("You chose: Approve")).to_be_visible()
+    listing.get_by_role("button", name=closed["title"]).click()
     expect(detail.get_by_role("button", name="State: Active")).to_have_text("Active")
     expect(detail.get_by_text("Reopen request pending")).to_be_hidden()
     assert [body["decision"] for body in requests["/api/jobs/3/reopen-requests/review-request/decision"]] == [
@@ -238,7 +254,9 @@ def check_watchdog(page, url):
     detail = page.locator("#jobs-conversation-view")
     expect(detail.get_by_text(job["title"])).to_be_visible()
     expect(detail.get_by_text("Stalled", exact=True)).to_be_visible()
-    detail.get_by_role("button", name="Back to Jobs").click()
+    detail.get_by_role("button", name="Back to #general").click()
+    if not page.locator("#jobs-list-view").is_visible():
+        page.locator("#jobs-toggle").click()
     card = page.locator('.job-card[data-id="7"]')
     expect(card.get_by_text("Stalled", exact=True)).to_be_visible()
 
@@ -278,6 +296,7 @@ def check_watchdog(page, url):
     job["watchdog"] = {**job["watchdog"], "stalled": False}
     send("job", action="update", data=job)
     expect(detail.get_by_text("Stalled", exact=True)).to_be_hidden()
+    detail.get_by_role("button", name="Back to #general").click()
     operator.get_by_role("button", name="Re-ping agent").click()
     expect(operator.get_by_role("status")).to_have_text("Agent re-ping sent.")
     operator.get_by_role("button", name="Snooze watchdog").click()
@@ -300,7 +319,7 @@ def main():
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
