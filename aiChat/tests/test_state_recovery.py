@@ -61,9 +61,11 @@ class StateRecoveryTests(unittest.TestCase):
         path = self.root / "summaries.json"
         original = b'{"general":'
         path.write_bytes(original)
-        with patch.object(Path, "replace", side_effect=PermissionError("locked")):
-            with self.assertRaises(PermissionError):
-                SummaryStore(path)
+        with (
+            patch.object(Path, "replace", side_effect=PermissionError("locked")),
+            self.assertRaises(PermissionError),
+        ):
+            SummaryStore(path)
         self.assertEqual(path.read_bytes(), original)
 
     def test_valid_summaries_survive_two_restarts_without_a_write(self):
@@ -83,8 +85,8 @@ class StateRecoveryTests(unittest.TestCase):
         with (
             patch("aichat.common.atomic_io.atomic_write_text", side_effect=PermissionError("locked")),
             self.assertLogs("aichat.common.atomic_io", level="WARNING"),
+            self.assertRaises(PermissionError),
         ):
-            with self.assertRaises(PermissionError):
-                SummaryStore(path)
+            SummaryStore(path)
         self.assertEqual(path.read_bytes(), original)
         self.assert_quarantined(path, original)

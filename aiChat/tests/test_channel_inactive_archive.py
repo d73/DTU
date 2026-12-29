@@ -97,9 +97,11 @@ class ChannelRenameTests(unittest.TestCase):
             "update", dict(self.schedule, channel="release"))
 
     def test_retry_after_store_write_failure_finishes_the_rename(self):
-        with patch.object(self.jobs, "_save", side_effect=OSError("write failed")):
-            with self.assertRaises(OSError):
-                app._rename_channel_references("ops", "release")
+        with (
+            patch.object(self.jobs, "_save", side_effect=OSError("write failed")),
+            self.assertRaises(OSError),
+        ):
+            app._rename_channel_references("ops", "release")
         self.assertEqual(app.room_settings["channels"], ["general", "ops"])
         self.assertEqual(self.jobs.get(self.job["id"])["channel"], "ops")
         app._save_settings.assert_not_called()

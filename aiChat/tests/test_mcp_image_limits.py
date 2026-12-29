@@ -86,9 +86,11 @@ class MCPImageLimitTests(unittest.TestCase):
             existing = uploads / f"{fixed_id.hex}.PNG"
             existing.write_bytes(b"existing")
 
-            with patch("aichat.common.attachment_storage.uuid4", return_value=fixed_id):
-                with self.assertRaises(FileExistsError):
-                    copy_image_attachment(str(source), {"images": {"upload_dir": str(uploads)}})
+            with (
+                patch("aichat.common.attachment_storage.uuid4", return_value=fixed_id),
+                self.assertRaises(FileExistsError),
+            ):
+                copy_image_attachment(str(source), {"images": {"upload_dir": str(uploads)}})
 
             self.assertEqual(list(uploads.iterdir()), [existing])
             self.assertEqual(existing.read_bytes(), b"existing")

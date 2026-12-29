@@ -171,7 +171,7 @@ class MentionRecoveryTests(unittest.TestCase):
         row = receipt()
         self.assertEqual("sent", row["state"])
         self.assertEqual([row["key"]], wake["receipts"])
-        self.assertIsNone(self.exchange([dict(accepted=True, receipts=wake["receipts"])], ready=True))
+        self.assertIsNone(self.exchange([{"accepted": True, "receipts": wake["receipts"]}], ready=True))
         self.assertIn(decision, self.read(self.other, channel="general"))
         self.assertEqual("delivered", receipt()["state"])
         self.assertIn(decision, self.read(channel="general"))
@@ -291,7 +291,7 @@ class MentionRecoveryTests(unittest.TestCase):
         wake = self.take()
         self.assertEqual([row["key"]], wake["receipts"])
         self.assertIsNone(self.take())
-        attempt = dict(message_id=message_id, accepted=True, receipts=wake["receipts"])
+        attempt = {"message_id": message_id, "accepted": True, "receipts": wake["receipts"]}
         self.exchange([attempt], worker=self.other)
         self.assertEqual("sent", client.get(url).json()[0]["state"])
         self.exchange([attempt])
@@ -451,14 +451,14 @@ class MentionRecoveryTests(unittest.TestCase):
         self.send()
         message_id = self.send()
         wake = self.take()
-        attempt = dict(message_id=message_id, accepted=False, receipts=wake["receipts"])
+        attempt = {"message_id": message_id, "accepted": False, "receipts": wake["receipts"]}
 
         followup = self.exchange([attempt], ready=True)
         self.assertEqual(message_id, followup["message_id"])
         history = self.trigger.mentions.history
         self.assertEqual([False, True], [row["pending"] for row in history.snapshot()])
 
-        self.exchange([dict(message_id=message_id, accepted=False, final=True)])
+        self.exchange([{"message_id": message_id, "accepted": False, "final": True}])
         self.assertEqual([False, False], [row["pending"] for row in history.snapshot()])
         self.assertIsNone(self.exchange(ready=True, reserved_id=message_id))
 
@@ -466,7 +466,7 @@ class MentionRecoveryTests(unittest.TestCase):
         history = self.trigger.mentions.history
         history.clock = lambda: 0
         key = history.sent(self.identity, "general", 1, job="job-uid", job_id=1, human=True)
-        self.exchange([dict(accepted=False, receipts=[key])])
+        self.exchange([{"accepted": False, "receipts": [key]}])
         history.clock = lambda: 31
         self.assertEqual("queued", self.trigger.queue_reminder(self.identity, key))
         self.assertEqual("pending", self.trigger.queue_reminder(self.identity, key))
@@ -478,10 +478,10 @@ class MentionRecoveryTests(unittest.TestCase):
         book = self.trigger.mentions.history
         keys = [book.sent(self.identity, "general", 1, job=uid, human=False) for uid in ("a", "b", "")]
         book.sent(self.identity, "general", 2, job="a", human=True)
-        job = dict(uid="a", channel="general", messages=[
-            dict(id=1, sender="other", text="public"),
-            dict(id=2, sender="other", text="private", recipient_identity=self.other["identity_id"]),
-        ])
+        job = {"uid": "a", "channel": "general", "messages": [
+            {"id": 1, "sender": "other", "text": "public"},
+            {"id": 2, "sender": "other", "text": "private", "recipient_identity": self.other["identity_id"]},
+        ]}
         with patch.object(mcp_bridge, "jobs", SimpleNamespace(get=lambda _: job)):
             self.read(job_id=3)
         self.assertEqual([True, False, False, False], ["seen" in row for row in book.snapshot()])

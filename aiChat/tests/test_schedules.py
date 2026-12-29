@@ -65,9 +65,9 @@ class ScheduleDispatchTests(unittest.TestCase):
                 patch.object(app, "schedules", schedules),
                 patch.object(app, "store", messages),
                 patch("aichat.common.atomic_io.os.replace", side_effect=fail_first_write),
+                self.assertLogs(app.log, "ERROR") as logs,
             ):
-                with self.assertLogs(app.log, "ERROR") as logs:
-                    app._dispatch_due_schedules()
+                app._dispatch_due_schedules()
 
             self.assertIn(failed["id"], logs.output[0])
             persisted = MessageStore(str(message_path))
@@ -193,9 +193,11 @@ class OneShotDeliveryTests(unittest.TestCase):
 
     def test_one_shot_does_not_repost_after_cleanup_write_fails(self):
         self.app._post_scheduled_message(self.schedule, "user", "@codex ping", "general")
-        with patch("aichat.common.json_document.atomic_write_text", side_effect=OSError("disk unavailable")):
-            with self.assertRaises(OSError):
-                self.schedules.delete(self.schedule["id"])
+        with (
+            patch("aichat.common.json_document.atomic_write_text", side_effect=OSError("disk unavailable")),
+            self.assertRaises(OSError),
+        ):
+            self.schedules.delete(self.schedule["id"])
         self.assertIsNotNone(self.schedules.get(self.schedule["id"]))
 
         from aichat.server.store import MessageStore
@@ -243,9 +245,11 @@ class OneShotDeliveryTests(unittest.TestCase):
                     )
 
     def test_one_shot_is_only_delivered_after_message_is_persisted(self):
-        with patch("aichat.server.store.atomic_write_text", side_effect=OSError("disk unavailable")):
-            with self.assertRaises(OSError):
-                self.app._post_scheduled_message(self.schedule, "user", "@codex ping", "general")
+        with (
+            patch("aichat.server.store.atomic_write_text", side_effect=OSError("disk unavailable")),
+            self.assertRaises(OSError),
+        ):
+            self.app._post_scheduled_message(self.schedule, "user", "@codex ping", "general")
         self.delivered.assert_not_called()
         self.assertEqual(self.messages.get_recent(), [])
 

@@ -39,13 +39,13 @@ class RuleStartupTests(unittest.TestCase):
         self.apply("\ufeff" + text.replace("\n", "\r\n"))
         epoch = self.rules.epoch
         self.assertEqual(text, RuleStore(str(self.saved_path)).export_text())
-        self.assertEqual(dict(epoch=epoch, added=1, removed=1, changed=2),
+        self.assertEqual({"epoch": epoch, "added": 1, "removed": 1, "changed": 2},
                          self.events[-1]["system_event"]["rules_import"])
         previous = self.saved_path.read_bytes()
         self.apply(text)
         self.assertEqual(epoch, self.rules.epoch)
         self.assertEqual(previous, self.saved_path.read_bytes())
-        self.assertEqual(dict(epoch=epoch, added=0, removed=0, changed=0),
+        self.assertEqual({"epoch": epoch, "added": 0, "removed": 0, "changed": 0},
                          self.events[-1]["system_event"]["rules_import"])
 
     def test_input_failures_keep_prior_snapshot(self):
@@ -62,9 +62,11 @@ class RuleStartupTests(unittest.TestCase):
             self.source.write_bytes(payload)
             with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
                 apply_rules_file(self.source, self.rules, self.messages)
-        with patch("aichat.server.startup_rules_import.os.open", side_effect=PermissionError):
-            with self.assertRaisesRegex(RuntimeError, "missing or could not be read"):
-                apply_rules_file(self.source, self.rules, self.messages)
+        with (
+            patch("aichat.server.startup_rules_import.os.open", side_effect=PermissionError),
+            self.assertRaisesRegex(RuntimeError, "missing or could not be read"),
+        ):
+            apply_rules_file(self.source, self.rules, self.messages)
         self.assertEqual(previous, self.saved_path.read_bytes())
         self.assertEqual(1, len(self.events))
 
@@ -72,22 +74,28 @@ class RuleStartupTests(unittest.TestCase):
         self.apply("#all Existing rule.\n")
         previous = self.saved_path.read_bytes()
         epoch = self.rules.epoch
-        with patch.object(self.rules, "_write_snapshot", side_effect=OSError):
-            with self.assertRaisesRegex(RuntimeError, "could not be saved"):
-                self.apply("#all Different rule.\n")
+        with (
+            patch.object(self.rules, "_write_snapshot", side_effect=OSError),
+            self.assertRaisesRegex(RuntimeError, "could not be saved"),
+        ):
+            self.apply("#all Different rule.\n")
         preview = self.rules.preview_text("#all Different rule.\n")
-        with patch.object(self.rules, "preview_text", return_value=dict(preview, epoch=epoch - 1)):
-            with self.assertRaisesRegex(RuntimeError, "changed during startup import"):
-                self.apply("#all Different rule.\n")
+        with (
+            patch.object(self.rules, "preview_text", return_value=dict(preview, epoch=epoch - 1)),
+            self.assertRaisesRegex(RuntimeError, "changed during startup import"),
+        ):
+            self.apply("#all Different rule.\n")
         self.assertEqual(previous, self.saved_path.read_bytes())
         self.assertEqual(epoch, self.rules.epoch)
         self.assertEqual(1, len(self.events))
 
     def test_failed_audit_reports_accepted_rules(self):
         text = FIXTURE.read_text(encoding="utf-8")
-        with patch.object(self.messages, "append_system_event", side_effect=OSError):
-            with self.assertRaisesRegex(RuntimeError, "Rules were accepted, but the room system event"):
-                self.apply(text)
+        with (
+            patch.object(self.messages, "append_system_event", side_effect=OSError),
+            self.assertRaisesRegex(RuntimeError, "Rules were accepted, but the room system event"),
+        ):
+            self.apply(text)
         self.assertEqual(text, RuleStore(str(self.saved_path)).export_text())
         self.assertEqual([], self.events)
 
@@ -110,11 +118,11 @@ class RuleStartupTests(unittest.TestCase):
         ):
             with self.subTest(args=args):
                 command = f'cmd.exe /d /s /v:off /c ""{wrapper}" {args}"'
-                result = subprocess.run(command, cwd=self.folder, stdin=subprocess.DEVNULL,
+                result = subprocess.run(command, check=False, cwd=self.folder, stdin=subprocess.DEVNULL,
                                         capture_output=True, text=True, timeout=10,
                                         creationflags=subprocess.CREATE_NO_WINDOW)
                 self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
-                self.assertEqual(dict(action="restart", rules=source),
+                self.assertEqual({"action": "restart", "rules": source},
                                  json.loads(result.stdout.splitlines()[0]))
 
     def test_cli_parses_absolute_path_as_one_value_and_rejects_removed_transport(self):
@@ -122,9 +130,12 @@ class RuleStartupTests(unittest.TestCase):
             self.assertEqual(self.source, run._parse_args().rules_file)
         with patch("sys.argv", ["run.py"]):
             self.assertIsNone(run._parse_args().rules_file)
-        with patch("sys.argv", ["run.py", "--import-rules-stdin"]), redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit) as rejected:
-                run._parse_args()
+        with (
+            patch("sys.argv", ["run.py", "--import-rules-stdin"]),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as rejected,
+        ):
+            run._parse_args()
         self.assertEqual(2, rejected.exception.code)
 
 

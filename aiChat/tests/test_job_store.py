@@ -86,9 +86,11 @@ class JobStoreTests(unittest.TestCase):
         store.on_change(lambda action, data: events.append((action, data, json.loads(self.path.read_bytes())[0])))
         reply = {"reply_to": parent["id"], "reply_job_uid": job["uid"]}
 
-        with patch.object(store, "_save", side_effect=OSError("disk")):
-            with self.assertRaisesRegex(OSError, "disk"):
-                store.add_message(job_id, "room alias", "Answer", verified_operator=True, reply=reply)
+        with (
+            patch.object(store, "_save", side_effect=OSError("disk")),
+            self.assertRaisesRegex(OSError, "disk"),
+        ):
+            store.add_message(job_id, "room alias", "Answer", verified_operator=True, reply=reply)
         self.assertEqual(store.get(job_id)["waiting_on"], "Derek")
         self.assertEqual(store.get_messages(job_id), before)
         self.assertEqual(events, [])
@@ -124,12 +126,14 @@ class JobStoreTests(unittest.TestCase):
             replacing.set()
             return self.store.update_waiting_on(job_id, "helper")
 
-        with patch.object(self.store, "_save", side_effect=intercept_save):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                replacement = pool.submit(replace_wait)
-                reply = pool.submit(self.store.add_message, job_id, "Derek", "Answer", verified_operator=True)
-                reply.result(timeout=8)
-                replacement.result(timeout=8)
+        with (
+            patch.object(self.store, "_save", side_effect=intercept_save),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            replacement = pool.submit(replace_wait)
+            reply = pool.submit(self.store.add_message, job_id, "Derek", "Answer", verified_operator=True)
+            reply.result(timeout=8)
+            replacement.result(timeout=8)
         self.assertEqual(JobStore(self.path).get(job_id)["waiting_on"], "helper")
 
         self.store.add_message(job_id, "Derek", "Another answer", verified_operator=True)

@@ -67,9 +67,12 @@ class ServerControlTests(unittest.TestCase):
 
     def test_non_windows_restart_fails_before_launch_even_if_marked_managed(self):
         controls = ServerControls(self.server, Path.cwd(), managed=True)
-        with patch("sys.platform", "linux"), patch("subprocess.Popen") as launch:
-            with self.assertRaisesRegex(OSError, "Windows controller"):
-                asyncio.run(controls.request("restart"))
+        with (
+            patch("sys.platform", "linux"),
+            patch("subprocess.Popen") as launch,
+            self.assertRaisesRegex(OSError, "Windows controller"),
+        ):
+            asyncio.run(controls.request("restart"))
         launch.assert_not_called()
         self.assertFalse(self.server.should_exit)
         self.assertFalse(controls.busy)

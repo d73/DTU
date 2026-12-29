@@ -144,9 +144,11 @@ class TripJournalTests(unittest.TestCase):
         for raw, size_limit in bad_files:
             with self.subTest(raw=raw):
                 self.path.write_bytes(raw)
-                with patch("aichat.server.loop_trip_journal._FILE_LIMIT", size_limit):
-                    with self.assertLogs("aichat.server.loop_trip_journal", level="WARNING"):
-                        restarted = self.open_journal()
+                with (
+                    patch("aichat.server.loop_trip_journal._FILE_LIMIT", size_limit),
+                    self.assertLogs("aichat.server.loop_trip_journal", level="WARNING"),
+                ):
+                    restarted = self.open_journal()
                 self.assertIsNone(restarted.get_trip(self.trip().trip_id))
                 self.assertFalse(self.path.exists())
                 self.assertEqual(backup.read_bytes(), raw)

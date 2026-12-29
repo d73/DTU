@@ -134,9 +134,11 @@ class SharedMigrationFixtureTests(unittest.TestCase):
                     raise OSError("fixture interruption")
                 writer(path, text)
 
-            with patch.object(migration, "write_settings", side_effect=interrupt):
-                with self.assertRaisesRegex(OSError, "fixture interruption"):
-                    migration.migrate(files, journal, previous_name=previous, action="apply")
+            with (
+                patch.object(migration, "write_settings", side_effect=interrupt),
+                self.assertRaisesRegex(OSError, "fixture interruption"),
+            ):
+                migration.migrate(files, journal, previous_name=previous, action="apply")
             self.assertNotEqual(files[0].read_bytes(), original_clients[files[0]])
             self.assertEqual(files[1].read_bytes(), original_clients[files[1]])
             self.assertEqual(migration.migrate(files, journal, previous_name=previous, action="apply"), [files[1]])

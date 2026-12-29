@@ -38,7 +38,7 @@ class JobPersistenceTests(unittest.TestCase):
         store.close_as_peer(key, channel="team", actor=leader, is_peer=True,
                               expected_version=store.get(key)["lifecycle"]["version"])
         checkpoint()
-        scope = dict(expected_uid=job["uid"], expected_version=store.get(key)["lifecycle"]["version"])
+        scope = {"expected_uid": job["uid"], "expected_version": store.get(key)["lifecycle"]["version"]}
         request = store.request_reopen(key, requester="local-browser", reason="Check again", **scope)["request"]
         checkpoint()
         store = JobStore(path)

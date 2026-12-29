@@ -7,6 +7,7 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import Mock, patch
 
 from starlette.datastructures import Headers
@@ -42,7 +43,7 @@ class HistoryDeliveryTests(unittest.TestCase):
         frames = []
         incoming = iter(events)
         class Socket:
-            query_params = {'token': 'test'}
+            query_params: ClassVar[dict[str, str]] = {'token': 'test'}
             headers = Headers({"host": "127.0.0.1:8338"})
             client = SimpleNamespace(host='127.0.0.1')
             interrupted = False
@@ -94,7 +95,7 @@ class HistoryDeliveryTests(unittest.TestCase):
 
     def test_disconnect_during_initialization_clears_browser_client(self):
         class Socket:
-            query_params = {'token': 'test'}
+            query_params: ClassVar[dict[str, str]] = {'token': 'test'}
             headers = Headers({"host": "127.0.0.1:8338"})
             client = SimpleNamespace(host='127.0.0.1')
 
@@ -210,7 +211,7 @@ class HistoryDeliveryTests(unittest.TestCase):
             sending = asyncio.Event()
 
             class Socket:
-                query_params = {'token': 'test'}
+                query_params: ClassVar[dict[str, str]] = {'token': 'test'}
                 headers = Headers({"host": "127.0.0.1:8338"})
                 client = SimpleNamespace(host='127.0.0.1')
 

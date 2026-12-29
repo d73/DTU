@@ -139,9 +139,11 @@ class LoopGuardStateTests(unittest.TestCase):
         self.guard.reset_for_activation(self.job)
         self.pause(self.job)
         history = self.guard.job_history_for_close(self.job)
-        with patch("aichat.common.loop_guard_state.atomic_write_text", side_effect=OSError("disk busy")):
-            with self.assertLogs("aichat.common.loop_guard_state", "ERROR"):
-                self.assertTrue(self.guard.close_job(self.job, history))
+        with (
+            patch("aichat.common.loop_guard_state.atomic_write_text", side_effect=OSError("disk busy")),
+            self.assertLogs("aichat.common.loop_guard_state", "ERROR"),
+        ):
+            self.assertTrue(self.guard.close_job(self.job, history))
         self.guard = self.reopen()
         self.assertTrue(self.guard.snapshot(self.job).paused)
         self.assertTrue(self.guard.restore_job_history(self.job, history, "reopen:1"))
@@ -152,9 +154,11 @@ class LoopGuardStateTests(unittest.TestCase):
     def test_resume_write_failure_keeps_memory_state_and_retries_without_corrupting_disk(self):
         self.pause(self.job)
         durable = self.path.read_bytes()
-        with patch("aichat.common.loop_guard_state.atomic_write_text", side_effect=OSError("disk busy")):
-            with self.assertLogs("aichat.common.loop_guard_state", "ERROR"):
-                self.assertTrue(self.guard.reset_from_human(self.job, "resume:1", paused_only=True))
+        with (
+            patch("aichat.common.loop_guard_state.atomic_write_text", side_effect=OSError("disk busy")),
+            self.assertLogs("aichat.common.loop_guard_state", "ERROR"),
+        ):
+            self.assertTrue(self.guard.reset_from_human(self.job, "resume:1", paused_only=True))
         self.assertEqual(self.guard.snapshot(self.job), GuardSnapshot())
         self.assertEqual(self.path.read_bytes(), durable)
         self.assertTrue(self.reopen().snapshot(self.job).paused)
@@ -166,9 +170,11 @@ class LoopGuardStateTests(unittest.TestCase):
         for index in range(20):
             self.guard.record_wake(self.job, f"wake:{index}", index)
         self.guard.flush(force=True)
-        with patch("aichat.common.loop_guard_state.atomic_write_text", side_effect=OSError("disk busy")):
-            with self.assertLogs("aichat.common.loop_guard_state", "ERROR"):
-                self.assertIs(self.guard.record_wake(self.job, "trip", 20).result, WakeResult.TRIPPED)
+        with (
+            patch("aichat.common.loop_guard_state.atomic_write_text", side_effect=OSError("disk busy")),
+            self.assertLogs("aichat.common.loop_guard_state", "ERROR"),
+        ):
+            self.assertIs(self.guard.record_wake(self.job, "trip", 20).result, WakeResult.TRIPPED)
         self.assertTrue(self.guard.snapshot(self.job).paused)
         self.assertFalse(self.reopen().snapshot(self.job).paused)
         self.assertIs(self.guard.record_wake(self.job, "trip", 20).result, WakeResult.PAUSED)
@@ -204,9 +210,11 @@ class LoopGuardStateTests(unittest.TestCase):
         self.guard.flush(force=True)
         self.assertEqual(self.reopen().snapshot(self.job).message_ids, (1,))
         self.assertEqual(backup.read_bytes(), b" " * 129)
-        with patch("aichat.common.loop_guard_state.Path.open", side_effect=PermissionError("unreadable")):
-            with self.assertLogs("aichat.common.loop_guard_state", "ERROR"):
-                self.assertEqual(self.reopen().snapshot(self.job), GuardSnapshot())
+        with (
+            patch("aichat.common.loop_guard_state.Path.open", side_effect=PermissionError("unreadable")),
+            self.assertLogs("aichat.common.loop_guard_state", "ERROR"),
+        ):
+            self.assertEqual(self.reopen().snapshot(self.job), GuardSnapshot())
 
     def test_persisted_data_uses_ids_only_and_stays_bounded(self):
         for batch in range(16):
@@ -312,10 +320,12 @@ class LoopGuardStateTests(unittest.TestCase):
     def test_quarantine_failure_cannot_overwrite_original_and_is_retried(self):
         content = b"invalid data"
         self.path.write_bytes(content)
-        with patch("aichat.common.loop_guard_state.Path.replace", side_effect=PermissionError("file busy")):
-            with self.assertLogs("aichat.common.loop_guard_state", "ERROR"):
-                restarted = self.reopen()
-                self.assertTrue(restarted.reset_from_human(self.channel, "reset"))
+        with (
+            patch("aichat.common.loop_guard_state.Path.replace", side_effect=PermissionError("file busy")),
+            self.assertLogs("aichat.common.loop_guard_state", "ERROR"),
+        ):
+            restarted = self.reopen()
+            self.assertTrue(restarted.reset_from_human(self.channel, "reset"))
         self.assertEqual(self.path.read_bytes(), content)
         self.assertTrue(restarted.flush(force=True))
         self.assertEqual(self.path.with_suffix(".json.corrupt").read_bytes(), content)
@@ -452,7 +462,9 @@ class LoopGuardStateTests(unittest.TestCase):
 
     def test_resolved_recipient_count_must_be_positive_integer(self):
         for count in (0, -1, True, 1.5, "2"):
-            with self.subTest(count=count):
-                with self.assertRaisesRegex(ValueError, "positive integer"):
-                    self.guard.record_wake(self.job, "wake", 1, recipient_count=count)
+            with (
+                self.subTest(count=count),
+                self.assertRaisesRegex(ValueError, "positive integer"),
+            ):
+                self.guard.record_wake(self.job, "wake", 1, recipient_count=count)
         self.assertEqual(self.guard.snapshot(self.job), GuardSnapshot())

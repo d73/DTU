@@ -125,40 +125,42 @@ class WrapperPlatformTests(unittest.TestCase):
             ("linux", {}, "wrapper_unix"),
         )
         for platform, environment, selected in cases:
-            with self.subTest(platform=platform, backend=selected):
-                with self.launch_fixture(platform, environment) as (root, backends, register, _):
-                    runner = backends[selected].run_agent
-                    for slot, name in enumerate(("first", "second"), start=1):
-                        project = root / f"{name} project"
-                        project.mkdir()
-                        (project / ".mcp.json").write_text(json.dumps({
-                            "mcpServers": {
-                                name: {"command": "fixture-mcp"},
-                                "aichat": {"url": "https://fixture.invalid"},
-                            },
-                        }), encoding="utf-8")
-                        register.return_value = {
-                            "name": name, "token": f"fixture-{name}", "base": "worker", "slot": slot,
-                        }
-                        wrapper.sys.argv[:] = [
-                            "wrapper.py", "worker", "--name", name, "--inherit-cwd", "--", "--fixture",
-                        ]
-                        with chdir(project):
-                            wrapper.main()
+            with (
+                self.subTest(platform=platform, backend=selected),
+                self.launch_fixture(platform, environment) as (root, backends, register, _),
+            ):
+                runner = backends[selected].run_agent
+                for slot, name in enumerate(("first", "second"), start=1):
+                    project = root / f"{name} project"
+                    project.mkdir()
+                    (project / ".mcp.json").write_text(json.dumps({
+                        "mcpServers": {
+                            name: {"command": "fixture-mcp"},
+                            "aichat": {"url": "https://fixture.invalid"},
+                        },
+                    }), encoding="utf-8")
+                    register.return_value = {
+                        "name": name, "token": f"fixture-{name}", "base": "worker", "slot": slot,
+                    }
+                    wrapper.sys.argv[:] = [
+                        "wrapper.py", "worker", "--name", name, "--inherit-cwd", "--", "--fixture",
+                    ]
+                    with chdir(project):
+                        wrapper.main()
 
-                        launch = runner.call_args.kwargs
-                        self.assertEqual(launch["cwd"], project.resolve())
-                        self.assertEqual(launch["queue_file"], root / "data" / f"{name}_queue.jsonl")
-                        config_path = root / "config" / "provider-config" / f"{name}-mcp.json"
-                        self.assertEqual(launch["extra_args"], ["--mcp-config", str(config_path), "--fixture"])
-                        servers = json.loads(config_path.read_text("utf-8"))["mcpServers"]
-                        self.assertEqual(set(servers), {name, "aichat"})
-                        self.assertEqual(servers["aichat"]["headers"], {
-                            "Authorization": f"Bearer fixture-{name}",
-                        })
+                    launch = runner.call_args.kwargs
+                    self.assertEqual(launch["cwd"], project.resolve())
+                    self.assertEqual(launch["queue_file"], root / "data" / f"{name}_queue.jsonl")
+                    config_path = root / "config" / "provider-config" / f"{name}-mcp.json"
+                    self.assertEqual(launch["extra_args"], ["--mcp-config", str(config_path), "--fixture"])
+                    servers = json.loads(config_path.read_text("utf-8"))["mcpServers"]
+                    self.assertEqual(set(servers), {name, "aichat"})
+                    self.assertEqual(servers["aichat"]["headers"], {
+                        "Authorization": f"Bearer fixture-{name}",
+                    })
 
-                    first_config = root / "config" / "provider-config" / "first-mcp.json"
-                    self.assertIn("first", json.loads(first_config.read_text("utf-8"))["mcpServers"])
+                first_config = root / "config" / "provider-config" / "first-mcp.json"
+                self.assertIn("first", json.loads(first_config.read_text("utf-8"))["mcpServers"])
 
     def test_inherited_cwd_is_reused_when_project_settings_are_rewritten(self):
         tuning = {
@@ -217,9 +219,11 @@ class WrapperPlatformTests(unittest.TestCase):
         )
         for platform, environment, exception, message in cases:
             with self.subTest(platform=platform, bridge_fields=tuple(environment)):
-                with self.launch_fixture(platform, environment) as (_, backends, register, urlopen):
-                    with self.assertRaisesRegex(exception, message):
-                        wrapper.main()
+                with (
+                    self.launch_fixture(platform, environment) as (_, backends, register, urlopen),
+                    self.assertRaisesRegex(exception, message),
+                ):
+                    wrapper.main()
 
                 register.assert_not_called()
                 urlopen.assert_not_called()

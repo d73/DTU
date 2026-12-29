@@ -168,7 +168,7 @@ def stop_attempt(child, process):
     taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
     subprocess.run(
         [str(taskkill), "/PID", str(child.pid), "/T", "/F"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        check=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         creationflags=CREATE_NO_WINDOW, timeout=5,
     )
     child.wait(timeout=5)
@@ -210,11 +210,11 @@ def fresh_start(port, mcp_port, data_dir):
                             use_tab(port, listener, initial, loopback_only=True)
                             while time.monotonic() < deadline and process.alive and listener.alive:
                                 current = status(port)
-                                if same_generation(current, initial) and current["state"] == "ready":
-                                    if mcp_ready(mcp_port, pid) and recheck(port, listener, loopback_only=True):
-                                        wait_for_tab(port, listener, initial, min(deadline, time.monotonic() + 5))
-                                        ready = True
-                                        return
+                                if (same_generation(current, initial) and current["state"] == "ready"
+                                        and mcp_ready(mcp_port, pid) and recheck(port, listener, loopback_only=True)):
+                                    wait_for_tab(port, listener, initial, min(deadline, time.monotonic() + 5))
+                                    ready = True
+                                    return
                                 time.sleep(0.05)
                             break
                 time.sleep(0.025)
@@ -228,7 +228,7 @@ def quiet_controller():
     powershell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     return subprocess.run(
         [str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(CONTROL), "start"],
-        cwd=ROOT, stdin=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW,
+        check=False, cwd=ROOT, stdin=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW,
     ).returncode
 
 

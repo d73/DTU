@@ -20,12 +20,14 @@ if sys.platform == "win32":
 
 class AgentArgsTests(unittest.TestCase):
     def launch(self, config, extra=(), command=None):
-        with mock.patch.object(wrapper, "_resolve_mcp_inject", return_value={}):
-            with mock.patch.object(wrapper, "_apply_mcp_inject", return_value=(["--mcp", "url"], {}, None)):
-                return wrapper._build_provider_launch(
-                    agent="codex", agent_cfg=config, instance_name="codex", data_dir=ROOT,
-                    proxy_url=None, extra_args=list(extra), env={}, resolved_command=command,
-                )[0]
+        with (
+            mock.patch.object(wrapper, "_resolve_mcp_inject", return_value={}),
+            mock.patch.object(wrapper, "_apply_mcp_inject", return_value=(["--mcp", "url"], {}, None)),
+        ):
+            return wrapper._build_provider_launch(
+                agent="codex", agent_cfg=config, instance_name="codex", data_dir=ROOT,
+                proxy_url=None, extra_args=list(extra), env={}, resolved_command=command,
+            )[0]
 
     def test_toml_args_and_passthrough_order(self):
         with tempfile.TemporaryDirectory() as directory:

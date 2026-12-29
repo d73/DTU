@@ -53,7 +53,7 @@ class RuleProposalTests(unittest.TestCase):
         )
 
     def test_more_than_fifty_rules_activate_and_survive_reload(self):
-        rules, messages = self.stores
+        rules, _messages = self.stores
         for i in range(55):
             rule = rules.propose(f'Rule {i}', 'Ben')
             assert rules.make_draft(rule['id'])['status'] == 'draft'
@@ -64,7 +64,7 @@ class RuleProposalTests(unittest.TestCase):
         assert restored.epoch == 55
 
     def test_proposal_activates_with_ten_already_active(self):
-        rules, messages = self.stores
+        rules, _messages = self.stores
         for i in range(10):
             rules.activate(rules.propose(f'Rule {i}', 'Ben')['id'])
         rule, message = proposal(self.stores)
@@ -90,7 +90,7 @@ class RuleProposalTests(unittest.TestCase):
                 assert messages.get_by_id(message['id'])['metadata']['status'] == 'pending'
 
     def test_obsolete_proposal_can_still_be_dismissed(self):
-        rules, messages = self.stores
+        rules, _messages = self.stores
         for action in ('dismiss', 'demote'):
             with self.subTest(action=action):
                 rule, message = proposal(self.stores)
@@ -103,7 +103,7 @@ class RuleProposalTests(unittest.TestCase):
                     assert result['metadata'] == {}
 
     def test_agent_proposal_can_be_drafted_then_activated(self):
-        rules, messages = self.stores
+        rules, _messages = self.stores
         rule, message = proposal(self.stores)
         assert self.resolve(message, 'draft').json()['metadata']['status'] == 'drafted'
         assert rules.get(rule['id'])['status'] == 'draft'
@@ -358,9 +358,11 @@ class RuleProposalTests(unittest.TestCase):
 
     def test_remote_client_cannot_reach_rule_creation_with_browser_token(self):
         rules, _ = self.stores
-        with self.assertRaises(WebSocketDisconnect) as rejected:
-            with self.browser_client("192.0.2.20").websocket_connect("ws://127.0.0.1:8338/ws?token=browser-fixture") as socket:
-                socket.receive_json()
+        with (
+            self.assertRaises(WebSocketDisconnect) as rejected,
+            self.browser_client("192.0.2.20").websocket_connect("ws://127.0.0.1:8338/ws?token=browser-fixture") as socket,
+        ):
+            socket.receive_json()
         self.assertEqual(4003, rejected.exception.code)
         self.assertEqual([], rules.list_all())
 

@@ -127,7 +127,7 @@ def plan_rule_import(old: list[RuleLine], new: list[RuleLine]) -> tuple[list[dic
     old_rank = {index: rank for rank, index in enumerate(sorted(surviving_old))}
     new_rank = {index: rank for rank, index in enumerate(sorted(matches))}
     changes = []
-    summary = dict(added=0, archived=0, changed=0, unchanged=0)
+    summary = {"added": 0, "archived": 0, "changed": 0, "unchanged": 0}
 
     for new_index, (text, tag) in enumerate(new):
         old_index = matches.get(new_index)
@@ -140,14 +140,14 @@ def plan_rule_import(old: list[RuleLine], new: list[RuleLine]) -> tuple[list[dic
             kind, category = "reorder", "changed"
         else:
             kind = category = "unchanged"
-        changes.append(dict(kind=kind, text=text, old_line=None if old_index is None else old_index + 1,
-                            new_line=new_index + 1, old_tag=old_tag, new_tag=tag))
+        changes.append({"kind": kind, "text": text, "old_line": None if old_index is None else old_index + 1,
+                            "new_line": new_index + 1, "old_tag": old_tag, "new_tag": tag})
         summary[category] += 1
 
     for index, (text, tag) in enumerate(old):
         if index not in surviving_old:
-            changes.append(dict(kind="archive", text=text, old_line=index + 1,
-                                new_line=None, old_tag=tag, new_tag=None))
+            changes.append({"kind": "archive", "text": text, "old_line": index + 1,
+                                "new_line": None, "old_tag": tag, "new_tag": None})
             summary["archived"] += 1
 
     return changes, summary, matches

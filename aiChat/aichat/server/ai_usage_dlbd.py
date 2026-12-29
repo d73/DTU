@@ -40,7 +40,7 @@ class UsageStore:
                     used, reset = data[prefix + "Used"], data[prefix + "Resets"]
                     if used is None and reset is None:
                         continue
-                    window = dict(usedPercent=used, resetsAt=reset)
+                    window = {"usedPercent": used, "resetsAt": reset}
                     if not _valid_window(window):
                         raise ValueError
                     reading[key] = window
@@ -53,15 +53,15 @@ class UsageStore:
     def report(self, provider, reading):
         if not self.root:
             return
-        record = dict(time=reading["observedAt"], AI=_NAMES[provider],
-                      CurrentModel=reading.get("model"), CurrentEffort=reading.get("effort"))
+        record = {"time": reading["observedAt"], "AI": _NAMES[provider],
+                      "CurrentModel": reading.get("model"), "CurrentEffort": reading.get("effort")}
         for key, prefix in _FIELDS.items():
             window = reading.get(key) or {}
             record[prefix + "Used"] = window.get("usedPercent")
             record[prefix + "Resets"] = window.get("resetsAt")
         try:
             if record["CurrentModel"]:
-                result = subprocess.run([_EXE, "set-ai-usage"], input=json.dumps([record]).encode(),
+                result = subprocess.run([_EXE, "set-ai-usage"], check=False, input=json.dumps([record]).encode(),
                                         capture_output=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if result.returncode == 0 and json.loads(result.stdout)["ok"] is True:
                     return

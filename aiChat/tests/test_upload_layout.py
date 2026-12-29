@@ -51,9 +51,11 @@ class UploadLayoutTests(unittest.TestCase):
                 raise PermissionError("fixture denies listing")
             return scan(path)
 
-        with patch("aichat.common.upload_layout.os.scandir", side_effect=restricted):
-            with self.assertRaisesRegex(PermissionError, "fixture denies listing"):
-                resolve_upload_root({}, root=self.install)
+        with (
+            patch("aichat.common.upload_layout.os.scandir", side_effect=restricted),
+            self.assertRaisesRegex(PermissionError, "fixture denies listing"),
+        ):
+            resolve_upload_root({}, root=self.install)
 
     def test_explicit_override_keeps_caller_cwd_and_bypasses_default_layout(self):
         self.legacy.mkdir()
@@ -94,9 +96,11 @@ class UploadLayoutTests(unittest.TestCase):
                 raise PermissionError("fixture denies legacy listing")
             return scan(path)
 
-        with patch("aichat.common.upload_layout.os.scandir", side_effect=restricted):
-            with self.assertRaisesRegex(PermissionError, "fixture denies legacy listing"):
-                resolve_upload_root({}, root=self.install)
+        with (
+            patch("aichat.common.upload_layout.os.scandir", side_effect=restricted),
+            self.assertRaisesRegex(PermissionError, "fixture denies legacy listing"),
+        ):
+            resolve_upload_root({}, root=self.install)
 
     def test_stock_config_upgrade_preserves_caller_directory_uploads(self):
         config_dir = self.install / "config"

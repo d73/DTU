@@ -97,9 +97,11 @@ A literal \* star
         self.write('_shared', 'working', 'NEW WORKING\n')
         stable = pattern_loader._signature(self.store._files())
         self.advance()
-        with patch('aichat.wrappers.pattern_loader._signature', side_effect=[stable, stable[:-1]]):
-            with self.assertLogs('aichat.wrappers.pattern_loader', level='WARNING') as log:
-                self.store.refresh()
+        with (
+            patch('aichat.wrappers.pattern_loader._signature', side_effect=[stable, stable[:-1]]),
+            self.assertLogs('aichat.wrappers.pattern_loader', level='WARNING') as log,
+        ):
+            self.store.refresh()
         self.assertIn('files changed during reload', log.output[0])
         self.assertEqual(self.store.classify('WORKING')[0], 'working')
         self.assertEqual(self.store.classify('NEW WORKING'), (None, None))
@@ -109,9 +111,11 @@ A literal \* star
     def test_runtime_pattern_limit_counts_across_files(self):
         self.write('codex', 'needs_input', 'APPROVE\nEXTRA PROMPT\n')
         self.advance()
-        with patch('aichat.wrappers.pattern_loader.MAX_PATTERNS', 3):
-            with self.assertLogs('aichat.wrappers.pattern_loader', level='WARNING') as log:
-                self.store.refresh()
+        with (
+            patch('aichat.wrappers.pattern_loader.MAX_PATTERNS', 3),
+            self.assertLogs('aichat.wrappers.pattern_loader', level='WARNING') as log,
+        ):
+            self.store.refresh()
         self.assertIn('needs_input.txt:2: too many patterns', log.output[0])
         self.assertEqual(self.store.classify('APPROVE')[0], 'needs_input')
         self.assertEqual(self.store.classify('EXTRA PROMPT'), (None, None))

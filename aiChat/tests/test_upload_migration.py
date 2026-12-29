@@ -124,9 +124,11 @@ class UploadMigrationTests(unittest.TestCase):
                 raise KeyboardInterrupt
             copy(source, target, files, staging)
 
-        with patch.object(tool, "_copy_missing", side_effect=interrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.apply()
+        with (
+            patch.object(tool, "_copy_missing", side_effect=interrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.apply()
         self.assertEqual(resolve_upload_root(self.config, root=self.root), self.legacy)
         self.assertEqual(self.original.read_bytes(), b"original")
         self.assertFalse((self.legacy / "incomplete.png").exists())
@@ -140,9 +142,11 @@ class UploadMigrationTests(unittest.TestCase):
             if authority.state == "current":
                 raise KeyboardInterrupt
 
-        with patch.object(tool, "_write_authority", side_effect=interrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.apply()
+        with (
+            patch.object(tool, "_write_authority", side_effect=interrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.apply()
 
     def test_interruption_immediately_before_publication_keeps_legacy(self):
         self._interrupt_publish(after=False)
@@ -209,9 +213,11 @@ class UploadMigrationTests(unittest.TestCase):
         (self.new / self.original.name).unlink()
         later = self.new / "later.png"
         later.write_bytes(b"created after cutover")
-        with patch.object(tool, "_write_authority", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.rollback()
+        with (
+            patch.object(tool, "_write_authority", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.rollback()
         self.assertEqual(resolve_upload_root(self.config, root=self.root), self.new)
         self.assertFalse(self.original.exists())
         self.rollback()

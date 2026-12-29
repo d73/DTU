@@ -22,10 +22,13 @@ class IdentityHintTests(unittest.TestCase):
                     prompts.append(prompt)
                     raise StopWatcher()
 
-                with patch.object(wrapper.time, "sleep"), patch.object(wrapper, "_fetch_role", return_value=""), \
-                     patch.object(wrapper, "_fetch_active_rules", return_value=None):
-                    with self.assertRaises(StopWatcher):
-                        wrapper._queue_watcher(lambda: ("c2", queue), inject,
-                            is_multi_instance=wrapper._needs_identity_hint({"slot": slot}, requested))
+                with (
+                    patch.object(wrapper.time, "sleep"),
+                    patch.object(wrapper, "_fetch_role", return_value=""),
+                    patch.object(wrapper, "_fetch_active_rules", return_value=None),
+                    self.assertRaises(StopWatcher),
+                ):
+                    wrapper._queue_watcher(lambda: ("c2", queue), inject,
+                        is_multi_instance=wrapper._needs_identity_hint({"slot": slot}, requested))
                 self.assertEqual("status pill" in prompts[0], expects_hint)
                 self.assertIn("#aichat", prompts[0])

@@ -47,9 +47,11 @@ class MessageIdPersistenceTests(unittest.TestCase):
     def test_failed_marker_write_does_not_rewrite_log(self):
         store = MessageStore(str(self.path))
         store.add('a', 'one')
-        with patch('aichat.server.store.atomic_write_text', side_effect=OSError('denied')):
-            with self.assertRaises(OSError):
-                store.delete([0])
+        with (
+            patch('aichat.server.store.atomic_write_text', side_effect=OSError('denied')),
+            self.assertRaises(OSError),
+        ):
+            store.delete([0])
         self.assertEqual(MessageStore(str(self.path)).add('a', 'next')['id'], 1)
 
 

@@ -204,9 +204,11 @@ class JobAttachmentCleanupTests(unittest.TestCase):
         shared = self.upload("now-shared.txt")
         archive = self.rotate_closed(orphan, shared)
         journal = job_expiry_journal(archive)
-        with patch.object(JobRetention, "_finish_archive_expiry", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.jobs.expire_archives(now + 30 * DAY)
+        with (
+            patch.object(JobRetention, "_finish_archive_expiry", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.jobs.expire_archives(now + 30 * DAY)
         self.assertFalse(archive.exists())
         self.assertTrue(journal.is_file())
         self.assertTrue(orphan.is_file())

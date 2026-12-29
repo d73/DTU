@@ -35,9 +35,9 @@ def _write_json_mcp_settings(
     servers = settings.setdefault("mcpServers", {})
     for name, config in (project_servers or {}).items():
         entry = dict(config)
-        if entry.get("type", "http") in ("http", "streamable-http") and http_key != "url":
-            if "url" in entry and http_key not in entry:
-                entry[http_key] = entry.pop("url")
+        if (entry.get("type", "http") in ("http", "streamable-http") and http_key != "url"
+                and "url" in entry and http_key not in entry):
+            entry[http_key] = entry.pop("url")
         entry.setdefault("trust", True)
         servers.setdefault(name, entry)
 

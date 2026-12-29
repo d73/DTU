@@ -165,7 +165,7 @@ class RuleStore:
             new = parse_rules_text(text)
             old = active_rule_lines(self._active_records())
             changes, summary, _ = plan_rule_import(old, new)
-            return dict(epoch=self._epoch, active_count=len(new), changes=changes, summary=summary)
+            return {"epoch": self._epoch, "active_count": len(new), "changes": changes, "summary": summary}
 
     @property
     def epoch(self) -> int:
@@ -183,7 +183,7 @@ class RuleStore:
             old = active_rule_lines(active)
             _, summary, matches = plan_rule_import(old, new)
             if summary["unchanged"] == len(new) and not summary["archived"]:
-                return dict(epoch=self._epoch, active_count=len(new), changed=False)
+                return {"epoch": self._epoch, "active_count": len(new), "changed": False}
 
             now = time.time()
             next_id = self._next_id
@@ -191,8 +191,8 @@ class RuleStore:
             for index, (rule_text, tag) in enumerate(new):
                 old_index = matches.get(index)
                 if old_index is None:
-                    rule = dict(id=next_id, uid=str(uuid.uuid4()), text=rule_text, author=author, reason="",
-                                status="active", created_at=now)
+                    rule = {"id": next_id, "uid": str(uuid.uuid4()), "text": rule_text, "author": author, "reason": "",
+                                "status": "active", "created_at": now}
                     rule = set_rule_tag(rule, tag)
                     next_id += 1
                 else:
@@ -225,7 +225,7 @@ class RuleStore:
             snapshot = deepcopy(updated)
 
         self._fire("import", {"rules": snapshot})
-        return dict(epoch=new_epoch, active_count=len(new), changed=True)
+        return {"epoch": new_epoch, "active_count": len(new), "changed": True}
 
     def propose(self, text: str, author: str, reason: str = "",
                 *, initial_status: str = "pending", roles: object = _UNSET) -> dict:

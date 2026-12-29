@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest import mock
 
 from fastapi import WebSocketDisconnect
@@ -240,9 +241,11 @@ class SettingsLoadTests(unittest.TestCase):
     def test_failed_color_write_keeps_previous_settings(self):
         previous = {"codex": "#222222"}
         app.room_settings["agent_colors"] = previous
-        with mock.patch.object(app, "_save_settings", side_effect=OSError("fixture")):
-            with self.assertRaises(OSError):
-                app._save_agent_color_changes({"codex": "#444444"}, None)
+        with (
+            mock.patch.object(app, "_save_settings", side_effect=OSError("fixture")),
+            self.assertRaises(OSError),
+        ):
+            app._save_agent_color_changes({"codex": "#444444"}, None)
         self.assertIs(app.room_settings["agent_colors"], previous)
 
     def test_theme_is_restored_or_defaults(self):
@@ -264,7 +267,7 @@ class SettingsLoadTests(unittest.TestCase):
         incoming = iter(events)
 
         class Socket:
-            query_params = {"token": "test"}
+            query_params: ClassVar[dict[str, str]] = {"token": "test"}
             headers = Headers({"host": "127.0.0.1:8338"})
             client = SimpleNamespace(host="127.0.0.1")
 

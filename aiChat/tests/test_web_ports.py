@@ -69,9 +69,11 @@ class WebPortTests(unittest.TestCase):
         for value in (80, 65536, True, 9000.0, "9000", 8238):
             with self.subTest(value=value), self.assertRaises(WebPortError):
                 self.ports.stage(value)
-        with patch("aichat.common.web_ports.atomic_write_text", side_effect=OSError):
-            with self.assertRaisesRegex(WebPortError, "could not be read or saved"):
-                self.ports.stage(None)
+        with (
+            patch("aichat.common.web_ports.atomic_write_text", side_effect=OSError),
+            self.assertRaisesRegex(WebPortError, "could not be read or saved"),
+        ):
+            self.ports.stage(None)
         self.assertEqual(self.store.path.read_bytes(), saved)
         self.ports.stage(8338)
         self.assertEqual(self.store.read(), {})

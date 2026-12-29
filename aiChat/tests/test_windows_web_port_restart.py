@@ -78,7 +78,7 @@ class WindowsWebPortRestartTests(unittest.TestCase):
         for action in ("stop", "start", "restart", "stop"):
             result = subprocess.run(
                 ["cmd.exe", "/d", "/c", action + ".bat", "--no-pause"],
-                cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True,
+                check=False, cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True,
                 text=True, errors="replace", creationflags=HIDDEN, timeout=110,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -96,7 +96,7 @@ class WindowsWebPortRestartTests(unittest.TestCase):
             command.extend(("-RulesFile", str(rules_file)))
         result = subprocess.run(
             command,
-            cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True,
+            check=False, cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True,
             text=True, errors="replace", creationflags=HIDDEN, timeout=110,
         )
         if expected is not None:
@@ -169,7 +169,7 @@ class WindowsWebPortRestartTests(unittest.TestCase):
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
              "-File", str(self.root / "windows/server_ctl.ps1"), "restart",
              "-GracefulPid", str(previous), "-ReadyDirectory", str(self.root / "missing")],
-            cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True,
+            check=False, cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True,
             creationflags=HIDDEN, timeout=90,
         )
         self.assertNotEqual(result.returncode, 0)

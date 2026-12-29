@@ -58,7 +58,7 @@ class SessionChoiceTests(unittest.TestCase):
         self.fixture = setup_session(self.tmp_path, self.stack)
 
     def test_choice_keeps_turn_then_response_advances_once(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        sessions, messages, _engine, trigger, timers = self.fixture
         question = ask(messages)
         assert sessions.get(1)['choice_message_id'] == question['id']
         assert timers == []
@@ -80,7 +80,7 @@ class SessionChoiceTests(unittest.TestCase):
         assert sessions.get(1)['state'] == 'complete'
 
     def test_question_blocks_already_queued_advance(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        sessions, messages, _engine, trigger, timers = self.fixture
         messages.add('claude', 'I need a choice.', sender_kind='agent')
         ask(messages)
         timers[0]()
@@ -88,7 +88,7 @@ class SessionChoiceTests(unittest.TestCase):
         assert trigger.trigger_sync.call_count == 1
 
     def test_typed_interruption_can_resume_without_clicking_choice(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        sessions, messages, _engine, _trigger, timers = self.fixture
         ask(messages)
         messages.add('Ben', '@claude Use red instead.', sender_kind='human')
         assert sessions.get(1)['state'] == 'paused'
@@ -98,13 +98,13 @@ class SessionChoiceTests(unittest.TestCase):
         assert sessions.get(1)['current_turn'] == 1
 
     def test_human_with_agents_display_name_pauses_instead_of_advancing(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        sessions, messages, _engine, _trigger, timers = self.fixture
         messages.add('claude', 'Please pause.', sender_kind='human')
         self.assertEqual(sessions.get(1)['state'], 'paused')
         self.assertEqual(timers, [])
 
     def test_duplicate_answer_is_rejected_without_second_reply(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        sessions, messages, _engine, _trigger, _timers = self.fixture
         question = ask(messages)
         answer(question)
         result = answer(question)
@@ -124,7 +124,7 @@ class SessionChoiceTests(unittest.TestCase):
         self.assertFalse(any(msg.get("reply_to") == question["id"] for msg in messages.get_recent()))
 
     def test_old_choice_cannot_answer_current_question(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        sessions, messages, _engine, trigger, timers = self.fixture
         old_question = ask(messages)
         current_question = ask(messages)
         answer(old_question)
@@ -136,14 +136,14 @@ class SessionChoiceTests(unittest.TestCase):
         assert trigger.trigger_sync.call_count == 1
 
     def test_question_in_other_channel_or_from_other_participant_is_ignored(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        sessions, messages, _engine, _trigger, timers = self.fixture
         ask(messages, channel='elsewhere')
         ask(messages, sender='codex')
         assert sessions.get(1).get('choice_message_id') is None
         assert timers == []
 
     def test_pending_choice_survives_restart(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        _sessions, messages, engine, trigger, _timers = self.fixture
         question = ask(messages)
         restored = SessionStore(str(self.tmp_path / 'session_runs.json'))
         engine._store = restored
@@ -155,7 +155,7 @@ class SessionChoiceTests(unittest.TestCase):
         assert restored.get(1)['choice_message_id'] is None
 
     def test_failed_wake_persists_and_retries_on_heartbeat_after_restart(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        _sessions, messages, engine, trigger, timers = self.fixture
         trigger.trigger_sync.side_effect = OSError("queue write failed")
         messages.add("claude", "My turn is done.", sender_kind="agent")
         with self.assertLogs("aichat.sessions.session_engine", level="ERROR"):
@@ -204,7 +204,7 @@ class SessionChoiceTests(unittest.TestCase):
         assert trigger.trigger_sync.call_count == 1
 
     def test_fast_choice_answer_does_not_complete_turn_with_pre_question_message(self):
-        sessions, messages, engine, trigger, timers = self.fixture
+        sessions, messages, _engine, trigger, timers = self.fixture
         messages.add('claude', 'I need a choice.', sender_kind='agent')
         question = ask(messages)
         answer(question)

@@ -3,6 +3,7 @@ import asyncio
 import json
 import unittest
 from types import SimpleNamespace
+from typing import ClassVar
 
 import test_history_delivery as history_fixture
 from fastapi import WebSocketDisconnect
@@ -27,7 +28,7 @@ class HistoryPagingProtocolTests(unittest.TestCase):
         requests = iter(requests)
 
         class Socket:
-            query_params = {'token': 'test'}
+            query_params: ClassVar[dict[str, str]] = {'token': 'test'}
             headers = Headers({"host": "127.0.0.1:8338"})
             client = SimpleNamespace(host='127.0.0.1')
             async def accept(self): pass

@@ -114,11 +114,11 @@ class InjectTransportTests(unittest.TestCase):
             f.write(READER)
         stream = os.path.join(tmp, "stream.bin")
         reads = os.path.join(tmp, "reads.txt")
-        subprocess.run(["tmux", "kill-session", "-t", session], capture_output=True)
+        subprocess.run(["tmux", "kill-session", "-t", session], check=False, capture_output=True)
         result = subprocess.run(
             ["tmux", "new-session", "-d", "-s", session, "-x", "200", "-y", "50",
              f"{sys.executable} {reader} {mode} {delay} {stream} {reads}"],
-            capture_output=True,
+            check=False, capture_output=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.addCleanup(subprocess.run, ["tmux", "kill-session", "-t", session],
@@ -157,7 +157,7 @@ class InjectTransportTests(unittest.TestCase):
                                  delay=0.1)
         self.assertIs(ok, False)
         result = subprocess.run(["tmux", "list-buffers", "-F", "#{buffer_name}"],
-                                capture_output=True, text=True)
+                                check=False, capture_output=True, text=True)
         leftovers = [b for b in result.stdout.split() if b.startswith("aichat-inject-")]
         self.assertEqual(leftovers, [], "a failed injection must not leak its paste buffer")
 

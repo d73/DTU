@@ -29,7 +29,7 @@ console.log(JSON.stringify(cases.map(([platform, text, mode]) => {
 
 def run(cases):
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    done = subprocess.run(["node", "-e", RUNNER, str(CHAT_JS)], input=json.dumps(cases), capture_output=True,
+    done = subprocess.run(["node", "-e", RUNNER, str(CHAT_JS)], check=False, input=json.dumps(cases), capture_output=True,
                           text=True, timeout=30, creationflags=flags)
     if done.returncode:
         raise AssertionError(done.stderr)

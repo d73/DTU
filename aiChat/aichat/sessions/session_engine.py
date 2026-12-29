@@ -347,9 +347,9 @@ class SessionEngine:
                 self._store.set_waiting(session["id"], agent)
             return
 
-        if not session.get("wake_pending") or session.get("waiting_on") != agent:
-            if not self._store.set_waiting(session["id"], agent, wake_pending=True):
-                return
+        if ((not session.get("wake_pending") or session.get("waiting_on") != agent)
+                and not self._store.set_waiting(session["id"], agent, wake_pending=True)):
+            return
 
         prompt = self._assemble_prompt(session, tmpl, phase, role)
         channel = session.get("channel", "general")

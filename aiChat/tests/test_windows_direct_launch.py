@@ -104,9 +104,11 @@ try {
                     self.assertIsNone(child.poll())
                     self.assertLess(time.monotonic(), deadline)
                     time.sleep(0.025)
-                with self.assertRaises(ControlBusy):
-                    with checkout_lock(self.path):
-                        self.fail("Python acquired PowerShell's exclusive lock")
+                with (
+                    self.assertRaises(ControlBusy),
+                    checkout_lock(self.path),
+                ):
+                    self.fail("Python acquired PowerShell's exclusive lock")
             finally:
                 self.release.touch()
             self.assertEqual(child.wait(timeout=10), 0)

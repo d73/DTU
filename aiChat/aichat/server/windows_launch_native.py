@@ -230,7 +230,7 @@ def is_checkout_server(process, root):
     )
     result = subprocess.run(
         [str(powershell), "-NoProfile", "-NonInteractive", "-Command", command],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+        check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
         text=True, encoding="utf-8", timeout=5, creationflags=CREATE_NO_WINDOW,
     )
     if result.returncode or not result.stdout.strip() or not process.alive:

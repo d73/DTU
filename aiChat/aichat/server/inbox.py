@@ -48,9 +48,9 @@ def unanswered(messages, jobs, username):
             continue
         if _operator(msg, username):
             result.pop(msg.get("reply_to"), None)
-        elif msg.get("channel") != "system" and pending(msg):
-            if entry := _entry(msg, msg.get("channel") or "general"):
-                result[msg["id"]] = entry
+        elif (msg.get("channel") != "system" and pending(msg)
+                and (entry := _entry(msg, msg.get("channel") or "general"))):
+            result[msg["id"]] = entry
     items = list(result.values())
     for job in jobs:
         # A later operator post answers preceding mentions in this thread only.

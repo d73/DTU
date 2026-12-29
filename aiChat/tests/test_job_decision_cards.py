@@ -70,9 +70,11 @@ class JobDecisionCardTests(unittest.TestCase):
 
     def test_failed_answer_restores_card_and_allows_retry(self):
         card = self.card()
-        with patch.object(self.messages, "_rewrite", side_effect=OSError("disk full")):
-            with self.assertRaisesRegex(OSError, "Could not save decision"):
-                self.messages.answer_decision(card["id"], "Yes", lambda _: None)
+        with (
+            patch.object(self.messages, "_rewrite", side_effect=OSError("disk full")),
+            self.assertRaisesRegex(OSError, "Could not save decision"),
+        ):
+            self.messages.answer_decision(card["id"], "Yes", lambda _: None)
         self.assertEqual(self.messages.get_by_id(card["id"]), card)
         self.assertEqual(self.choose(card).status_code, 200)
         self.assertEqual(self.choose(card).status_code, 400)
@@ -152,9 +154,11 @@ class JobDecisionCardTests(unittest.TestCase):
     def test_job_failure_allows_choice_and_card_failure_blocks_it_until_restart(self):
         card = self.card()
         job = self.create(card)
-        with patch.object(self.jobs, "_save", side_effect=OSError("Job write failed")):
-            with self.assertRaises(OSError):
-                self.browser_close(job)
+        with (
+            patch.object(self.jobs, "_save", side_effect=OSError("Job write failed")),
+            self.assertRaises(OSError),
+        ):
+            self.browser_close(job)
         self.assertEqual(self.choose(card).status_code, 200)
 
         first, second = self.card(), self.card()

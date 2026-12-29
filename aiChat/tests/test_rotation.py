@@ -141,9 +141,11 @@ class RotationTests(unittest.TestCase):
             for store in (self.chat, self.jobs):
                 with self.assertRaises(zipfile.BadZipFile):
                     store.rotate(RotationLimits(), NOW)
-        with patch.object(self.chat, "_rewrite", side_effect=OSError("fixture")):
-            with self.assertRaises(OSError):
-                self.chat.rotate(RotationLimits(), NOW)
+        with (
+            patch.object(self.chat, "_rewrite", side_effect=OSError("fixture")),
+            self.assertRaises(OSError),
+        ):
+            self.chat.rotate(RotationLimits(), NOW)
         self.assertEqual(self.chat_path.read_bytes(), original_chat)
         self.assertEqual(self.jobs_path.read_bytes(), original_jobs)
         self.assertEqual(self.chat.get_by_id(msg["id"]), msg)
@@ -155,9 +157,11 @@ class RotationTests(unittest.TestCase):
     def test_process_interruption_recovers_before_writes(self):
         self.add_chat("old", age=8)
         original = self.chat_path.read_bytes()
-        with patch.object(self.chat, "_rewrite", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.chat.rotate(RotationLimits(), NOW)
+        with (
+            patch.object(self.chat, "_rewrite", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.chat.rotate(RotationLimits(), NOW)
         self.assertEqual(self.chat_path.read_bytes(), original)
         self.assertEqual(len(list((self.root / "archive").glob("*.zip"))), 1)
         chat = MessageStore(str(self.chat_path))
@@ -173,9 +177,11 @@ class RotationTests(unittest.TestCase):
             write_chunks(stream, chunks)
             return "0" * 64
 
-        with patch("aichat.common.rotation._write_chunks", side_effect=write_with_wrong_digest):
-            with self.assertRaisesRegex(ValueError, "Rotation archive payload failed verification"):
-                self.chat.rotate(RotationLimits(), NOW)
+        with (
+            patch("aichat.common.rotation._write_chunks", side_effect=write_with_wrong_digest),
+            self.assertRaisesRegex(ValueError, "Rotation archive payload failed verification"),
+        ):
+            self.chat.rotate(RotationLimits(), NOW)
 
         self.assertEqual(self.chat_path.read_bytes(), original)
         self.assertFalse(rotation.rotation_pending(self.chat_path))
@@ -192,9 +198,11 @@ class RotationTests(unittest.TestCase):
                 raise KeyboardInterrupt
             return unlink(path, *args, **kwargs)
 
-        with patch.object(Path, "unlink", interrupt_journal_cleanup):
-            with self.assertRaises(KeyboardInterrupt):
-                self.chat.rotate(RotationLimits(), NOW)
+        with (
+            patch.object(Path, "unlink", interrupt_journal_cleanup),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.chat.rotate(RotationLimits(), NOW)
 
         self.assertTrue(rotation.rotation_pending(self.chat_path))
         (published,) = (self.root / "archive").iterdir()

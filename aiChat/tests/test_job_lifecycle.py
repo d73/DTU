@@ -121,9 +121,11 @@ class JobLifecycleTests(unittest.TestCase):
         callback = Mock()
         self.jobs.on_change(callback)
         original = self.path.read_bytes()
-        with patch("aichat.jobs.jobs.atomic_write_text", side_effect=OSError("denied")):
-            with self.assertRaises(OSError):
-                self.emit(job, "start", actor_kind="human")
+        with (
+            patch("aichat.jobs.jobs.atomic_write_text", side_effect=OSError("denied")),
+            self.assertRaises(OSError),
+        ):
+            self.emit(job, "start", actor_kind="human")
         self.assertEqual(self.jobs.get(job["id"]), job)
         self.assertEqual(self.path.read_bytes(), original)
         callback.assert_not_called()

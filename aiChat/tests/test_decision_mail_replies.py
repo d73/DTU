@@ -248,12 +248,14 @@ class ReplyHandlerTests(unittest.IsolatedAsyncioTestCase):
             coroutine.close()
             return Mock(result=Mock(side_effect=TimeoutError))
 
-        with patch("aichat.mail.replies.asyncio.run_coroutine_threadsafe", side_effect=time_out):
-            with self.assertRaises(TimeoutError):
-                await asyncio.to_thread(
-                    self.handler.resolve_choice, self.card["id"], "Change",
-                    reply_note="Use port 9000", reply_uid="decision-email-reply-inbound",
-                )
+        with (
+            patch("aichat.mail.replies.asyncio.run_coroutine_threadsafe", side_effect=time_out),
+            self.assertRaises(TimeoutError),
+        ):
+            await asyncio.to_thread(
+                self.handler.resolve_choice, self.card["id"], "Change",
+                reply_note="Use port 9000", reply_uid="decision-email-reply-inbound",
+            )
         self.assertIsNone(self.messages.get_by_uid("decision-email-reply-inbound"))
         self.assertEqual(len(self.transport.sent), 1)
 

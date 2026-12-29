@@ -224,7 +224,7 @@ class AgentTrigger:
             )
 
         def publish(row):
-            entry = dict(kind="mention", channel=row["channel"], receipts=[key])
+            entry = {"kind": "mention", "channel": row["channel"], "receipts": [key]}
             if message and message.get("text"):
                 entry.update(human_message_id=row["message"], text=f"{message['sender']}: {message['text']}")
             if row["job"]:

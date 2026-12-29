@@ -14,14 +14,14 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import AsyncMock
 
         from aichat.server.web_routes.identity import IdentityHandlers
-        agent = dict(identity_id="one", epoch=1, state="active")
+        agent = {"identity_id": "one", "epoch": 1, "state": "active"}
         handlers = SimpleNamespace(runtime_requests={}, operator_for=lambda _:None,
                                    get_registry=lambda:SimpleNamespace(get_instance=lambda _:agent))
-        item = dict(generation="session", id="req", detail="echo test", choices=["Deny","Allow once"],kind="approval")
+        item = {"generation": "session", "id": "req", "detail": "echo test", "choices": ["Deny","Allow once"],"kind": "approval"}
         update = IdentityHandlers.update_runtime_request
         action = IdentityHandlers.runtime_action
         update(handlers, agent, item)
-        req = SimpleNamespace(json=AsyncMock(return_value=dict(item=item, answer="Deny")))
+        req = SimpleNamespace(json=AsyncMock(return_value={"item": item, "answer": "Deny"}))
         self.assertEqual((await action(handlers,"test",req)).status_code,403)
         handlers.operator_for = lambda _:"manager"
         self.assertEqual((await action(handlers,"test",req)).status_code,200)
@@ -67,7 +67,7 @@ class ManagedTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             queue = Path(folder) / "test.jsonl"
             spool = queue.parent / "identity_triggers" / "one"
-            agent = dict(kind="mention", channel="test", text="agent: hello")
+            agent = {"kind": "mention", "channel": "test", "text": "agent: hello"}
             _spool_trigger(spool, agent)
             for number in (10, 11):
                 _spool_trigger(spool, dict(agent, human_message_id=number, text=f"user: {number}"))
@@ -79,7 +79,7 @@ class ManagedTests(unittest.TestCase):
 
     def test_busy_chat_requires_runtime_support(self):
         session = managed.Managed(None)
-        session.state = dict(state="working", busy=True, ready=False)
+        session.state = {"state": "working", "busy": True, "ready": False}
         session.observed = time.monotonic()
         session._command = Mock(return_value="queued")
         self.assertFalse(session.submit("hello", delivery_id="chat-1"))
@@ -91,8 +91,8 @@ class ManagedTests(unittest.TestCase):
     def test_no_screen_or_inject(self):
         client = SimpleNamespace(lock=threading.Lock(), socket=Mock())
         session = managed.Managed(client)
-        state = dict(version=1, type="managed", generation="abc", revision=2, state="idle",
-                     ready=True, busy=False, result="ok")
+        state = {"version": 1, "type": "managed", "generation": "abc", "revision": 2, "state": "idle",
+                     "ready": True, "busy": False, "result": "ok"}
         with patch.object(managed,"send_frame") as send, patch.object(managed,"receive_frame") as receive:
             receive.return_value = state
             session.exchange("managed_snapshot")
@@ -122,7 +122,7 @@ class ManagedTests(unittest.TestCase):
 
     def test_status_expiry_and_incident(self):
         session = managed.Managed(None)
-        session.state = dict(state="idle",busy=False,ready=False,incident="auth")
+        session.state = {"state": "idle","busy": False,"ready": False,"incident": "auth"}
         session.observed = time.monotonic()
         self.assertFalse(session.input_ready())
         self.assertTrue(session.needs_input())
@@ -145,7 +145,7 @@ class ManagedTests(unittest.TestCase):
         self.addCleanup(mcp_bridge.purge_identity, name)
         session = managed.Managed(None)
         session.observed = time.monotonic()
-        session.state = dict(state="working", busy=True, activity="running_tests")
+        session.state = {"state": "working", "busy": True, "activity": "running_tests"}
         trigger = SimpleNamespace(
             _registry=SimpleNamespace(get_instance=lambda _: {"identity_id": name}),
             on_leave=Mock(return_value=False),

@@ -21,9 +21,11 @@ class AtomicWriteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "settings.json"
             atomic_write_text(p, "good")
-            with mock.patch.object(atomic_io.os, "replace", side_effect=OSError("boom")):
-                with self.assertRaises(OSError):
-                    atomic_write_text(p, "bad")
+            with (
+                mock.patch.object(atomic_io.os, "replace", side_effect=OSError("boom")),
+                self.assertRaises(OSError),
+            ):
+                atomic_write_text(p, "bad")
             self.assertEqual(p.read_text("utf-8"), "good")
             self.assertEqual([x.name for x in Path(d).iterdir()], ["settings.json"])
 

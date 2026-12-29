@@ -191,10 +191,10 @@ class JobService:
             if (history and registry and instance and job.get("uid") and "id" in message
                     and router.parse_mentions(text)):
                 identity = instance["identity_id"]
-                extra = dict(identity_id=identity, receipt=history.sent(
+                extra = {"identity_id": identity, "receipt": history.sent(
                     identity, channel, message["id"], job=job["uid"], job_id=job_id,
                     human=verified_operator, pending=available, source=message.get("uid", ""),
-                ))
+                )}
             if verified_operator and text:
                 extra["human_message_id"] = message.get("id")
             if available:

@@ -61,8 +61,8 @@ class PresenceMonitorTests(unittest.TestCase):
         self.assertEqual(leave.call_count, 2)
 
     def test_poll_expires_stale_activity_and_offline_agents(self):
-        activity = dict(fresh=True, offline=True, idle=True)
-        with patch.multiple(bridge.presence, _last_seen=dict(fresh=100, idle=100), _activity=activity,
-                            _activity_ts=dict(fresh=100, offline=100, idle=-1000)):
+        activity = {"fresh": True, "offline": True, "idle": True}
+        with patch.multiple(bridge.presence, _last_seen={"fresh": 100, "idle": 100}, _activity=activity,
+                            _activity_ts={"fresh": 100, "offline": 100, "idle": -1000}):
             self.assertEqual(bridge.presence.poll_presence(100), ({"fresh", "idle"}, {"fresh"}))
-            self.assertEqual(activity, dict(fresh=True, offline=False, idle=False))
+            self.assertEqual(activity, {"fresh": True, "offline": False, "idle": False})

@@ -179,9 +179,9 @@ class MessageDispatcher:
             await self._broadcast(msg)
             return
 
-        if sender_is_agent and sender_identity and msg_type == "chat":
-            if history := getattr(getattr(self._get_agents(), "mentions", None), "history", None):
-                history.reply(sender_identity, channel, msg.get("id"))
+        if (sender_is_agent and sender_identity and msg_type == "chat"
+                and (history := getattr(getattr(self._get_agents(), "mentions", None), "history", None))):
+            history.reply(sender_identity, channel, msg.get("id"))
         self.record_ping_reply(msg)
 
         await self._record_activity(msg, channel, msg_type, sender, sender_is_agent)

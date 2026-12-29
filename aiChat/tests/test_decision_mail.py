@@ -444,9 +444,11 @@ class AwayStateTests(unittest.TestCase):
         state.update_settings(toggle={"on": True})
         original = state.payload()
         self.now = 1_000
-        with patch.object(state, "_save", side_effect=OSError("disk blocked")):
-            with self.assertRaises(OSError):
-                state.update_settings(toggle={"on": False}, minutes=15)
+        with (
+            patch.object(state, "_save", side_effect=OSError("disk blocked")),
+            self.assertRaises(OSError),
+        ):
+            state.update_settings(toggle={"on": False}, minutes=15)
         self.assertEqual(state.payload(), original)
         self.assertEqual(self.settings["idle_away_minutes"], 5)
         state.update_settings(toggle={"on": False})

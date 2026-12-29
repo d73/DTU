@@ -20,9 +20,11 @@ class RolePersistenceTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(configure_role_groups, None)
         mcp_bridge.roles.set("reviewer", "Reviewer", registration=(registry, identity))
         self.assertFalse(registry.has_mail_relay_access("reviewer", identity))
-        with patch.object(registry, "_write_instances", side_effect=OSError):
-            with self.assertRaises(OSError):
-                registry.update_registration_grants("reviewer", identity, mail_relay=True)
+        with (
+            patch.object(registry, "_write_instances", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
+            registry.update_registration_grants("reviewer", identity, mail_relay=True)
         self.assertFalse(registry.has_mail_relay_access("reviewer", identity))
         registry.update_registration_grants("reviewer", identity, mail_relay=True)
         mcp_bridge.roles.set("reviewer", "Dev", registration=(registry, identity))
@@ -63,9 +65,11 @@ class RolePersistenceTests(unittest.IsolatedAsyncioTestCase):
                 raise PermissionError("temporary read failure")
             return read_text(path, *args, **kwargs)
 
-        with patch.object(Path, "read_text", autospec=True, side_effect=fail_role_read):
-            with self.assertRaisesRegex(RuntimeError, r"Could not load roles from .*roles\.json"):
-                restart()
+        with (
+            patch.object(Path, "read_text", autospec=True, side_effect=fail_role_read),
+            self.assertRaisesRegex(RuntimeError, r"Could not load roles from .*roles\.json"),
+        ):
+            restart()
         self.assertEqual(registry_file.read_bytes(), original_registry)
         self.assertEqual(roles_file.read_bytes(), original_roles)
 

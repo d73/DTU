@@ -106,14 +106,16 @@ class TeamLauncherTests(unittest.TestCase):
         self.assertEqual(team.running_agents(processes, COMMANDS), set())
 
     def test_failed_child_stops_startup_instead_of_launching_more(self):
-        with patch.object(team, "process_inventory", return_value=[]), \
-             patch.object(team, "find_conemu", return_value=None), \
-             patch.object(team, "server_registrations", return_value=set()), \
-             patch.object(team, "server_session_token", return_value="test-token"), \
-             patch.object(team.subprocess, "Popen", return_value=Mock(poll=lambda: 1)) as popen, \
-             patch.object(team.webbrowser, "open") as browser:
-            with self.assertRaisesRegex(RuntimeError, "Cannot confirm Codex startup"):
-                team.start_team("http://127.0.0.1:8300", {}, COMMANDS)
+        with (
+            patch.object(team, "process_inventory", return_value=[]),
+            patch.object(team, "find_conemu", return_value=None),
+            patch.object(team, "server_registrations", return_value=set()),
+            patch.object(team, "server_session_token", return_value="test-token"),
+            patch.object(team.subprocess, "Popen", return_value=Mock(poll=lambda: 1)) as popen,
+            patch.object(team.webbrowser, "open") as browser,
+            self.assertRaisesRegex(RuntimeError, "Cannot confirm Codex startup"),
+        ):
+            team.start_team("http://127.0.0.1:8300", {}, COMMANDS)
         self.assertEqual(popen.call_count, 1)
         browser.assert_not_called()
 
@@ -123,9 +125,9 @@ class TeamLauncherTests(unittest.TestCase):
             patch.object(team, "server_session_token") as token,
             patch.object(team.subprocess, "Popen") as popen,
             patch.object(team.webbrowser, "open") as browser,
+            self.assertRaisesRegex(RuntimeError, "refusing"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "refusing"):
-                team.start_team("http://127.0.0.1:8300", {}, COMMANDS)
+            team.start_team("http://127.0.0.1:8300", {}, COMMANDS)
         command = run.call_args.args[0]
         self.assertEqual(command[:-1], ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"])
         self.assertEqual(command[-1], "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | "
@@ -450,9 +452,9 @@ class TeamLauncherTests(unittest.TestCase):
             patch.object(team.subprocess, "Popen", return_value=Mock(poll=lambda: None)) as popen,
             patch.object(team.webbrowser, "open") as browser,
             contextlib.redirect_stdout(io.StringIO()) as output,
+            self.assertRaisesRegex(RuntimeError, "No registration was confirmed"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "No registration was confirmed"):
-                team.start_team("http://127.0.0.1:8300", {}, COMMANDS)
+            team.start_team("http://127.0.0.1:8300", {}, COMMANDS)
         popen.assert_called_once()
         self.assertNotIn("started and registered", output.getvalue())
         browser.assert_not_called()
@@ -469,10 +471,12 @@ class TeamLauncherTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "requires native msvcrt locking")
     def test_startup_lock_rejects_overlap_and_releases(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(team, "ROOT", Path(folder)):
-            with team.startup_lock():
-                with self.assertRaisesRegex(RuntimeError, "Another team launcher"):
-                    with team.startup_lock():
-                        self.fail("overlapping launcher acquired lock")
+            with (
+                team.startup_lock(),
+                self.assertRaisesRegex(RuntimeError, "Another team launcher"),
+                team.startup_lock(),
+            ):
+                self.fail("overlapping launcher acquired lock")
             with team.startup_lock():
                 pass
 

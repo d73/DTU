@@ -128,9 +128,11 @@ class JobReopenIntegrationTests(unittest.TestCase):
 
     def test_failed_commit_keeps_the_job_closed_and_allows_retry(self):
         request = self.request()
-        with patch.object(self.jobs, "_save", side_effect=OSError("write failed")):
-            with self.assertRaises(OSError):
-                self.decide(request)
+        with (
+            patch.object(self.jobs, "_save", side_effect=OSError("write failed")),
+            self.assertRaises(OSError),
+        ):
+            self.decide(request)
         self.assertEqual(self.jobs.get(self.closed["id"])["reopen_requests"], [request])
         self.assertEqual(JobStore(self.path).get(self.closed["id"])["lifecycle"]["core_id"], "core.closed")
         self.assertEqual(self.decide(request)["job"]["lifecycle"]["core_id"], "core.active")

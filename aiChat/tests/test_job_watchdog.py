@@ -118,9 +118,11 @@ class JobWatchdogTests(unittest.TestCase):
             publish(alert)
             raise OSError("injected failure after durable publish")
 
-        with patch.object(self.watchdog, "_publish", side_effect=fail_once_after_publish):
-            with self.assertLogs("aichat.jobs.job_watchdog", "ERROR"):
-                self.tick(70)
+        with (
+            patch.object(self.watchdog, "_publish", side_effect=fail_once_after_publish),
+            self.assertLogs("aichat.jobs.job_watchdog", "ERROR"),
+        ):
+            self.tick(70)
         self.open_stores()
         self.tick(70.1)
         self.assertEqual(1, self.messages.count_channel("ops"))

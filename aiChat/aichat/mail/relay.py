@@ -304,9 +304,9 @@ class DecisionMailRelayCoordinator(DecisionMailCoordinator):
         now = self.clock()
         for task in self.store.relay_tasks():
             key = task.claim_id if claim else task.task_id
-            if key == value and task.owner == identity and now < task.lease_until and self._task_current(task, now):
-                if task.kind not in CLEANUP_KINDS or self.allows_cleanup(identity):
-                    return task
+            if (key == value and task.owner == identity and now < task.lease_until and self._task_current(task, now)
+                    and (task.kind not in CLEANUP_KINDS or self.allows_cleanup(identity))):
+                return task
         return None
 
     def claim(self, identity_id, task_id):

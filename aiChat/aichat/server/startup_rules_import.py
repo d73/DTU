@@ -51,7 +51,7 @@ def apply_rules_file(path: Path, rule_store, message_store) -> None:
     if not record_system_event(
         message_store, f"startup-rules:{uuid.uuid4()}", category="rules",
         action="startup_imported", actor="operator",
-        rules_import=dict(epoch=result["epoch"], added=summary["added"],
-                          removed=summary["archived"], changed=summary["changed"]),
+        rules_import={"epoch": result["epoch"], "added": summary["added"],
+                          "removed": summary["archived"], "changed": summary["changed"]},
     ):
         raise RuntimeError("Rules were accepted, but the room system event could not be saved.")

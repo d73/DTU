@@ -42,7 +42,7 @@ class RuleDeliveryTests(unittest.TestCase):
         headers = {"authorization": f"Bearer {agent['token']}"}
         context = Mock()
         context.request_context.request.headers = headers
-        for key, value in dict(registry=registry, rules=rules).items():
+        for key, value in {"registry": registry, "rules": rules}.items():
             self.enterContext(patch.object(mcp_bridge, key, value))
         self.enterContext(patch.multiple(mcp_bridge.roles, _roles={}, _path=None))
         self.enterContext(patch.object(mcp_bridge.presence, "touch_presence"))

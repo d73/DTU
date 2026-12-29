@@ -174,9 +174,9 @@ class TestQuotaTransitions(unittest.TestCase):
             self.producers = QuotaProducers(directory, current_registration=lambda *_: True,
                                             isolated=lambda *_: False, clock=lambda: self.clock)
             self.jobs = self.open_jobs()
-            registration = dict(name="owner", identity_id="owner-id", epoch=1, state="active")
+            registration = {"name": "owner", "identity_id": "owner-id", "epoch": 1, "state": "active"}
             token = secrets.token_hex(32)
-            proof = dict(identity="owner-id", generation="a"*32, digest=hashlib.sha256(token.encode()).hexdigest())
+            proof = {"identity": "owner-id", "generation": "a"*32, "digest": hashlib.sha256(token.encode()).hexdigest()}
             bind = self.producers.bind_managed
             self.assertFalse(bind(registration, dict(proof, identity="other")))
             self.assertFalse(bind(dict(registration, state="pending"), proof))

@@ -255,7 +255,7 @@ class StartupNameTests(unittest.TestCase):
         shell = subprocess.list2cmdline([os.environ.get('ComSpec', 'cmd.exe')])
         command = subprocess.list2cmdline([str(script), *args])
         return subprocess.run(
-            f'{shell} /d /s /c "{command}"', input='\n', text=True, capture_output=True,
+            f'{shell} /d /s /c "{command}"', check=False, input='\n', text=True, capture_output=True,
             env=env, cwd=cwd, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW,
         )
 

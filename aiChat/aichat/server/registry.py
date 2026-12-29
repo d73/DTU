@@ -306,9 +306,9 @@ class RuntimeRegistry:
             expired = [old_name for old_name, old in self._instances.items()
                        if now - old.last_seen > self.HEARTBEAT_TIMEOUT]
             live = {n: i for n, i in self._instances.items() if n not in expired}
-            if requested_name is not None:
-                if error := self._chat_id_error_locked(requested_name, base, live):
-                    raise ValueError(error)
+            if (requested_name is not None
+                    and (error := self._chat_id_error_locked(requested_name, base, live))):
+                raise ValueError(error)
 
             taken = {i.slot for i in live.values() if i.base == base}
             base_cfg = self._bases[base]
@@ -504,9 +504,9 @@ class RuntimeRegistry:
                 live.base == inst.base and live.slot == inst.slot for live in self._instances.values()
             ):
                 return f"Slot {inst.slot} already occupied in {inst.base} family"
-            if target_name is not None and target_name != inst.name:
-                if error := self._chat_id_error_locked(target_name, inst.base, self._instances):
-                    return error
+            if (target_name is not None and target_name != inst.name
+                    and (error := self._chat_id_error_locked(target_name, inst.base, self._instances))):
+                return error
 
             previous = self._retirement_snapshot_locked()
             if reclaim:

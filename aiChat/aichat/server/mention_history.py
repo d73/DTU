@@ -26,9 +26,9 @@ def project(row, now, reason="") -> dict:
             warning = "not_delivered" if state == "sent" else "not_read"
         if state == "sent" and reason == "busy":
             state = "queued"
-    return dict(key=row["key"], message=row["message"], job=row["job"], channel=row["channel"],
-                state=state, reason=reason, warning=warning, remaining=None if deadline is None else deadline-now,
-                reminded=row.get("reminded", False))
+    return {"key": row["key"], "message": row["message"], "job": row["job"], "channel": row["channel"],
+                "state": state, "reason": reason, "warning": warning, "remaining": None if deadline is None else deadline-now,
+                "reminded": row.get("reminded", False)}
 
 
 class MentionHistory:
@@ -59,8 +59,8 @@ class MentionHistory:
             scope = (identity, job, channel, message)
             now = self.clock()
             key = uuid.uuid4().hex
-            row = dict(key=key, identity=identity, channel=channel, message=message,
-                       job=job, job_id=job_id, source=source, human=human, sent=now, pending=pending)
+            row = {"key": key, "identity": identity, "channel": channel, "message": message,
+                       "job": job, "job_id": job_id, "source": source, "human": human, "sent": now, "pending": pending}
             if scope in self.reads:
                 row["seen"] = now
             self.rows[key] = row

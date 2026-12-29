@@ -138,9 +138,11 @@ class JobWaitTargetTests(unittest.TestCase):
 
         target = active_job(self.jobs, "New target")
         self.set_target(self.job, target)
-        with patch.object(self.jobs, "_save", side_effect=OSError("disk")):
-            with self.assertRaises(OSError):
-                self.jobs.update_status(target["id"], CLOSED)
+        with (
+            patch.object(self.jobs, "_save", side_effect=OSError("disk")),
+            self.assertRaises(OSError),
+        ):
+            self.jobs.update_status(target["id"], CLOSED)
         self.assertEqual(self.jobs.get(target["id"])["lifecycle"]["core_id"], ACTIVE)
         self.assertEqual(self.jobs.get(self.job["id"])["wait_target"]["job_id"], target["id"])
         self.assertEqual(self.jobs.pending_wait_wakes(), [])

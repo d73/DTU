@@ -13,9 +13,11 @@ class AgentHatTests(unittest.TestCase):
         self.assertIsNotNone(hats.set("Alice", "invalid"))
         self.assertIsNone(hats.set("Alice", "<svg/>"))
         hats.snapshot().clear()
-        with patch("aichat.server.agent_hats.atomic_write_text", side_effect=OSError):
-            with self.assertRaises(OSError):
-                hats.clear("alice")
+        with (
+            patch("aichat.server.agent_hats.atomic_write_text", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
+            hats.clear("alice")
         self.assertEqual(hats.snapshot(), {"alice": "<svg/>"})
         hats.load()
         self.assertEqual(hats.snapshot(), {"alice": "<svg/>"})

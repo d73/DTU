@@ -572,7 +572,7 @@ class WrapperLaunchTests(unittest.TestCase):
                 }
             }))
 
-            args, env, inject_env, _ = wrapper._build_provider_launch(
+            args, env, _inject_env, _ = wrapper._build_provider_launch(
                 agent="claude",
                 agent_cfg={"provider": "claude"},
                 instance_name="claude-2",
@@ -643,7 +643,7 @@ class WrapperLaunchTests(unittest.TestCase):
             )
 
     def test_build_provider_launch_for_codex_uses_config_override(self):
-        args, env, inject_env, _ = wrapper._build_provider_launch(
+        args, env, _inject_env, _ = wrapper._build_provider_launch(
             agent="codex",
             agent_cfg={"provider": "codex"},
             instance_name="codex-2",

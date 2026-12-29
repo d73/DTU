@@ -151,9 +151,11 @@ class ConfigLayoutTests(unittest.TestCase):
                 raise OSError("simulated interruption")
             return link(source, destination)
 
-        with patch.object(migration.os, "link", side_effect=interrupt):
-            with self.assertRaisesRegex(RuntimeError, "simulated interruption"):
-                migration.migrate(self.root, apply=True)
+        with (
+            patch.object(migration.os, "link", side_effect=interrupt),
+            self.assertRaisesRegex(RuntimeError, "simulated interruption"),
+        ):
+            migration.migrate(self.root, apply=True)
         self.assertFalse(config_loader.uses_new_config_layout(self.root))
         self.assertEqual(config_loader.load_config(self.root)["role_groups"]["leaders"],
                          ["Architect", "Reviewer"])
@@ -441,9 +443,11 @@ class ConfigLayoutTests(unittest.TestCase):
                         raise PermissionError("simulated sharing violation")
                     return rename(path, destination)
 
-                with patch.object(Path, "rename", interrupt):
-                    with self.assertRaisesRegex(RuntimeError, "simulated sharing violation"):
-                        migration.migrate(root, rollback=True)
+                with (
+                    patch.object(Path, "rename", interrupt),
+                    self.assertRaisesRegex(RuntimeError, "simulated sharing violation"),
+                ):
+                    migration.migrate(root, rollback=True)
                 self.assertFalse((root / "config/config.local.toml").exists())
                 self.assertEqual((root / "config/secrets/gmail.env").exists(),
                                  interruption == "config/secrets/gmail.env")

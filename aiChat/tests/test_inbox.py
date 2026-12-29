@@ -54,7 +54,7 @@ class InboxTests(unittest.TestCase):
         for choices in ([], None, "YES", [""]):
             self.chat.add("dev", "@Derek invalid", msg_type="decision", metadata={"choices": choices})
         self.chat.add("dev", "@Derek plain text")
-        decision = dict(msg_type="decision", metadata={"choices": ["YES", "NO"]})
+        decision = {"msg_type": "decision", "metadata": {"choices": ["YES", "NO"]}}
         first = self.chat.add("dev", "@derek one", **decision)
         second = self.chat.add("dev", "@Derek two", channel="other", **decision)
         self.chat.add("dev", "@Derek done", msg_type="decision", metadata={"resolved": True, "choices": ["YES", "NO"]})

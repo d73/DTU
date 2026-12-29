@@ -173,25 +173,27 @@ class ChannelWorkFolderTests(unittest.IsolatedAsyncioTestCase):
                     await completed.wait()
                     return {"status": "local", "path": path}
 
-                with patch.object(folders.asyncio, "to_thread", side_effect=resolve):
-                    with patch.object(app, "session_token", "fixture-session"):
-                        pending = asyncio.create_task(self.open_link(body))
-                        try:
-                            await asyncio.wait_for(entered.wait(), 2)
-                            if change == "revoke":
-                                app.session_token = "rotated-session"
-                            elif change == "unlink":
-                                app._channel_work_folders.save("ops", None)
-                            elif change == "replace":
-                                app._channel_work_folders.save("ops", str(self.root / "other"))
-                            elif change == "retarget":
-                                self.settings["work_folder"]["ops"] = str(self.root / "other")
-                            else:
-                                app._channel_work_folders.delete("ops")
-                                await self.entries()
-                        finally:
-                            completed.set()
-                            response = await pending
+                with (
+                    patch.object(folders.asyncio, "to_thread", side_effect=resolve),
+                    patch.object(app, "session_token", "fixture-session"),
+                ):
+                    pending = asyncio.create_task(self.open_link(body))
+                    try:
+                        await asyncio.wait_for(entered.wait(), 2)
+                        if change == "revoke":
+                            app.session_token = "rotated-session"
+                        elif change == "unlink":
+                            app._channel_work_folders.save("ops", None)
+                        elif change == "replace":
+                            app._channel_work_folders.save("ops", str(self.root / "other"))
+                        elif change == "retarget":
+                            self.settings["work_folder"]["ops"] = str(self.root / "other")
+                        else:
+                            app._channel_work_folders.delete("ops")
+                            await self.entries()
+                    finally:
+                        completed.set()
+                        response = await pending
                 self.assertEqual(response.status_code, code)
                 self.launcher.assert_not_called()
 

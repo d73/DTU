@@ -72,9 +72,11 @@ class ErrorHandlingTests(unittest.TestCase):
                 self.assertEqual(caught.exception.filename, str(path.resolve()))
                 self.assertEqual(jobs.list_all(), [])
             job = jobs.create('a', 'job', 'general', 'user')
-            with patch('aichat.jobs.jobs.atomic_write_text', side_effect=PermissionError(13, 'denied')):
-                with self.assertRaises(OSError):
-                    jobs.add_message(job['id'], 'user', 'hello')
+            with (
+                patch('aichat.jobs.jobs.atomic_write_text', side_effect=PermissionError(13, 'denied')),
+                self.assertRaises(OSError),
+            ):
+                jobs.add_message(job['id'], 'user', 'hello')
             self.assertEqual(jobs.get(job['id'])['messages'], [])
 
 

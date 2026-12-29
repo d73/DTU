@@ -618,9 +618,9 @@ def chat_read(
             out[0]["wait_target"] = {key: value for key, value in wait.items()
                                      if key != "job_id" or caller_identity is not None}
         assignment = job.get("assignment")
-        if offer := job.get("quota_offer"):
-            if caller_identity == offer["assignee_identity_id"]:
-                out[0]["assignment"] = {key: offer[key] for key in ("assignment_id", "state")}
+        if ((offer := job.get("quota_offer"))
+                and caller_identity == offer["assignee_identity_id"]):
+            out[0]["assignment"] = {key: offer[key] for key in ("assignment_id", "state")}
         for field in ("quota_pause_card", "quota_fallback"):
             if job.get(field):
                 out[0][field] = job[field]

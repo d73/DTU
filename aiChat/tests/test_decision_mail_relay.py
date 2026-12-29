@@ -295,8 +295,8 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             expected = next((entry.expected_subject for entry in self.coordinator.store.entries()
                              if entry.thread_id == thread_id and entry.expected_subject), "Decision")
             subject = f"Re: {expected}"
-        return dict(message_id=message_id, thread_id=thread_id, sender=sender, subject=subject,
-                    label_ids=["SENT"], plaintext=plaintext)
+        return {"message_id": message_id, "thread_id": thread_id, "sender": sender, "subject": subject,
+                    "label_ids": ["SENT"], "plaintext": plaintext}
 
     def test_activation_and_unanswered_delay(self):
         old = self.decision()
@@ -405,7 +405,7 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(next_dispatched.wait(), timeout=3)
 
         reloaded = MessageStore(self.root / "messages.jsonl")
-        for card, (message_id, reply_text) in zip(cards, expected.items()):
+        for card, (message_id, reply_text) in zip(cards, expected.items(), strict=False):
             posted = reloaded.get_by_uid(f"decision-email-reply-{message_id}")
             self.assertTrue(posted["from_decision_mail"])
             self.assertEqual((posted["sender"], posted["sender_kind"], posted["text"], posted["reply_to"]),
@@ -600,9 +600,9 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         self.now += LEASE_SECONDS
         self.coordinator.tick()
         reconcile = self.payload("send")
-        evidence = dict(message_id="second-request", thread_id="second-thread", sender=OWNER,
-                        subject=request["subject"], plaintext=request["text"], label_ids=["SENT"],
-                        is_first=True)
+        evidence = {"message_id": "second-request", "thread_id": "second-thread", "sender": OWNER,
+                        "subject": request["subject"], "plaintext": request["text"], "label_ids": ["SENT"],
+                        "is_first": True}
         self.assertFalse(self.report(reconcile, "found_sent", **evidence)["ok"])
         evidence["plaintext"] = next_request["text"]
         self.assertFalse(self.report(reconcile, "found_sent", **{**evidence, "sender": "other@example.test"})["ok"])
@@ -686,8 +686,8 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             for marker in markers:
                 self.assertIn(marker, plaintext.splitlines())
 
-        evidence = dict(message_id=message_id, thread_id=thread_id, subject=task["subject"],
-                        label_ids=["SENT"], plaintext=plaintext, is_first=kind == "send", sender=OWNER)
+        evidence = {"message_id": message_id, "thread_id": thread_id, "subject": task["subject"],
+                        "label_ids": ["SENT"], "plaintext": plaintext, "is_first": kind == "send", "sender": OWNER}
         marker = task["sent_marker"]
         quarantined_html = (
             f'<head><style>{marker}</style></head><blockquote>{marker}</blockquote>'
@@ -1199,7 +1199,7 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             self.reply("native", "thread-a", "1\n> quoted choice 2"),
             clicked, clicked,
         ]
-        identity = dict(name="asker", identity_id="asker-id", state="active")
+        identity = {"name": "asker", "identity_id": "asker-id", "state": "active"}
         registry, agents = Mock(), Mock()
         registry.get_active_instance_by_identity.return_value = identity
         registry.get_instance.return_value = identity

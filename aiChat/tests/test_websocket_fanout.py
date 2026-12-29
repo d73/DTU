@@ -1,6 +1,7 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import Mock, patch
 
 from aichat.server import app, web_socket
@@ -8,7 +9,7 @@ from starlette.datastructures import Headers
 
 
 class Socket:
-    query_params = {"token": "fixture"}
+    query_params: ClassVar[dict[str, str]] = {"token": "fixture"}
     headers = Headers({"host": "127.0.0.1:8338"})
     client = SimpleNamespace(host="127.0.0.1")
 

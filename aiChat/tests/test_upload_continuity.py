@@ -208,9 +208,11 @@ class UploadContinuityTests(unittest.TestCase):
         os.chdir(pane)
         with patch.dict(os.environ, clear=True):
             stock = load_config(self.root)
-        with patch.dict(self.config, stock, clear=True):
-            with self.assertRaisesRegex(UploadLayoutError, "Multiple legacy upload roots"):
-                self.client.get(attachment["url"], headers=self.headers)
+        with (
+            patch.dict(self.config, stock, clear=True),
+            self.assertRaisesRegex(UploadLayoutError, "Multiple legacy upload roots"),
+        ):
+            self.client.get(attachment["url"], headers=self.headers)
 
         os.chdir(self.root)
         for apply in (False, True):

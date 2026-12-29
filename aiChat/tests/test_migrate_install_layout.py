@@ -28,9 +28,9 @@ class LayoutTests(unittest.TestCase):
         self.archive = data / "archive/jobs-20260101-20260102-000001.zip"
         with zipfile.ZipFile(self.archive, "w") as z:
             z.writestr("jobs.json", b"[]")
-            z.writestr("manifest.json", json.dumps(dict(
-                kind="jobs", member="jobs.json", product="former", rotation_version=1,
-                sha256=hashlib.sha256(b"[]").hexdigest())))
+            z.writestr("manifest.json", json.dumps({
+                "kind": "jobs", "member": "jobs.json", "product": "former", "rotation_version": 1,
+                "sha256": hashlib.sha256(b"[]").hexdigest()}))
 
     def test_roundtrip(self):
         before = self.archive.read_bytes()

@@ -441,17 +441,17 @@ def _vt_keepalive_thread():
         # steady-state rate.
         for _ in range(500):
             try:
-                if kernel32.GetConsoleMode(out_handle, ctypes.byref(mode)):
-                    if (mode.value & REQUIRED_BITS) != REQUIRED_BITS:
-                        kernel32.SetConsoleMode(out_handle, mode.value | REQUIRED_BITS)
+                if (kernel32.GetConsoleMode(out_handle, ctypes.byref(mode))
+                        and (mode.value & REQUIRED_BITS) != REQUIRED_BITS):
+                    kernel32.SetConsoleMode(out_handle, mode.value | REQUIRED_BITS)
             except Exception:
                 pass
             _time.sleep(0.001)
         while True:
             try:
-                if kernel32.GetConsoleMode(out_handle, ctypes.byref(mode)):
-                    if (mode.value & REQUIRED_BITS) != REQUIRED_BITS:
-                        kernel32.SetConsoleMode(out_handle, mode.value | REQUIRED_BITS)
+                if (kernel32.GetConsoleMode(out_handle, ctypes.byref(mode))
+                        and (mode.value & REQUIRED_BITS) != REQUIRED_BITS):
+                    kernel32.SetConsoleMode(out_handle, mode.value | REQUIRED_BITS)
             except Exception:
                 pass
             _time.sleep(0.01)

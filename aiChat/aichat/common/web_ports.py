@@ -147,8 +147,8 @@ class WebPortStore:
             if (data["pending_from_port"] != old_port or not _positive_id(old_pid)
                     or not _port(mcp_port) or new_port == mcp_port or not _scope(scope)):
                 raise WebPortError("launch_changed", "The queued port change no longer matches the running server.")
-            attempt = dict(old_port=old_port, new_port=new_port, old_pid=old_pid, mcp_port=mcp_port,
-                           scope=scope, id=uuid.uuid4().hex)
+            attempt = {"old_port": old_port, "new_port": new_port, "old_pid": old_pid, "mcp_port": mcp_port,
+                           "scope": scope, "id": uuid.uuid4().hex}
             data["attempt"] = attempt
             self._write(data)
             return attempt

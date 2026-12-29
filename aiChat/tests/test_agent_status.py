@@ -100,7 +100,7 @@ class PresenceTests(unittest.TestCase):
 class SnapshotTests(unittest.TestCase):
     def test_managed_working_detail_yields_to_job_blockers(self):
         session = Managed(None)
-        session.state = dict(state="working", busy=True, activity="running_tests")
+        session.state = {"state": "working", "busy": True, "activity": "running_tests"}
         session.observed = time.monotonic()
         working_label = session.label()
         states = dict.fromkeys(("waiting", "incoming", "stalled", "unassigned"),

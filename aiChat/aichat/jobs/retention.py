@@ -38,28 +38,30 @@ def eligible_job_archives(directory, now):
             info = regular_file(path)
             if info.st_nlink != 1:
                 raise ValueError("Archive has multiple hard links")
-            with open_regular_file(path, info) as stream:
-                with zipfile.ZipFile(stream) as archive:
-                    member = "jobs.json"
-                    if archive.namelist() != [member, "manifest.json"]:
-                        raise ValueError("Unexpected Job ZIP members")
-                    manifest = json.loads(archive.read("manifest.json"))
-                    if (manifest["product"] != "aichat" or manifest["kind"] != "jobs"
-                            or type(manifest["rotation_version"]) is not int
-                            or manifest["rotation_version"] != 1 or manifest["member"] != member):
-                        raise ValueError("Unexpected rotation archive format")
-                    if "rotated_at" not in manifest:
-                        continue
-                    created_at = manifest["rotated_at"]
-                    if type(created_at) not in (int, float) or not 0 < created_at < 253402300800:
-                        raise ValueError("Invalid archive creation time")
-                    if created_at > cutoff:
-                        continue
-                    payload = archive.read(member)
-                    if hashlib.sha256(payload).hexdigest() != manifest["sha256"]:
-                        raise ValueError("Job archive checksum mismatch")
-                    ids, messages = _verified_job_records(manifest, json.loads(payload))
-                    paths = sorted(set(upload_references(messages, strict=True)))
+            with (
+                open_regular_file(path, info) as stream,
+                zipfile.ZipFile(stream) as archive,
+            ):
+                member = "jobs.json"
+                if archive.namelist() != [member, "manifest.json"]:
+                    raise ValueError("Unexpected Job ZIP members")
+                manifest = json.loads(archive.read("manifest.json"))
+                if (manifest["product"] != "aichat" or manifest["kind"] != "jobs"
+                        or type(manifest["rotation_version"]) is not int
+                        or manifest["rotation_version"] != 1 or manifest["member"] != member):
+                    raise ValueError("Unexpected rotation archive format")
+                if "rotated_at" not in manifest:
+                    continue
+                created_at = manifest["rotated_at"]
+                if type(created_at) not in (int, float) or not 0 < created_at < 253402300800:
+                    raise ValueError("Invalid archive creation time")
+                if created_at > cutoff:
+                    continue
+                payload = archive.read(member)
+                if hashlib.sha256(payload).hexdigest() != manifest["sha256"]:
+                    raise ValueError("Job archive checksum mismatch")
+                ids, messages = _verified_job_records(manifest, json.loads(payload))
+                paths = sorted(set(upload_references(messages, strict=True)))
             check_archive_unchanged(path, info)
         except ARCHIVE_READ_ERRORS:
             log.warning("Retained unreadable, malformed or unsafe Job ZIP %s", path.name)

@@ -17,8 +17,8 @@ EXPORT_TEXT = "#worker Keep Unicode café\n#worker Inspect paths\n#all Send upda
 
 
 def change(kind, text, old_line, new_line, old_tag, new_tag):
-    return dict(kind=kind, text=text, old_line=old_line, new_line=new_line,
-                old_tag=old_tag, new_tag=new_tag)
+    return {"kind": kind, "text": text, "old_line": old_line, "new_line": new_line,
+                "old_tag": old_tag, "new_tag": new_tag}
 
 
 CHANGES = [
@@ -82,12 +82,12 @@ def check(browser, screenshots):
             if text == FAILED_TEXT:
                 route.fulfill(status=422, json={"errors": [{"line": 2, "message": "Unknown tag #invalid."}]})
             elif text == EXPORT_TEXT:
-                route.fulfill(json=dict(epoch=epoch, active_count=4, changes=[],
-                                        summary=dict(added=0, archived=0, changed=0, unchanged=4)))
+                route.fulfill(json={"epoch": epoch, "active_count": 4, "changes": [],
+                                        "summary": {"added": 0, "archived": 0, "changed": 0, "unchanged": 4}})
             else:
                 assert text == IMPORT_TEXT
-                route.fulfill(json=dict(epoch=epoch, active_count=4, changes=CHANGES,
-                                        summary=dict(added=1, archived=1, changed=3, unchanged=0)))
+                route.fulfill(json={"epoch": epoch, "active_count": 4, "changes": CHANGES,
+                                        "summary": {"added": 1, "archived": 1, "changed": 3, "unchanged": 0}})
         elif path == "/api/rules/import/apply":
             assert route.request.headers["x-session-token"] == "rules-fixture"
             posted = route.request.post_data_json
@@ -97,7 +97,7 @@ def check(browser, screenshots):
             elif len(applied) == 2:
                 route.fulfill(status=500, json={"error": "Write failed"})
             else:
-                route.fulfill(json=dict(epoch=epoch + 1, active_count=4, changed=True))
+                route.fulfill(json={"epoch": epoch + 1, "active_count": 4, "changed": True})
                 sockets[0].send(json.dumps({"type": "rules", "data": APPLIED_RULES}))
         else:
             route.fulfill(json={})
@@ -161,10 +161,10 @@ def check(browser, screenshots):
 
     toggle.click()
     file_input = drawer.locator('input[type="file"]')
-    file_input.set_input_files(dict(name="invalid.txt", mimeType="text/plain", buffer=b"\xff"))
+    file_input.set_input_files({"name": "invalid.txt", "mimeType": "text/plain", "buffer": b"\xff"})
     expect(error).to_contain_text("Could not read this file as UTF-8 text")
     file_input.set_input_files(
-        dict(name="rules.txt", mimeType="text/plain", buffer=b"\xef\xbb\xbf" + EXPORT_TEXT.encode("utf-8")))
+        {"name": "rules.txt", "mimeType": "text/plain", "buffer": b"\xef\xbb\xbf" + EXPORT_TEXT.encode("utf-8")})
     expect(textarea).to_have_value(EXPORT_TEXT)
     drawer.get_by_role("button", name="Preview changes").click()
     apply = drawer.get_by_role("button", name="Apply 4 rules")
@@ -219,7 +219,7 @@ def check(browser, screenshots):
     ])
     expect(draft).to_have_value("Unsubmitted draft")
     expect(page.locator("#input")).to_have_value("Unsent chat message")
-    assert applied == [dict(text=IMPORT_TEXT, epoch=value) for value in (10, 11, 11)]
+    assert applied == [{"text": IMPORT_TEXT, "epoch": value} for value in (10, 11, 11)]
     assert not page_errors, page_errors
     page.close()
 

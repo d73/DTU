@@ -130,9 +130,11 @@ class InlineSessionTests(unittest.TestCase):
     def test_first_write_failure_leaves_no_run_callback_or_wake_and_retry_can_start(self):
         changed = Mock()
         self.runs.on_change(changed)
-        with patch("aichat.common.json_document.atomic_write_text", side_effect=OSError("fixture disk busy")):
-            with self.assertRaisesRegex(OSError, "fixture disk busy"):
-                self.start(draft_message_id=self.draft["id"])
+        with (
+            patch("aichat.common.json_document.atomic_write_text", side_effect=OSError("fixture disk busy")),
+            self.assertRaisesRegex(OSError, "fixture disk busy"),
+        ):
+            self.start(draft_message_id=self.draft["id"])
         self.assertEqual(self.runs.list_all(), [])
         self.assertEqual(self.runs.get_templates(), [])
         self.assertFalse(self.run_path.exists())
@@ -227,9 +229,11 @@ class InlineSessionTests(unittest.TestCase):
         legacy = self.write_legacy_run()
         durable = self.run_path.read_bytes()
         runs, messages, engine = self.recreate_engine()
-        with patch("aichat.common.json_document.atomic_write_text", side_effect=OSError("fixture disk busy")):
-            with self.assertLogs("aichat.sessions.session_engine", "ERROR") as logs:
-                engine.resume_active_sessions()
+        with (
+            patch("aichat.common.json_document.atomic_write_text", side_effect=OSError("fixture disk busy")),
+            self.assertLogs("aichat.sessions.session_engine", "ERROR") as logs,
+        ):
+            engine.resume_active_sessions()
         self.assertIn("could not persist end", logs.output[0])
         self.assertEqual(self.run_path.read_bytes(), durable)
         self.assertEqual(runs.get_active("general"), legacy)
@@ -243,17 +247,21 @@ class InlineSessionTests(unittest.TestCase):
     def test_startup_retries_a_notice_write_and_deduplicates_after_ack_failure(self):
         self.write_legacy_run()
         runs, messages, engine = self.recreate_engine()
-        with patch.object(messages, "_persist_added_message", side_effect=OSError("fixture log busy")):
-            with self.assertLogs("aichat.sessions.session_engine", "ERROR"):
-                engine.resume_active_sessions()
+        with (
+            patch.object(messages, "_persist_added_message", side_effect=OSError("fixture log busy")),
+            self.assertLogs("aichat.sessions.session_engine", "ERROR"),
+        ):
+            engine.resume_active_sessions()
         self.assertEqual(runs.get(1)["state"], "interrupted")
         pending, = runs.pending_template_end_notices()
         self.assertEqual([m["type"] for m in messages.get_recent()], ["chat"])
 
         runs, messages, engine = self.recreate_engine()
-        with patch.object(runs, "mark_template_end_notice_sent", side_effect=OSError("fixture ack busy")):
-            with self.assertLogs("aichat.sessions.session_engine", "ERROR"):
-                engine.resume_active_sessions()
+        with (
+            patch.object(runs, "mark_template_end_notice_sent", side_effect=OSError("fixture ack busy")),
+            self.assertLogs("aichat.sessions.session_engine", "ERROR"),
+        ):
+            engine.resume_active_sessions()
         notice, = [m for m in messages.get_recent() if m["type"] == "session_end"]
         self.assertEqual(notice["uid"], pending[2])
 

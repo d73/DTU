@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from aichat.server import app, mcp_bridge
@@ -22,7 +23,7 @@ from fastapi.testclient import TestClient
 
 
 class TestQuotaReport(unittest.TestCase):
-    body = {
+    body: ClassVar[dict[str, object]] = {
         "version": 1,
         "agent": "fixture-agent",
         "session": "fixture-session-A",
@@ -195,9 +196,11 @@ class TestQuotaProducers(unittest.TestCase):
                 raise OSError("retirement ledger write interrupted")
             write(path, text)
 
-        with mock.patch.object(quota_reports, "atomic_write_text", side_effect=fail_fence):
-            with self.assertRaisesRegex(OSError, "retirement ledger"):
-                self.service.retire({"identity"})
+        with (
+            mock.patch.object(quota_reports, "atomic_write_text", side_effect=fail_fence),
+            self.assertRaisesRegex(OSError, "retirement ledger"),
+        ):
+            self.service.retire({"identity"})
         self.assertTrue(self.new_service().recognizes(token))
 
     def test_restart_reconciles_retirement_before_private_cleanup_is_saved(self):
@@ -271,9 +274,11 @@ class TestQuotaProducers(unittest.TestCase):
         spool = queue_file.with_suffix(".d")
         _spool_trigger(spool, {"kind": "mention", "text": "still current"})
 
-        with mock.patch("aichat.server.registry.atomic_write_text", side_effect=OSError("registry commit failed")):
-            with self.assertRaisesRegex(OSError, "registry commit failed"):
-                registry.retire_authenticated(worker["token"])
+        with (
+            mock.patch("aichat.server.registry.atomic_write_text", side_effect=OSError("registry commit failed")),
+            self.assertRaisesRegex(OSError, "registry commit failed"),
+        ):
+            registry.retire_authenticated(worker["token"])
         self.assertEqual(registry.get_instance(worker["name"])["identity_id"], worker["identity_id"])
         self.assertEqual(take_trigger(queue_file, worker["identity_id"])["text"], "still current")
 
@@ -292,9 +297,9 @@ class TestQuotaProducers(unittest.TestCase):
         with (
             mock.patch("aichat.server.registry.atomic_write_text", side_effect=OSError("registry commit failed")),
             mock.patch.object(quota_reports, "_write_quota_retirements", side_effect=interrupt_rollback),
+            self.assertRaisesRegex(OSError, "registry commit failed"),
         ):
-            with self.assertRaisesRegex(OSError, "registry commit failed"):
-                registry.retire_authenticated(worker["token"])
+            registry.retire_authenticated(worker["token"])
 
         self.assertIsNone(take_trigger(queue_file, worker["identity_id"]))
         reopened = RuntimeRegistry(self.root)
@@ -312,9 +317,11 @@ class TestQuotaProducers(unittest.TestCase):
         service = self.new_service_from_registry(registry)
         path = service.provision(worker["name"], worker["identity_id"], worker["epoch"], "producer-session")
         token = path.read_text(encoding="utf-8").strip().split("=", 1)[1]
-        with mock.patch("aichat.server.quota_reports._write_quota_retirements", side_effect=OSError("fence write")):
-            with self.assertRaisesRegex(OSError, "fence write"):
-                registry.retire_authenticated(worker["token"])
+        with (
+            mock.patch("aichat.server.quota_reports._write_quota_retirements", side_effect=OSError("fence write")),
+            self.assertRaisesRegex(OSError, "fence write"),
+        ):
+            registry.retire_authenticated(worker["token"])
         self.assertEqual(registry.get_instance(worker["name"])["identity_id"], worker["identity_id"])
         self.assertTrue(service.recognizes(token))
         self.assertIn(worker["identity_id"], RuntimeRegistry(self.root).get_identity_ids())
@@ -430,9 +437,11 @@ class TestQuotaProducers(unittest.TestCase):
 
     def test_failed_digest_write_leaves_previous_binding_current(self):
         path, token = self.provision()
-        with mock.patch.object(self.service, "_save", side_effect=OSError):
-            with self.assertRaises(OSError):
-                self.provision("replacement")
+        with (
+            mock.patch.object(self.service, "_save", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
+            self.provision("replacement")
         self.assertEqual(list(path.parent.glob("*.env")), [path])
         self.assertEqual(self.service.apply(token, self.body), ("accepted", 1))
 

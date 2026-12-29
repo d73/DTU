@@ -6,7 +6,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from .coordinator import decision_context
 
@@ -56,11 +56,11 @@ class ReplyOutcome:
 class _ReplyHTML(HTMLParser):
     """Extract visible new text from a Gmail HTML reply."""
 
-    _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    _VOID: ClassVar[set[str]] = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
              "meta", "param", "source", "track", "wbr"}
-    _BREAKS = {"br", "div", "hr", "li", "p", "tr"}
-    _SKIP_TAGS = {"blockquote", "head", "script", "style"}
-    _SKIP_CLASSES = {"gmail_quote", "gmail_quote_container", "gmail_attr", "gmail_signature"}
+    _BREAKS: ClassVar[set[str]] = {"br", "div", "hr", "li", "p", "tr"}
+    _SKIP_TAGS: ClassVar[set[str]] = {"blockquote", "head", "script", "style"}
+    _SKIP_CLASSES: ClassVar[set[str]] = {"gmail_quote", "gmail_quote_container", "gmail_attr", "gmail_signature"}
 
     def __init__(self):
         super().__init__(convert_charrefs=True)

@@ -35,7 +35,7 @@ class ServerStartupLoggingTests(unittest.TestCase):
 
     def run_hidden(self, args):
         return subprocess.run(
-            args, cwd=self.root, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            args, check=False, cwd=self.root, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NO_WINDOW, timeout=35, encoding="utf-8", errors="replace",
         )
 
