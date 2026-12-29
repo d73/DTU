@@ -1388,6 +1388,7 @@ a.job-wait-badge:hover { text-decoration: underline; }
     background: var(--bg);
 }
 .main-job .jobs-back-btn {
+    display: inline-flex;
     width: auto;
     height: auto;
     min-height: 30px;
@@ -1395,6 +1396,8 @@ a.job-wait-badge:hover { text-decoration: underline; }
     padding: 4px 8px;
     gap: 6px;
 }
+.main-job .jobs-back-btn svg { flex: none; }
+.main-job .jobs-back-btn #main-job-return { min-width: 0; }
 #main-job-return { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .main-job .jobs-conv-header { grid-template-columns: minmax(0, 1fr); }
 .main-job .jobs-detail-meta { flex-wrap: wrap; }

@@ -85,8 +85,12 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
                 page.on("pageerror", lambda error: problems.append(str(error)))
 
             def open_at(page, port):
-                page.goto(f"http://127.0.0.1:{port}/")
-                page.wait_for_function("ws?.readyState === WebSocket.OPEN")
+                url = f"http://127.0.0.1:{port}/"
+                # Rollback keeps the same URL. A rejected session automatically reloads
+                # both tabs, so a competing goto can cancel the in-flight navigation.
+                if page.url != url:
+                    page.goto(url)
+                page.wait_for_function("typeof ws !== 'undefined' && ws?.readyState === WebSocket.OPEN && historyReceived")
                 panel, field = open_port_settings(page)
                 expect(field).to_be_editable()
                 expect(field).to_have_value(str(port))

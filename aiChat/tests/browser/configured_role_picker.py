@@ -53,12 +53,12 @@ def check_picker(page, directory, setting, screenshot_dir):
         if setting is None:
             pill.click()
             expect(status_picker.get_by_role("button", name="None", exact=True)).to_be_visible()
-            custom = status_picker.locator(".pill-popover-custom-input")
+            custom = status_picker.get_by_label("Custom role")
             custom.fill("Observer")
             custom.press("Enter")
             expect(bubble).to_have_text("Observer")
             open_picker(bubble)
-            expect(bubble_picker.locator(".bubble-role-input")).to_be_visible()
+            expect(bubble_picker.get_by_label("Custom role")).to_be_visible()
             expect(bubble_picker.get_by_role("button", name="Observer", exact=True)).to_be_visible()
             return
 
@@ -75,17 +75,22 @@ def check_picker(page, directory, setting, screenshot_dir):
         if setting == "[role_groups]\n":
             return
 
+        # Presets come from roles in this session, not from a static catalog.
+        for index, title in enumerate(TITLES):
+            _register_instance(urlsplit(url).port, "codex", name=f"preset{index}", role=title)
+        expect(page.locator("#status-preset7")).to_be_attached()
         pickers = ((pill, status_picker, "status"), (bubble, bubble_picker, "bubble"))
         for trigger, picker, prefix in pickers:
             open_picker(trigger)
             chips = picker.locator(".role-preset-chip")
-            expect(chips).to_have_text(TITLES)
+            expect(chips).to_have_text(sorted([*TITLES, "Release Pilot"]))
             expect(chips.first).to_be_enabled()
             expect(picker.locator("input[placeholder^=Custom]")).to_have_count(1)
             expect(picker.locator('[aria-pressed="true"]')).to_have_count(0)
             if screenshot_dir:
                 picker.screenshot(path=screenshot_dir / f"job181-{prefix}-unselected.png")
-            page.keyboard.press("Escape")
+            chips.first.press("Escape")
+            expect(picker).to_have_count(0)
 
         for trigger, picker, prefix in pickers:
             open_picker(trigger)
@@ -154,7 +159,7 @@ def check_equivalent_leader_title(page, directory):
             if trigger is bubble:
                 message.hover()
             trigger.click()
-            boss = picker.get_by_role("button", name="Boss", exact=True)
+            boss = picker.get_by_role("button", name="Boß", exact=True)
             expect(boss).to_have_attribute("aria-pressed", "true")
             boss.click()
             expect(picker).to_have_count(0)

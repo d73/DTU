@@ -90,6 +90,9 @@ def interim_results(page):
         speech.runs.at(-1).emit('result', {resultIndex: 1, results: [first, second]});
     }""")
     expect(page.locator('#input')).to_have_value('Notes:\nbrown fox jumps')
+    expect(page.locator('#send')).to_have_attribute('aria-disabled', 'true')
+    page.locator('#input').fill('@all Notes:')
+    expect(page.locator('#send')).to_have_attribute('aria-disabled', 'false')
     expect(page.locator('.send-group')).not_to_have_class('send-group inactive')
 
 
@@ -113,7 +116,7 @@ def stop_during_startup(page):
 
 
 def send_while_listening(page):
-    marker = 'Voice test ' + uuid.uuid4().hex[:8]
+    marker = '@all Voice test ' + uuid.uuid4().hex[:8]
     page.locator('#input').fill(marker)
     page.locator('#mic').click()
     speech(page, 'spoken')
@@ -123,7 +126,7 @@ def send_while_listening(page):
     page.wait_for_function('speech.runs.length === 2')
     speech(page, 'next message')
     expect(page.locator('#input')).to_have_value('next message')
-    expect(page.locator('.msg-text').filter(has_text=marker + ' spoken')).to_have_count(1)
+    expect(page.locator('.msg-text').filter(has_text=marker.removeprefix('@all ') + ' spoken')).to_have_count(1)
 
 
 def stale_callbacks(page):
@@ -199,6 +202,7 @@ def main():
                 try:
                     page.goto(args.url)
                     page.locator('#loading-indicator.hidden').wait_for(state='attached')
+                    page.evaluate("applyAgentConfig({tester: {label: 'Tester', color: '#123456'}})")
                     check(page)
                     assert not errors, errors
                     print(f'PASS {check.__name__}', flush=True)

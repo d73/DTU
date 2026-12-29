@@ -153,7 +153,8 @@ export function createMenus({ state, orderedAgentEntries, escapeHtml, restartVoi
             row.id = 'composer-mention-option-' + i;
             row.setAttribute('role', 'option');
             row.dataset.name = item.name;
-            row.innerHTML = `<span class="mention-dot" style="background: ${item.color}"></span><span class="mention-name">${escapeHtml(item.label)}</span>`;
+            row.innerHTML = `<span class="mention-dot"></span><span class="mention-name">${escapeHtml(item.label)}</span>`;
+            if (item.color) row.querySelector('.mention-dot').style.backgroundColor = item.color;
             row.addEventListener('mousedown', (e) => {
                 e.preventDefault();
                 selectMention(item.name);

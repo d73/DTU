@@ -156,7 +156,9 @@ def verify(page, url, marked):
     input_box.fill("@c2 @c10 @all check @c2 and `@c10`")
     input_box.press("Enter")
     expect(input_box).to_have_value("@c2 @c10 ")
-    expect(page.locator("#mention-all-toggle")).to_have_attribute("aria-pressed", "mixed")
+    all_agents = page.locator("#mention-all-toggle")
+    expect(all_agents).to_have_attribute("aria-pressed", "true")
+    expect(all_agents).to_contain_class("active")
     before_followup = len(sent())
     input_box.press("Enter")
     input_box.press_sequentially("follow up")
@@ -232,8 +234,8 @@ def verify(page, url, marked):
     assert card.locator(".msg-text").text_content().splitlines() == [
         "c2 · Idle for <1 min", "c10 · Working · details pending",
     ]
-    with page.expect_response(re.compile(r"/composer/index\.js\?v=22$")) as entry, \
-            page.expect_response(re.compile(r"/composer/menus\.js\?v=9$")) as menus:
+    with page.expect_response(re.compile(r"/composer/index\.js\?v=29$")) as entry, \
+            page.expect_response(re.compile(r"/composer/menus\.js\?v=11$")) as menus:
         page.reload()
     assert entry.value.ok and menus.value.ok
     expect(page.locator("#message-10 .msg-text")).to_have_text("agent message")

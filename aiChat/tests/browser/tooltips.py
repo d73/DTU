@@ -2,12 +2,11 @@
 import json
 import os
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
-from side_panels import QuietHandler, mock_chat_routes
+from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 
 
 def check(page, url):
@@ -62,6 +61,8 @@ def check(page, url):
     expect(hint).to_have_count(0)
     settings.click()
     grip = page.locator(".side-panel-grip[aria-controls=settings-bar]")
+    expect(page.locator("#settings-bar")).to_have_js_property("inert", False)
+    expect(grip).to_be_visible()
     grip.hover()
     page.wait_for_timeout(650)
     expect(hint).to_have_count(0)
@@ -89,7 +90,7 @@ def check(page, url):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
-    with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root))) as server:
+    with FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root))) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as pw:

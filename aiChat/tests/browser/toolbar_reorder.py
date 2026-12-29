@@ -43,7 +43,7 @@ def drag_before(page, source, target, *, cancel=False, screenshot=None):
     wait_for_preview_grip(page, start, (x, y), (threshold_x, y))
     page.mouse.move(target_x, target_y, steps=12)
     wait_for_preview_grip(page, start, (x, y), (target_x, target_y))
-    expect(page.locator("#" + source)).to_have_class("settings-btn reorder-origin")
+    expect(page.locator("#" + source)).to_contain_class("settings-btn reorder-origin")
     expect(page.locator(".reorder-preview > svg")).to_be_visible()
     assert page.locator(".reorder-preview").evaluate("el => el.childNodes.length === 1")
     expect(page.locator(".reorder-drop-indicator")).to_have_css("width", "2px")
@@ -96,7 +96,7 @@ def check_browser(page, directory, screenshot):
         moved = [DEFAULT_ORDER[0], "inbox-toggle", "jobs-toggle", *DEFAULT_ORDER[3:]]
         wait_for_order(page, moved)
         page.wait_for_function("!pendingAppearanceSettings.has('toolbar_order')")
-        expect(inbox).to_have_attribute("aria-expanded", "false")
+        expect(inbox).to_have_attribute("aria-expanded", "true")
         inbox.click()
         panel = page.locator("#inbox-panel")
         expect(panel).to_be_visible()
@@ -107,7 +107,7 @@ def check_browser(page, directory, screenshot):
         wait_for_order(page, moved)
         expect(inbox).to_have_attribute("aria-expanded", "true")
         expect(panel).to_have_css("width", f"{width}px")
-        panel.get_by_role("button", name="Close Inbox").click()
+        inbox.click()
         expect(inbox).to_be_focused()
         inbox.press("Alt+Shift+ArrowRight")
         wait_for_order(page, DEFAULT_ORDER)
@@ -121,7 +121,8 @@ def check_browser(page, directory, screenshot):
         page.mouse.move(x + 4, y)
         page.mouse.up()
         expect(jobs).to_have_attribute("aria-expanded", "true")
-        page.get_by_role("button", name="Close Jobs").click()
+        inbox.click()
+        expect(jobs).to_have_attribute("aria-expanded", "false")
 
         drag_before(page, "help-btn", "settings-toggle", screenshot=screenshot)
         after_drag = ["help-btn", *DEFAULT_ORDER[:-1]]
@@ -174,7 +175,7 @@ def check_browser(page, directory, screenshot):
         }""")
         settings_button.click()
         expect(settings_button).to_have_attribute("aria-expanded", "true")
-        page.get_by_role("button", name="Close settings").click()
+        page.locator("#inbox-toggle").click()
         page.goto("about:blank")
 
     # Restart the server in a fresh process using the same settings file.

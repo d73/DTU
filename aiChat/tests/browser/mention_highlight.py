@@ -5,7 +5,6 @@ import json
 import os
 import re
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -13,7 +12,7 @@ from threading import Thread
 from agent_pill_order import free_ports, server
 from playwright.sync_api import expect, sync_playwright
 from side_panel_restore import mock_markdown
-from side_panels import QuietHandler, mock_chat_routes
+from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 from websockets.sync.client import connect
 
 STORAGE_KEY = "aichat-mention-alerts"
@@ -107,7 +106,11 @@ def check_highlights(page, url, screenshots):
         return page.evaluate("localStorage.getItem('aichat-mention-alerts')")
 
     def expect_direct_mention(bubble, direct=True):
-        expect(bubble).to_be_visible()
+        expect(bubble).to_be_attached()
+        if bubble.evaluate("el => !!el.closest('#timeline')") and page.locator("#main-job-view").is_visible():
+            expect(bubble).to_be_hidden()
+        else:
+            expect(bubble).to_be_visible()
         if direct:
             expect(bubble).to_have_class(re.compile(r"(?:^|\s)direct-mention(?:\s|$)"))
         else:
@@ -129,7 +132,7 @@ def check_highlights(page, url, screenshots):
     assert mention.get_attribute("data-hint") is None
     assert mention.locator("..").get_attribute("data-hint") is None
     expect(page.get_by_text("Highlight messages that directly mention you.", exact=False)).to_have_count(0)
-    page.wait_for_function("localStorage.getItem('aichat-mention-alerts') === 'highlight'")
+    expect(root).to_have_attribute("data-mention-alerts", "highlight")
     expect_direct_mention(chat)
     for id_ in (2, 3, 4):
         expect_direct_mention(page.locator(f"#message-{id_} .chat-bubble"), direct=False)
@@ -153,20 +156,25 @@ def check_highlights(page, url, screenshots):
     send("message", message(5, "Main chat live: @Derek"))
     job_history.append(message(12, "Job live: @Derek"))
     send("job", {"job_id": job["id"], "message": job_history[-1]}, action="message")
-    expect(page.locator("#message-5")).to_be_visible()
+    expect(page.locator("#message-5")).to_be_attached()
+    expect(page.locator("#message-5")).to_be_hidden()
     live_job = page.locator("#jobs-conv-messages .job-msg[data-msg-id='12']")
     expect(live_job).to_be_visible()
     expect_direct_mention(live_job)
     assert len(page.evaluate("sounds")) == 2
 
     main_live = page.locator("#message-5 .chat-bubble")
-    mentions = (chat, main_live, job_bubble, live_job)
+    mentions = (job_bubble, live_job)
     before = [dimensions(bubble) for bubble in mentions]
     open_settings()
+    page.locator(".jobs-back-btn").click()
+    page.evaluate("document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => resolve(true))))")
+    channel_sizes = [dimensions(chat), dimensions(main_live)]
     mention.press("End")
     expect_mode("highlight")
     expect_direct_mention(chat)
     expect_direct_mention(page.locator("#message-5 .chat-bubble"))
+    assert [dimensions(chat), dimensions(main_live)] == channel_sizes, (channel_sizes, dimensions(chat), dimensions(main_live))
     settings_toggle.click()
     open_settings()
     expect_mode("highlight")
@@ -390,7 +398,7 @@ def main():
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
-    static_server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    static_server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=static_server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:

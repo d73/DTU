@@ -19,6 +19,7 @@ def check(browser, theme, width, output):
         <strong>Derek → agy</strong><p>Review the narrow layout.</p></div></div></body></html>""")
     for name in ["style", "timeline", "mention-receipts"]:
         page.add_style_tag(path=f"static/{name}.css")
+    page.add_script_tag(path="static/session-headers.js")
     page.add_script_tag(path="static/mention-receipts.js")
     page.evaluate("""async () => {
         window.__SESSION_TOKEN__ = 'fixture';

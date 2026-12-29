@@ -125,8 +125,10 @@ class IdentityHandlers:
         from aichat.server import mcp_bridge
         registry = self.get_registry()
         target = registry.get_instance(agent_name) if registry else None
+        role = mcp_bridge.roles.get(agent_name)
         return JSONResponse({
-            "title": configured_title_for_role(mcp_bridge.roles.get(agent_name)) or mcp_bridge.roles.get(agent_name),
+            "title": configured_title_for_role(role) or role,
+            "actual_role": role,
             "registration_identity": target["identity_id"] if target else None,
             "worker_subtypes": WORKER_SUBTYPES,
             "verified_worker_subtype": registry.verified_worker_subtype(agent_name, target["identity_id"]) if target and registry else None,

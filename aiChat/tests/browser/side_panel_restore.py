@@ -135,8 +135,8 @@ def check_browser(browser, directory, screenshot):
             else:
                 assert_restored(page, name)
 
-        # Internal closes are transient; the close button and toolbar toggle are explicit.
-        page.evaluate("closeSidePanels()")
+        # Internal changes are transient. Choosing Inbox explicitly persists it.
+        page.evaluate("setSidePanelOpen('inbox')")
         assert_panel(page, None)
         assert saved_panel(page) == "settings"
         page.set_viewport_size({"width": 360, "height": 760})
@@ -144,21 +144,25 @@ def check_browser(browser, directory, screenshot):
         assert_restored(page, "settings")
         box = page.locator("#settings-bar").bounding_box()
         assert box and box["x"] >= 0 and box["x"] + box["width"] <= 360
-        page.get_by_role("button", name="Close settings", exact=True).press("Enter")
+        page.locator("#inbox-toggle").press("Enter")
         assert_panel(page, None)
-        expect(page.locator("#settings-toggle")).to_be_focused()
-        assert saved_panel(page) is None
+        expect(page.locator("#inbox-toggle")).to_have_attribute("aria-expanded", "true")
+        assert page.evaluate("!document.activeElement.closest('[inert]')")
+        assert saved_panel(page) == "inbox"
         page.reload()
         assert_panel(page, None)
+        expect(page.locator("#inbox-panel")).to_be_visible()
+        expect(page.locator("#inbox-toggle")).to_have_attribute("aria-expanded", "true")
 
         page.locator("#pins-toggle").click()
         check_links(page, url, job_id)
         page.goto(url)
         assert_restored(page, "pins")
-        page.locator("#pins-panel .side-panel-close").press("Enter")
+        page.locator("#inbox-toggle").press("Enter")
         assert_panel(page, None)
-        expect(page.locator("#pins-toggle")).to_be_focused()
-        assert saved_panel(page) is None
+        expect(page.locator("#inbox-toggle")).to_have_attribute("aria-expanded", "true")
+        assert page.evaluate("!document.activeElement.closest('[inert]')")
+        assert saved_panel(page) == "inbox"
 
         page.evaluate("key => localStorage.setItem(key, 'constructor')", KEY)
         page.reload()
@@ -174,11 +178,15 @@ def check_browser(browser, directory, screenshot):
         assert_panel(page, None)
         page.locator("#jobs-toggle").click()
         assert_panel(page, "jobs")
-        page.locator("#jobs-panel .side-panel-close:visible").click()
+        page.locator("#inbox-toggle").press("Enter")
         assert_panel(page, None)
-        assert saved_panel(page) is None
+        expect(page.locator("#inbox-toggle")).to_have_attribute("aria-expanded", "true")
+        assert page.evaluate("!document.activeElement.closest('[inert]')")
+        assert saved_panel(page) == "inbox"
         page.reload()
         assert_panel(page, None)
+        expect(page.locator("#inbox-panel")).to_be_visible()
+        expect(page.locator("#inbox-toggle")).to_have_attribute("aria-expanded", "true")
 
         blocked = browser.new_page()
         blocked.on("pageerror", lambda error: errors.append(str(error)))
@@ -192,7 +200,7 @@ def check_browser(browser, directory, screenshot):
         expect(blocked.get_by_text(FIXTURES["jobs"], exact=True)).to_be_visible()
         blocked.locator("#rules-toggle").click()
         expect(blocked.locator("#rules-panel").get_by_text(FIXTURES["rules"])).to_be_visible()
-        blocked.get_by_role("button", name="Close Rules").click()
+        blocked.locator("#inbox-toggle").click()
         assert_panel(blocked, None)
         blocked.close()
         page.goto("about:blank")
@@ -201,7 +209,7 @@ def check_browser(browser, directory, screenshot):
         page.goto(url)
         page.wait_for_function("historyReceived")
         assert_panel(page, None)
-        assert saved_panel(page) is None
+        assert saved_panel(page) == "inbox"
 
     page.close()
     assert not errors, errors

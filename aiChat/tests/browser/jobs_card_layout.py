@@ -6,13 +6,12 @@ import os
 import re
 from datetime import UTC, datetime
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from urllib.parse import urlsplit
 
 from playwright.sync_api import TimeoutError, expect, sync_playwright
-from side_panels import QuietHandler, mock_chat_routes
+from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 
 NOW = 1_800_000_000
 LONG_CHANNEL = "enterprise-observability-platform-v2-" + "services_" * 6
@@ -250,7 +249,7 @@ def main():
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:

@@ -22,8 +22,7 @@ def folder_title(path):
 
 
 def check_open(page, url, mode, screenshots):
-    if mode == "sidebar":
-        page.add_init_script("localStorage.setItem('aichat-channel-sidebar-mode', 'sidebar')")
+    page.add_init_script(f"localStorage.setItem('aichat-channel-sidebar-mode', '{mode}')")
     path = r"C:\Projects\linked & literal"
     settings = {"channels": ["general", "system", "termgrid", "other"]}
     links = {
@@ -54,11 +53,9 @@ def check_open(page, url, mode, screenshots):
     page.wait_for_function("window.ws?.readyState === WebSocket.OPEN")
     sockets[0].send(json.dumps({"type": "settings", "data": settings}))
     sockets[0].send(json.dumps({"type": "history_complete", "has_more": {}}))
-    container, alternate = ("#channel-sidebar-list", "#channel-tabs") if mode == "sidebar" else (
-        "#channel-tabs", "#channel-sidebar-list",
-    )
+    container = "#channel-sidebar-list"
+    expect(page.locator("#channel-tabs")).to_have_count(0)
     trigger = page.locator(f'{container} [data-channel="termgrid"] .channel-folder-button')
-    alternate_trigger = page.locator(f'{alternate} [data-channel="termgrid"] .channel-folder-button')
     dialog = page.get_by_role("dialog", name="#termgrid")
     field = dialog.get_by_role("textbox", name="Local work folder")
     expect(trigger).to_have_attribute("data-hint", folder_title(path))
@@ -100,7 +97,7 @@ def check_open(page, url, mode, screenshots):
     with page.expect_request("**/api/channel-work-folders/open") as open_request:
         page.mouse.click(x, y, click_count=2)
     assert open_request.value.post_data_json == {"channel": "termgrid", "revision": "linked"}
-    alternate_trigger.dispatch_event("dblclick")
+    trigger.dispatch_event("dblclick")
     page.wait_for_timeout(520)
     assert len(opens) == 1
     assert page.evaluate("window.folderPopoverFlashes") == 0
@@ -120,6 +117,8 @@ def check_open(page, url, mode, screenshots):
 
     trigger.click()
     page.evaluate("switchChannel('other')")
+    page.mouse.move(0, 0)
+    page.keyboard.press("Escape")
     page.wait_for_timeout(550)
     expect(dialog).to_have_count(0)
     trigger.click()
@@ -170,8 +169,7 @@ def check_open(page, url, mode, screenshots):
 
 
 def check_popover(page, url, mode, screenshots):
-    if mode == "sidebar":
-        page.add_init_script("localStorage.setItem('aichat-channel-sidebar-mode', 'sidebar')")
+    page.add_init_script(f"localStorage.setItem('aichat-channel-sidebar-mode', '{mode}')")
     git = r"C:\Projects\termgrid"
     flat = r"C:\Projects\notes"
     missing = r"C:\Projects\missing-repo"
@@ -241,11 +239,11 @@ def check_popover(page, url, mode, screenshots):
     socket = sockets[0]
     socket.send(json.dumps({"type": "settings", "data": settings}))
     socket.send(json.dumps({"type": "history_complete", "has_more": {}}))
-    container = "#channel-sidebar-list" if mode == "sidebar" else "#channel-tabs"
+    container = "#channel-sidebar-list"
     row = page.locator(f'{container} [data-channel="termgrid"]')
     trigger = row.locator(".channel-folder-button")
-    actions = row.locator(".channel-sidebar-row-actions, .channel-tab-actions")
-    label = row.locator(".channel-sidebar-row-label, .channel-tab-label")
+    actions = row.locator(".channel-sidebar-row-actions")
+    label = row.locator(".channel-sidebar-row-label")
     dialog = page.get_by_role("dialog", name="#termgrid")
     field = dialog.get_by_role("textbox", name="Local work folder")
     save = dialog.get_by_role("button", name=re.compile("^Save (local work folder|channel settings)$"))
@@ -260,11 +258,10 @@ def check_popover(page, url, mode, screenshots):
 
     def capture_layout(state):
         if screenshots is not None:
-            panel = "#channel-sidebar" if mode == "sidebar" else "#channel-bar"
+            panel = "#channel-sidebar"
             bounds = page.locator(panel).bounding_box()
-            if mode == "sidebar":
-                last_row = row.bounding_box()
-                bounds["height"] = last_row["y"] + last_row["height"] - bounds["y"] + 12
+            last_row = row.bounding_box()
+            bounds["height"] = last_row["y"] + last_row["height"] - bounds["y"] + 12
             page.screenshot(path=screenshots / f"work-folder-{mode}-{state}.png",
                             animations="disabled", clip=bounds)
 
@@ -273,7 +270,7 @@ def check_popover(page, url, mode, screenshots):
                 and request.post_data_json.get("path") == value)
 
     def capture(state):
-        if screenshots is not None and mode == "sidebar":
+        if screenshots is not None:
             rect = dialog.bounding_box()
             assert rect
             margin = 5
@@ -296,80 +293,66 @@ def check_popover(page, url, mode, screenshots):
     general = page.locator(f'{container} [data-channel="general"] .channel-folder-button')
     expect(general).to_have_attribute("data-hint", "Local work folder")
     expect(general).to_have_accessible_name("Local work folder")
-    expect(general).to_have_css("opacity", "0.35")
+    expect(general).to_have_css("opacity", "1")
     expect(general).to_have_css("pointer-events", "auto")
     expect(general).to_have_css("background-color", "rgba(0, 0, 0, 0)")
-    expect(general).to_have_css("border-top-color", "rgba(0, 0, 0, 0)")
+    expect(general).to_have_css("border-top-style", "none")
+    expect(general).to_have_css("border-top-width", "0px")
     assert general.evaluate("""el => {
         const rect = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(rect.x + 10, rect.y + rect.height / 2))
             && el === el.parentElement.firstElementChild;
     }""")
-    general_label = general.locator("+ .channel-sidebar-row-label, + .channel-tab-label")
+    general_label = general.locator("+ .channel-sidebar-row-label")
     idle_label = general_label.evaluate("el => el.offsetLeft")
     general.focus()
     expect(general).to_have_css("opacity", "1")
     assert general_label.evaluate("el => el.offsetLeft") == idle_label
     general.blur()
-    expect(general).to_have_css("opacity", "0.35")
+    expect(general).to_have_css("opacity", "1")
     general.locator("..").hover()
     expect(general).to_have_css("opacity", "1")
     assert general_label.evaluate("el => el.offsetLeft") == idle_label
     page.mouse.move(0, 0)
-    expect(general).to_have_css("opacity", "0.35")
+    expect(general).to_have_css("opacity", "1")
 
     general.click()
     general_dialog = page.get_by_role("dialog", name="#general")
     expect(general_dialog).to_be_visible()
-    if screenshots and mode == "sidebar":
+    if screenshots:
         general_dialog.screenshot(path=screenshots / "picker-empty.png", animations="disabled")
     page.mouse.move(0, 0)
     expect(general).to_have_css("opacity", "1")
     general_dialog.get_by_role("textbox").press("Escape")
     general.blur()
-    expect(general).to_have_css("opacity", "0.35")
+    expect(general).to_have_css("opacity", "1")
 
-    if mode == "sidebar":
-        system = page.locator(f'{container} [data-channel="system"]')
-        assert system.locator(".system-lock").bounding_box()["x"] == general.bounding_box()["x"]
-        assert system.locator(".channel-sidebar-row-label").bounding_box()["x"] == general_label.bounding_box()["x"]
+    system = page.locator(f'{container} [data-channel="system"]')
+    assert system.locator(".system-lock").bounding_box()["x"] == general.bounding_box()["x"]
+    assert system.locator(".channel-sidebar-row-label").bounding_box()["x"] == general_label.bounding_box()["x"]
 
     assert trigger.evaluate("""el => {
         const style = getComputedStyle(el);
-        const probe = document.createElement('span');
-        probe.style.color = 'var(--accent-ink)';
-        el.appendChild(probe);
-        const matchesAccent = style.color === getComputedStyle(probe).color;
-        probe.remove();
-        return matchesAccent && style.width === '20px' && el === el.parentElement.firstElementChild;
+        const matchesRow = style.color === getComputedStyle(el.parentElement).color;
+        return matchesRow && style.width === '20px' && el === el.parentElement.firstElementChild;
     }""")
 
-    if mode == "top":
-        label.click()
-        page.mouse.move(0, 0)
     links["general"]["path"] = flat
     page.evaluate("refreshChannelWorkFolders()")
     expect(general).to_have_attribute("data-hint", folder_title(flat))
     other_row = page.locator(f'{container} [data-channel="other"]')
     other_folder = other_row.locator(".channel-folder-button")
-    other_label = other_row.locator(".channel-sidebar-row-label, .channel-tab-label")
+    other_label = other_row.locator(".channel-sidebar-row-label")
     idle_label = label.evaluate("el => el.offsetLeft")
     other_idle_label = other_label.evaluate("el => el.offsetLeft")
     assert label.evaluate("el => el.scrollWidth <= el.clientWidth")
-    expect(other_folder).to_have_css("opacity", "0.35")
+    expect(other_folder).to_have_css("opacity", "1")
     expect(actions).to_have_css("max-width", "0px")
     capture_layout("idle")
-    if mode == "sidebar":
-        other_label.hover()
-        shown_actions = other_row.locator(".channel-sidebar-row-actions")
-        shown_label = other_label
-        state = "hover"
-    else:
-        label.click()
-        other_label.hover()
-        shown_actions = actions
-        shown_label = label
-        state = "editing"
+    other_label.hover()
+    shown_actions = other_row.locator(".channel-sidebar-row-actions")
+    shown_label = other_label
+    state = "hover"
     expect(other_folder).to_have_css("opacity", "1")
     expect(trigger).to_have_css("opacity", "1")
     expect(shown_actions).to_have_css("opacity", "1")
@@ -381,8 +364,6 @@ def check_popover(page, url, mode, screenshots):
     assert label.evaluate("el => el.offsetLeft") == idle_label
     assert other_label.evaluate("el => el.offsetLeft") == other_idle_label
     capture_layout(state)
-    if mode == "top":
-        label.click()
     page.mouse.move(0, 0)
     expect(actions).to_have_css("opacity", "0")
     trigger.click()
@@ -569,7 +550,7 @@ def main():
     finally:
         assets.shutdown()
         assets.server_close()
-    print("PASS: channel folder editor, Explorer timing, deduplication, and error states in tabs and sidebar")
+    print("PASS: channel folder editor, Explorer timing, deduplication, and error states in the sidebar with both legacy preferences")
 
 
 if __name__ == "__main__":

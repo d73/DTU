@@ -241,7 +241,7 @@ def check_panels(page, url, screenshots):
         expect(page.locator("body")).to_have_attribute("data-chat-font", value)
         assert page.locator("#input").evaluate(
             "(el, family) => getComputedStyle(el).fontFamily.split(',')[0].replace(/[\"']/g, '') === family",
-            family,
+            "Workspace Sans" if value == "open-sans" else family,
         )
         if value in {"open-sans", "roboto", "montserrat"}:
             for style in ("normal", "italic"):
@@ -420,7 +420,7 @@ def check_font_scale(page, url, screenshots):
     expect(font_size).to_have_value("13")
 
     reading = (
-        "#messages .chat-bubble .msg-text", "#input", ".job-msg-text", "#jobs-conv-input-text",
+        "#messages .chat-bubble .msg-text", "#input", ".job-msg-text",
     )
     metadata = (
         "#messages .msg-sender", "#messages .msg-num", ".channel-sidebar-row",
@@ -459,14 +459,17 @@ def check_font_scale(page, url, screenshots):
     expect(appearance).to_be_visible()
     assert page.locator("#settings-bar").evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.route("**/api/jobs/401/messages", lambda route: route.fulfill(json=[{
+        "id": 401, "type": "chat", "sender": "Codex", "sender_kind": "agent",
+        "time": "04:20", "text": "The Job review found one item to follow up.",
+    }]))
     page.evaluate("""() => {
-        toggleSettings();
-        setSidePanelOpen('jobs', true);
-        document.getElementById('jobs-list-view').classList.add('hidden');
-        document.getElementById('jobs-conversation-view').classList.remove('hidden');
+        Hub.emit('jobs', {data: [{id: 401, title: 'Review', status: 'open', messages: []}]});
+        openJobFromBreadcrumb(401);
     }""")
     conversation = page.locator("#jobs-conversation-view")
     expect(conversation.get_by_text("The Job review found one item to follow up.")).to_be_visible()
+    expect(page.locator("#chat-composer #input")).to_have_css("font-size", "32px")
     assert conversation.evaluate("el => el.scrollWidth <= el.clientWidth")
     if screenshots:
         page.screenshot(path=screenshots / "font-scale-light-job-32.png", animations="disabled")
@@ -578,10 +581,21 @@ def check_themes(page, url, screenshots):
     expect(page.locator(".channel-sidebar-row.active")).to_be_visible()
     expect(mode.get_by_role("radio", name="Dark")).to_be_checked()
     expect(palette.get_by_role("radio", name="Midnight")).to_be_checked()
-    expect(body).to_have_css("background-color", "rgb(16, 16, 24)")
+    expect(body).to_have_css("background-color", "rgb(17, 21, 23)")
+    # The shared theme supplies the canvas. Check the palette token independently.
+    page.evaluate("""() => {
+        const probe = document.createElement('span');
+        probe.id = 'palette-probe';
+        probe.style.backgroundColor = 'var(--palette-bg)';
+        document.body.append(probe);
+    }""")
+    palette_probe = page.locator("#palette-probe")
+    expect(palette_probe).to_have_css("background-color", "rgb(16, 16, 24)")
     expect(page.locator("body")).to_have_attribute("data-chat-font", "mono")
     expect(page.locator("#input")).to_have_css("font-size", "18px")
-    page.locator("#input").fill("Draft to verify the active Send button")
+    page.evaluate("applyAgentConfig({worker: {label: 'Worker'}})")
+    page.locator("#input").fill("@worker Draft to verify the active Send button")
+    expect(page.locator("#send")).to_be_enabled()
 
     for label in ("Dark", "Light", "Auto"):
         control = mode.get_by_role("radio", name=label, exact=True)
@@ -622,12 +636,14 @@ def check_themes(page, url, screenshots):
             choice.locator("..").click()
             expect(choice).to_be_checked()
             expect(root).to_have_attribute("data-palette", family)
-            expect(body).to_have_css("background-color", bg)
+            expect(palette_probe).to_have_css("background-color", bg)
+            page.mouse.move(0, 0)
             page.wait_for_function("""() => {
                 const section = getComputedStyle(document.querySelector('.settings-section[open] summary'));
                 const channel = getComputedStyle(document.querySelector('.channel-sidebar-row.active'));
-                return ['backgroundColor', 'borderColor', 'borderRadius', 'color']
-                    .every(property => section[property] === channel[property]);
+                return section.color !== section.backgroundColor && channel.color !== channel.backgroundColor &&
+                    channel.borderColor === channel.backgroundColor && channel.boxShadow.includes('inset') &&
+                    parseFloat(section.borderRadius) > 0 && section.borderStyle === 'solid';
             }""")
             expect(settings.locator(".settings-section:not([open]) summary").first).to_have_css(
                 "background-color", "rgba(0, 0, 0, 0)",
@@ -683,7 +699,8 @@ def check_themes(page, url, screenshots):
     page.reload()
     expect(root).to_have_attribute("data-theme", "light")
     expect(root).to_have_attribute("data-palette", "green")
-    expect(body).to_have_css("background-color", "rgb(241, 246, 242)")
+    expect(body).to_have_css("background-color", "rgb(250, 250, 250)")
+    expect(root).to_have_css("--palette-bg", "#f1f6f2")
     # Side-panel restoration waits for the server's control visibility settings.
     sockets[-1].send(json.dumps({"type": "settings", "data": {"hidden_controls": []}}))
     expect(page.locator("#settings-toggle")).to_have_attribute("aria-expanded", "true")
@@ -703,7 +720,8 @@ def check_themes(page, url, screenshots):
     chat_script = re.compile(r"/static/chat[.]js[?]")
     page.route(chat_script, lambda route: route.fulfill(body=""))
     page.reload()
-    expect(body).to_have_css("background-color", "rgb(19, 25, 34)")
+    expect(body).to_have_css("background-color", "rgb(17, 21, 23)")
+    expect(root).to_have_css("--palette-bg", "#131922")
     expect(root).to_have_attribute("data-palette", "blue")
     page.unroute(chat_script)
 
@@ -712,6 +730,11 @@ def check_themes(page, url, screenshots):
     expect(root).to_have_attribute("data-theme", "dark")
     expect(root).to_have_attribute("data-palette", "indigo")
     assert not errors, errors
+
+
+class FixtureServer(ThreadingHTTPServer):
+    # Chromium requests many independent modules during initial navigation.
+    request_queue_size = 128
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -726,7 +749,7 @@ def main():
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:

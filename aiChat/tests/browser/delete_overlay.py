@@ -104,11 +104,21 @@ if __name__ == "__main__":
         for name, expected in [("Default", "262d32 353c43 ff9fa8"), ("Aurora", "183345 22445b ffacb6"),
                                ("Midnight-Lake", "17364b 21465b ffacb6"), ("Custom", "123456 345678 56789a")]:
             page = browser.new_page()
-            css = (ROOT / "static/design" / (name + ".css")).read_text("utf-8") if name != "Custom" else """
-                #delete-bar { background-color: #123456; }
-                .delete-bar-cancel { background-color: #345678; }
-                .delete-bar-confirm { background-color: #56789a; }
-            """
+            if name == "Midnight-Lake":
+                # Retired pack: exercise an existing saved copy after migration.
+                css = """
+                    #delete-bar { background-color: #17364b; }
+                    .delete-bar-cancel { background-color: #21465b; }
+                    .delete-bar-confirm { background-color: #ffacb6; }
+                """
+            elif name == "Custom":
+                css = """
+                    #delete-bar { background-color: #123456; }
+                    .delete-bar-cancel { background-color: #345678; }
+                    .delete-bar-confirm { background-color: #56789a; }
+                """
+            else:
+                css = (ROOT.parent / "themes/pre-installed" / (name + ".css")).read_text("utf-8")
             check_pack(page, name + ".css", css, expected)
             page.close()
         browser.close()

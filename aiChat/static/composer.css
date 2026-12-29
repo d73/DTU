@@ -545,6 +545,7 @@ footer {
 }
 
 .mention-dot {
+    background: var(--accent);
     width: 8px;
     height: 8px;
     border-radius: var(--radius-full);

@@ -8,7 +8,7 @@ function setup(text, colorOverrides) {
   let keydown, scrolled = [];
   const input = {value:text, selectionStart:text.length, style:{}, scrollHeight:0, setAttribute(){}, removeAttribute(){}, addEventListener(type, fn) {if(type === 'keydown') keydown=fn;}, focus(){}, setSelectionRange(a){this.selectionStart=a;}};
   const menu = {children:[], classList:{add(){},remove(){}}, set innerHTML(v){this.children=[];}, appendChild(row){this.children.push(row);}, querySelectorAll(){return this.children;}};
-  const document = {getElementById(id){return id === 'input' ? input : menu;},createElement(){return {dataset:{},setAttribute(){},classList:{toggle(){}},addEventListener(){},scrollIntoView(opts){scrolled.push(opts.block);}};}, querySelector(){return {classList:{toggle(){}}};}};
+  const document = {getElementById(id){return id === 'input' ? input : menu;},createElement(){return {dot: {style: {}}, querySelector(selector){assert.equal(selector, ".mention-dot"); return this.dot;},dataset:{},setAttribute(){},classList:{toggle(){}},addEventListener(){},scrollIntoView(opts){scrolled.push(opts.block);}};}, querySelector(){return {classList:{toggle(){}}};}};
   const ctx = vm.createContext({ document, window: {} });
   vm.runInContext(presence, ctx);
   vm.runInContext(part, ctx);
@@ -43,7 +43,8 @@ test('escape cancels and ordinary mentions use the same sorted menu',()=>{
 
 test('agent dots use the same colour override as the agent pills', () => {
   const s = setup('hello @', { zeta: '#abcdef' });
-  const dot = name => s.menu.children.find(r => r.dataset.name === name).innerHTML;
-  assert.match(dot('zeta'), /background: #abcdef/);
-  assert.match(dot('agy'), /background: #222222/);
+  const dot = name => s.menu.children.find(r => r.dataset.name === name).dot.style.backgroundColor;
+  assert.equal(dot('zeta'), '#abcdef');
+  assert.equal(dot('agy'), '#222222');
+  assert.equal(dot('c1'), undefined);
 });

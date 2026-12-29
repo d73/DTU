@@ -3,13 +3,12 @@ import argparse
 import json
 import re
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
-from side_panels import QuietHandler
+from side_panels import FixtureServer, QuietHandler
 
 
 def message(msg_id, text, kind="chat", **fields):
@@ -109,6 +108,7 @@ def verify(page, url, marked):
 
     page.route_web_socket(re.compile(r"/ws\?"), connect)
     page.goto(url)
+    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN")
     expect(page).to_have_title("aiChat")
     icon = page.locator('link[rel="icon"]')
     expect(icon).to_have_attribute("type", "image/svg+xml")
@@ -116,6 +116,7 @@ def verify(page, url, marked):
     response = page.request.get(icon_url)
     assert response.ok and response.headers["content-type"].startswith("image/svg+xml")
     send(sockets[0], "settings", data={"title": "aiChat", "subtitle": ""})
+    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN")
     expect(page).to_have_title("aiChat")
     send(sockets[0], "settings", data={"title": "Build room", "subtitle": "Stage 4"})
     expect(page).to_have_title("Build room - Stage 4")
@@ -156,7 +157,9 @@ def verify(page, url, marked):
     expect(earlier).to_be_hidden()
     assert requests == [{"type": "load_earlier", "channel": "general", "before_id": 10, "limit": 50}], requests
 
-    scroll_anchor = page.get_by_role("button", name="Jump to latest")
+    scroll_anchor = page.locator("#scroll-anchor")
+    page.evaluate("scrollToBottom()")
+    expect(scroll_anchor).to_be_hidden()
     unread = page.locator("#unread-message-status[role=status]")
     for theme, key, msg_id in (("dark", "Enter", 61), ("light", "Space", 62)):
         send(sockets[0], "settings", data={"theme_mode": theme})
@@ -166,9 +169,12 @@ def verify(page, url, marked):
         send(sockets[0], "message", data=message(msg_id, "live while scrolled up"))
         expect(scroll_anchor.locator(".unread-badge")).to_have_text("1")
         expect(unread).to_have_text("1 unread message")
-        # The footer follows the jump button in tab order.
-        page.locator("footer").evaluate("node => { node.tabIndex = -1; node.focus(); }")
+        expect(scroll_anchor).to_be_visible()
+        expect(scroll_anchor).to_have_accessible_name("Jump to latest")
+        scroll_anchor.focus()
         page.keyboard.press("Shift+Tab")
+        expect(scroll_anchor).not_to_be_focused()
+        page.keyboard.press("Tab")
         expect(scroll_anchor).to_be_focused()
         expect(scroll_anchor).to_have_css("outline-style", "solid")
         page.keyboard.press(key)
@@ -344,7 +350,7 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args()
     marked = (args.root / "tests/fixtures/marked-12.0.2.min.js").read_bytes()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(args.root)))
+    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(args.root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with TemporaryDirectory(prefix="job114-browser-", dir=args.scratch) as profile, sync_playwright() as playwright:

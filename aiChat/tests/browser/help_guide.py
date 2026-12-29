@@ -15,7 +15,7 @@ COPY = {
                "Click a pill to rename the agent, set its role or change its colour. Drag pills or header buttons "
                "to reorder them, or press Alt+Shift+←/→."),
     "jobs": ("Jobs", "Jobs button",
-             "Track a piece of work in its own thread. Ask a Leader agent to create and assign a Job.",
+             "Track a piece of work in its own thread. Ask an active peer to create and assign a Job.",
              "Set Waiting on to a person, another Job or the next server restart. A restart wait clears itself once the server is back."),
     "rules": ("Rules & Pins", "header panels",
               "Rules are standing instructions every agent follows. Review saved messages in Pins.",
@@ -33,7 +33,7 @@ COPY = {
                    "Send a message later, or repeat a prompt on a timer.",
                    "Press the clock button next to Send to schedule a message. Manage scheduled tasks from the Scheduled tasks button in the header."),
     "mentions": ("Mentions", "pills above the message box",
-                 "Type @ to mention an agent, or select pills above the message box to address them every time you send.",
+                 "Click an agent to toggle a mention. Click @ to switch between agents and group shortcuts. Press and hold All or a group to select everyone in it or clear a full selection.",
                  "Mentioned agents are woken up and reply in the channel."),
 }
 
@@ -177,10 +177,10 @@ def check_guide(page, directory, screenshots):
         expect(page.locator("#agent-status .status-pill")).to_have_count(3)
         page.evaluate("() => document.fonts.ready.then(() => true)")
         for theme in ("dark", "light"):
-            for channels in ("top", "sidebar"):
-                page.evaluate("([theme, channels]) => { applySettings({theme_mode: theme}); setChannelSidebarMode(channels, false); }",
+            for channels in ("compact", "sidebar"):
+                page.evaluate("([theme, channels]) => { applySettings({theme_mode: theme}); document.documentElement.style.setProperty('--channel-sidebar-w', channels === 'compact' ? '140px' : '220px'); }",
                               [theme, channels])
-                for width, height, panel in ((1280, 800, False), (1920, 1080, False), (1280, 800, True), (1000, 720, False)):
+                for width, height, panel in ((1280, 800, False), (1920, 1080, False), (1920, 800, True), (1000, 720, False)):
                     page.set_viewport_size({"width": width, "height": height})
                     page.evaluate("openHelp()")
                     if panel:
@@ -190,7 +190,7 @@ def check_guide(page, directory, screenshots):
                         page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
                     if page.locator(".hg-layout").is_visible():
                         check_geometry(page, CARD_IDS)
-                        if channels == "top":
+                        if channels == "compact":
                             if width == 1920:
                                 check_outline(page, "#hg-agents")
                                 check_connectors(page)
@@ -202,14 +202,14 @@ def check_guide(page, directory, screenshots):
                     else:
                         # With less room, the full copy and samples may exceed a band.
                         # Verify the safe fallback rather than letting cards cover controls.
-                        assert width == 1000 or channels == "sidebar" or (panel and width == 1280), (theme, channels, width, height, panel)
+                        assert width <= 1280, (theme, channels, width, height, panel)
                         expect(page.locator(".hg-content")).to_be_visible()
                         check_outline(page, ".hg-content")
                         expect(page.locator(".hg-card")).to_have_count(0)
                         expect(page.locator(".hg-module")).to_have_count(8)
                         print(f"Stacked fallback at {width}×{height}, {theme}, {channels}, Jobs open={panel}")
                     if panel:
-                        page.evaluate("closeSidePanel('jobs')")
+                        page.evaluate("setSidePanelOpen('inbox')")
                         expect(page.locator("#jobs-panel")).to_have_attribute("inert", "")
                         page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
                         check_geometry(page, CARD_IDS)
@@ -224,8 +224,8 @@ def check_guide(page, directory, screenshots):
             page.keyboard.press("Escape")
             expect(page.locator("#help-guide")).to_have_count(0)
 
-        page.set_viewport_size({"width": 1280, "height": 800})
-        page.evaluate("setChannelSidebarMode('top', false); openHelp()")
+        page.set_viewport_size({"width": 1920, "height": 900})
+        page.evaluate("openHelp()")
         expect(page.locator("#hg-jobs")).to_have_class("hg-card")
         page.evaluate("""() => {
             ws.send(JSON.stringify({

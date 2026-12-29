@@ -123,11 +123,22 @@ def click_role(page, url, pill, picker, name, role):
     with page.expect_response(lambda response: (
         response.url == f"{url}/api/roles/{name}" and response.request.method == "POST"
     )) as role_write:
-        picker.locator(f'.pill-role-chip[data-role="{role}"]').click()
+        if role:
+            custom = picker.get_by_label("Custom role")
+            custom.fill(role)
+            custom.press("Enter")
+        else:
+            picker.get_by_role("button", name="None", exact=True).click()
     assert role_write.value.ok, f"Picker role write returned HTTP {role_write.value.status}"
     assert get_roles(url).get(name, "") == role
     pill.click()
-    expect(picker.locator(".pill-role-chip.active")).to_have_attribute("data-role", role)
+    active = picker.locator(".pill-role-chip.active")
+    if role:
+        expect(active).to_have_text(role)
+        expect(active).to_have_attribute("aria-pressed", "true")
+    else:
+        expect(picker.locator(".role-clear")).to_be_enabled()
+        expect(active).to_have_count(0)
 
 
 def check_startup_role(page, directory, name):
@@ -162,7 +173,7 @@ def check_startup_role(page, directory, name):
 
             picker = page.locator(f'.pill-popover[data-agent="{assigned}"]')
             pill.click()
-            custom_chip = picker.locator(f'.pill-custom-chip[data-role="{ROLE}"]')
+            custom_chip = picker.get_by_role("button", name=ROLE, exact=True)
             expect(custom_chip).to_have_class(re.compile(r"\bactive\b"))
 
             channel_prompt = trigger_and_read_prompt(directory, capture, assigned, {"channel": "general"}, "#general", 1)

@@ -42,6 +42,7 @@ def check_away_mute_layout(page, *, muted):
     else:
         expect(chip).to_be_hidden()
 
+    field.scroll_into_view_if_needed()
     # Wait for the settings drawer to settle and measure all edges in the same frame.
     page.wait_for_function("""muted => {
         const field = document.querySelector('.away-mute-setting');

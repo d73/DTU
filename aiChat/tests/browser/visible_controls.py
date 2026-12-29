@@ -63,8 +63,10 @@ def check(browser, directory, screenshots):
         options = open_visibility(second)
         options.get_by_role("checkbox", name="Jobs", exact=True).uncheck()
         expect(first.locator("#jobs-toggle")).to_be_hidden()
-        expect(first.locator("#jobs-panel")).to_have_js_property("inert", True)
-        assert saved_panel(first) is None
+        # Hiding a toolbar shortcut preserves an already selected permanent pane.
+        expect(first.locator("#jobs-panel")).to_have_js_property("inert", False)
+        expect(first.locator("#jobs-panel")).to_be_visible()
+        assert saved_panel(first) == "jobs"
         first.evaluate("key => localStorage.setItem(key, 'jobs')", KEY)
         first.reload()
         first.wait_for_function("historyReceived")
@@ -79,8 +81,8 @@ def check(browser, directory, screenshots):
         expect(options.locator('input[value="settings-toggle"]')).to_have_count(0)
         expect(first.locator("#away-toggle")).to_be_hidden()
         expect(first.locator("#jobs-conversation-view")).to_be_visible()
-        settings(second).get_by_role("button", name="Close settings", exact=True).press("Enter")
-        expect(second.locator("#settings-toggle")).to_be_focused()
+        second.locator("#inbox-toggle").press("Enter")
+        expect(second.locator("#inbox-panel")).to_be_focused()
         options = open_visibility(second)
 
         # Hidden IDs retain their slots even when a visible button moves over them.
@@ -103,15 +105,15 @@ def check(browser, directory, screenshots):
         first.keyboard.press("Escape")
 
         options.get_by_role("checkbox", name="Add channel", exact=True).uncheck()
-        expect(first.locator("#channel-add-btn")).to_have_attribute("data-hidden-control", "")
-        settings(second).locator("#setting-channel-sidebar").select_option("sidebar")
+        expect(first.locator("#channel-sidebar-add")).to_have_attribute("data-hidden-control", "")
+        expect(settings(second).locator("#setting-channel-sidebar")).to_have_count(0)
         expect(second.locator("#channel-sidebar-add")).to_have_attribute("data-hidden-control", "")
         expect(second.locator("#channel-sidebar-add")).to_be_hidden()
         expect(second.locator("#channel-sidebar")).to_be_visible()
-        second.wait_for_function("""async () => {
-            const response = await fetch('/api/settings', {headers: {'X-Session-Token': window.SESSION_TOKEN}});
-            return (await response.json()).ui_prefs?.sidebar_mode === 'sidebar';
-        }""", polling=100)
+        second.reload()
+        second.wait_for_function("historyReceived")
+        expect(second.locator("#channel-sidebar-add")).to_have_attribute("data-hidden-control", "")
+        options = open_visibility(second)
 
         for control in ALL:
             options.locator(f'input[value="{control}"]').uncheck()
@@ -139,10 +141,7 @@ def check(browser, directory, screenshots):
         expect(second.locator("#header-toolbar > [data-hidden-control]")).to_have_count(0)
         wait_for_order(second, saved_order)
         assert read_hidden(second) == []
-        layout = settings(second).locator("#setting-channel-sidebar")
-        layout.select_option("top")
-        expect(second.locator("#channel-add-btn")).to_be_visible()
-        layout.select_option("sidebar")
+        expect(second.locator("#channel-add-btn, #setting-channel-sidebar")).to_have_count(0)
         expect(second.locator("#channel-sidebar-add")).to_be_visible()
         expect(second.locator("#send")).to_be_visible()
 

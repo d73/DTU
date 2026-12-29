@@ -1,16 +1,15 @@
-"""Verify the shared channel rename UI in tabs and in the sidebar."""
+"""Verify sidebar rename and migration from both saved layout preferences."""
 
 import json
 import os
 import re
 import time
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import TimeoutError, expect, sync_playwright
-from side_panels import QuietHandler, mock_chat_routes
+from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 
 
 def check_branding_and_preferences(page, url, screenshots):
@@ -43,13 +42,13 @@ def check_branding_and_preferences(page, url, screenshots):
     page.goto(url)
     expect(page).to_have_title("aiChat - Review server")
     expect(page.get_by_role("heading", name="aiChat", exact=True)).to_be_visible()
-    expect(page.get_by_role("img", name="aiChat", exact=True)).to_be_visible()
+    expect(page.locator('link[rel="icon"]')).to_have_attribute("type", "image/svg+xml")
     subtitle = page.locator("#room-subtitle")
     upstream_controls = page.locator("#update-pill, .discord-pill, .channel-support")
     expect(subtitle).to_have_text("Reviewer @ Review server - # general")
     expect(subtitle).to_be_visible()
     expect(upstream_controls).to_have_count(0)
-    expect(page.locator("#channel-tabs .active")).to_have_attribute("data-channel", "general")
+    expect(page.locator("#channel-sidebar-list .active")).to_have_attribute("data-channel", "general")
     assert page.evaluate("localStorage.getItem('aichat-channel-sidebar-mode')") is None
     if screenshots:
         page.screenshot(
@@ -60,25 +59,21 @@ def check_branding_and_preferences(page, url, screenshots):
         page.evaluate("exportHistory()")
     assert download.value.suggested_filename == "aichat-export.zip"
 
-    page.locator('#channel-tabs [data-channel="work"]').click()
+    page.locator('#channel-sidebar-list [data-channel="work"]').click()
     page.locator("#settings-toggle").click()
-    sidebar_setting = page.locator("#setting-channel-sidebar")
-    sidebar_setting.locator("xpath=ancestor::details").locator("summary").click()
-    sidebar_setting.select_option("sidebar")
+    expect(page.locator("#setting-channel-sidebar, #channel-tabs")).to_have_count(0)
     expect(page.locator('#channel-sidebar-list [data-channel="work"]')).to_be_visible()
-    page.wait_for_function("localStorage.getItem('aichat-channel-sidebar-mode') === 'sidebar'")
-    assert page.evaluate("localStorage.getItem('aichat-channel')") == "work"
+    page.wait_for_function("localStorage.getItem('aichat-channel') === 'work'")
     expect(page.locator("#channel-bar")).to_be_hidden()
-    page.wait_for_function("_serverUiPrefs.sidebar_mode === 'sidebar'")
-    page.evaluate("localStorage.removeItem('aichat-channel-sidebar-mode')")
+    page.evaluate("localStorage.setItem('aichat-channel-sidebar-mode', 'top')")
     page.reload()
     expect(page.locator("#channel-sidebar-list .active")).to_have_attribute("data-channel", "work")
     expect(page).to_have_title("aiChat - Review server")
     expect(subtitle).to_have_text("Reviewer @ Review server - # work")
     expect(subtitle).to_be_visible()
     expect(upstream_controls).to_have_count(0)
-    assert settings["ui_prefs"]["sidebar_mode"] == "sidebar"
-    assert page.evaluate("localStorage.getItem('aichat-channel-sidebar-mode')") == "sidebar"
+    expect(page.locator("#channel-sidebar")).to_be_visible()
+    expect(page.locator("#channel-tabs")).to_have_count(0)
     assert all("/api/version_check" not in request for request in requests)
 
 
@@ -131,56 +126,54 @@ def check_channels(page, url, mode, screenshots=None):
         page.wait_for_function("soundEnabled", timeout=8_000)
     except TimeoutError as error:
         raise AssertionError(f"Chat failed to initialize: {errors}") from error
-    sidebar = mode == "sidebar"
-    container = page.locator("#channel-sidebar-list" if sidebar else "#channel-tabs")
-    entry = ".channel-sidebar-row" if sidebar else ".channel-tab"
+    container = page.locator("#channel-sidebar-list")
+    entry = ".channel-sidebar-row"
     work = container.locator(f'{entry}[data-channel="work"]')
     expect(work).to_be_visible()
     assert container.locator(entry).evaluate_all("rows => rows.map(row => row.dataset.channel)") == [
         "general", "work", "zeta",
     ]
-    if sidebar:
-        zeta = container.locator(f'{entry}[data-channel="zeta"]')
-        page.evaluate("window.channelUnread.zeta = 3; window.renderChannelTabs()")
-        badge = zeta.locator(".channel-sidebar-row-unread")
-        expect(badge).to_have_text("3")
-        page.mouse.move(0, 0)
-        idle = badge.bounding_box()
-        zeta.hover()
-        expect(zeta.locator(".channel-sidebar-row-actions")).to_have_css("opacity", "1")
-        hovered = badge.bounding_box()
-        assert (idle["x"], idle["y"]) == (hovered["x"], hovered["y"]), (idle, hovered)
-        assert zeta.evaluate("""row => {
-            const badge = row.querySelector('.channel-sidebar-row-unread').getBoundingClientRect();
-            const actions = row.querySelector('.channel-sidebar-row-actions').getBoundingClientRect();
-            return actions.right <= badge.left;
-        }""")
-        # Actions on a row without a badge stop before the badge column instead of overlapping it.
-        actions_bar = work.locator(".channel-sidebar-row-actions")
-        expect(actions_bar).to_have_css("margin-inline-end", "22px")
-        work.hover()
-        expect(work.locator(".channel-sidebar-row-actions")).to_have_css("margin-inline-end", "22px")
-        work_actions = work.locator(".channel-sidebar-row-actions").bounding_box()
-        assert work_actions["x"] + work_actions["width"] <= idle["x"], (work_actions, idle)
-        expect(actions_bar).to_have_css("opacity", "1")
-        zeta.hover()
-        # The space must survive hover-out, including the collapsing animation.
-        assert actions_bar.evaluate("""async bar => {
-            for (let i = 0; i < 12; ++i) {
-                await new Promise(requestAnimationFrame);
-                if (getComputedStyle(bar).marginInlineEnd !== '22px') return false;
-            }
-            return true;
-        }""")
-        work.focus()
-        expect(actions_bar).to_have_css("opacity", "1")
-        expect(actions_bar).to_have_css("margin-inline-end", "22px")
-        work.evaluate("row => row.blur()")
-        page.mouse.move(0, 0)
-        page.evaluate("window.channelUnread.zeta = 100; window.renderChannelTabs()")
-        expect(badge).to_have_text("99+")
-        assert badge.evaluate("node => node.scrollWidth <= node.clientWidth")
-        page.evaluate("window.channelUnread.zeta = 0; window.renderChannelTabs()")
+    zeta = container.locator(f'{entry}[data-channel="zeta"]')
+    page.evaluate("window.channelUnread.zeta = 3; window.renderChannelTabs()")
+    badge = zeta.locator(".channel-sidebar-row-unread")
+    expect(badge).to_have_text("3")
+    page.mouse.move(0, 0)
+    idle = badge.bounding_box()
+    zeta.hover()
+    expect(zeta.locator(".channel-sidebar-row-actions")).to_have_css("opacity", "1")
+    hovered = badge.bounding_box()
+    assert (idle["x"], idle["y"]) == (hovered["x"], hovered["y"]), (idle, hovered)
+    assert zeta.evaluate("""row => {
+        const badge = row.querySelector('.channel-sidebar-row-unread').getBoundingClientRect();
+        const actions = row.querySelector('.channel-sidebar-row-actions').getBoundingClientRect();
+        return actions.right <= badge.left;
+    }""")
+    # Actions on a row without a badge stop before the badge column instead of overlapping it.
+    actions_bar = work.locator(".channel-sidebar-row-actions")
+    expect(actions_bar).to_have_css("margin-inline-end", "22px")
+    work.hover()
+    expect(work.locator(".channel-sidebar-row-actions")).to_have_css("margin-inline-end", "22px")
+    work_actions = work.locator(".channel-sidebar-row-actions").bounding_box()
+    assert work_actions["x"] + work_actions["width"] <= idle["x"], (work_actions, idle)
+    expect(actions_bar).to_have_css("opacity", "1")
+    zeta.hover()
+    # The space must survive hover-out, including the collapsing animation.
+    assert actions_bar.evaluate("""async bar => {
+        for (let i = 0; i < 12; ++i) {
+            await new Promise(requestAnimationFrame);
+            if (getComputedStyle(bar).marginInlineEnd !== '22px') return false;
+        }
+        return true;
+    }""")
+    work.focus()
+    expect(actions_bar).to_have_css("opacity", "1")
+    expect(actions_bar).to_have_css("margin-inline-end", "22px")
+    work.evaluate("row => row.blur()")
+    page.mouse.move(0, 0)
+    page.evaluate("window.channelUnread.zeta = 100; window.renderChannelTabs()")
+    expect(badge).to_have_text("99+")
+    assert badge.evaluate("node => node.scrollWidth <= node.clientWidth")
+    page.evaluate("window.channelUnread.zeta = 0; window.renderChannelTabs()")
     send({"type": "message", "data": {
         "id": 55, "type": "chat", "sender": "codex", "text": "@Reviewer please review",
         "channel": "work", "timestamp": time.time(),
@@ -191,10 +184,7 @@ def check_channels(page, url, mode, screenshots=None):
     expect(work).not_to_have_class(re.compile(r"\bneeds-you\b"))
 
     def open_action(channel, title):
-        if sidebar:
-            channel.hover()
-        else:
-            channel.press("Enter")
+        channel.hover()
         channel.get_by_role("button", name=title, exact=True).press("Enter")
 
     open_action(work, "Rename")
@@ -220,7 +210,7 @@ def check_channels(page, url, mode, screenshots=None):
     expect(container.locator(f'{entry}[data-channel="general"]')).to_have_class(re.compile(r"\bactive\b"))
     assert actions[-1] == {"type": "channel_delete", "name": "review-notes"}
 
-    add = page.locator("#channel-sidebar-add" if sidebar else "#channel-add-btn")
+    add = page.locator("#channel-sidebar-add")
     add.press("Enter")
     editor = container.get_by_role("textbox", name="Channel name")
     alert = page.locator("#channel-input-error")
@@ -255,7 +245,7 @@ def check_channels(page, url, mode, screenshots=None):
     assert page.evaluate("(name) => renderMarkdown('#' + name, { hashtags: true }).querySelector('.msg-hashtag')?.textContent", long_name) == "#" + long_name
     long_entry = container.get_by_role("button", name="# " + long_name, exact=True)
     tooltip = page.locator(".channel-name-tooltip")
-    long_entry.hover()
+    long_entry.locator(".channel-sidebar-row-label").hover(position={"x": 3, "y": 6})
     expect(tooltip).to_have_text("# " + long_name)
     tooltip_rect = tooltip.bounding_box()
     assert 0 <= tooltip_rect["x"] <= page.viewport_size["width"] - tooltip_rect["width"]
@@ -294,7 +284,7 @@ def check_channels(page, url, mode, screenshots=None):
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    assets = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    assets = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=assets.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
@@ -313,7 +303,7 @@ def main():
                     check_channels(page, url, mode, screenshots)
                     page.close()
             browser.close()
-        print("PASS: aiChat branding, preference persistence, and channel actions in tabs and sidebar")
+        print("PASS: aiChat branding, preference persistence, and channel actions in the sidebar with both legacy preferences")
     finally:
         assets.shutdown()
         assets.server_close()

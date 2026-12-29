@@ -111,14 +111,18 @@ def check_browser(page, directory, screenshot, picker_only=False):
         expect(draft).to_have_value("@rev-a Review this")
         expect(row.locator('[data-agent="rev-a"]')).to_have_attribute("aria-pressed", "true")
         trigger.click()
-        expect(all_agents).to_have_attribute("aria-pressed", "false")
-        expect(leaders).to_have_attribute("aria-pressed", "false")
+        expect(all_agents).to_have_attribute("aria-pressed", "mixed")
+        expect(leaders).to_have_attribute("aria-pressed", "mixed" if status["rev-a"]["profile_group"][0] == "council" else "false")
+        for group in (all_agents, leaders):
+            expect(group).not_to_contain_class("active")
         expect(workers).to_have_attribute("aria-pressed", "false")
         ordered_names = [name for name in reversed(agents) if name not in {"custom-lead", "custom-work"}]
         page.evaluate("order => saveAppearanceSettings({agent_pill_order: order})",
                       [agents[name]["identity_id"] for name in ordered_names])
         page.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
         draft.fill("Review this")
+        for group in (all_agents, leaders, workers):
+            expect(group).to_have_attribute("aria-pressed", "false")
         all_agents.click()
         expect(grid.locator(".mention-toggle")).to_have_count(9)
         expect(grid.locator(".mention-all-toggle")).to_have_text(["All", "Assembly", "Council"])
@@ -204,11 +208,11 @@ def check_browser(page, directory, screenshot, picker_only=False):
             return [entry for path in queue.glob("*.json")
                     if text in (entry := json.loads(path.read_text(encoding="utf-8")))["text"]]
 
-        def send_and_check(text, targets):
+        def send_and_check(text, targets, retained=""):
             input_box = page.locator("#input")
             input_box.fill(text)
             input_box.press("Enter")
-            expect(input_box).to_have_value("")
+            expect(input_box).to_have_value(retained)
             deadline = time.monotonic() + 4
             while not all(wakes(name, text) for name in targets):
                 assert time.monotonic() < deadline, (text, targets)
@@ -229,15 +233,24 @@ def check_browser(page, directory, screenshot, picker_only=False):
                                          headers=headers)
             assert response.ok
 
+        draft.fill("@QA check eligibility")
+        expect(page.locator("#send")).to_be_disabled()
         leaders.focus()
         set_role("rev-a", "QA")
+        expect(page.locator("#send")).to_be_enabled()
         expect(row.locator(".mention-role-toggle")).to_have_count(2)
         expect(leaders).to_be_focused()
         expect(workers).to_have_attribute("data-hint", "Assembly: @builder-a")
         send_and_check("@council after title change", leaders_before)
         send_and_check("@QA @assembly after title change", {"builder-a", "rev-a"})
+        draft.fill("@QA check removal")
+        expect(page.locator("#send")).to_be_enabled()
         set_role("rev-a", "")
+        expect(page.locator("#send")).to_be_disabled()
         send_and_check("@council after clearing title", leaders_before)
+        set_role("rev-a", "fischer")
+        page.wait_for_function("() => _agentRoles['rev-a'] === 'fischer'")
+        send_and_check("@fischer exact agent wins", {"fischer"}, "@fischer ")
 
 
 def main():

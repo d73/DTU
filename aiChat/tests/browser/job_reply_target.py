@@ -4,17 +4,12 @@ import argparse
 import os
 import re
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
+from side_panels import FixtureServer, QuietHandler
 from voice_typing import SPEECH_API, speech
-
-
-class JobBrowserServer(ThreadingHTTPServer):
-    # Chromium fetches the page's classic scripts and modules concurrently.
-    request_queue_size = 32
 
 
 def check_reply_target(page, url, screenshot):
@@ -49,12 +44,12 @@ def check_reply_target(page, url, screenshot):
         page.goto(url, wait_until="domcontentloaded")
     assert detail_imports
     page.evaluate("""() => {
-        agentConfig = {
+        applyAgentConfig({
             claude: {label: 'Claude', color: '#da7756'},
             c1: {label: 'c1', color: '#60a5fa'},
             agy: {label: 'Agy', color: '#34d399'},
             unavailable: {label: 'Unavailable', state: 'pending'}
-        };
+        });
         Hub.emit('jobs', {data: [{id: 42, title: 'Review', status: 'open', messages: [],
             assignment: {assignee_identity_id: 'c1-id', assignee_name: 'c1'}}]});
     }""")
@@ -93,59 +88,61 @@ def check_reply_target(page, url, screenshot):
     )
     expect(thread.locator('[data-msg-id="6"] .mention')).to_have_count(0)
 
-    pill = page.locator("#job-reply-target-btn")
-    composer = page.locator(".job-message-box")
-    draft = composer.locator("textarea")
-    menu = page.locator("#job-mention-menu")
-    expect(pill).to_contain_text("none")
-    expect(composer.locator("#job-reply-target-btn")).to_be_visible()
-    assert page.locator("#job-reply-target-clear").count() == 0
+    composer = page.locator("#chat-composer")
+    draft = composer.locator("#input")
+    menu = page.locator("#mention-menu")
+    expect(draft).to_have_value("")
+    expect(composer.locator("#recipient-trigger")).to_be_visible()
+    expect(composer.locator('[data-agent][aria-pressed="true"]')).to_have_count(0)
+    expect(page.locator("#job-reply-target-clear")).to_have_count(0)
     draft.fill("@c1 first line\nsecond line")
     draft.press("Escape")
     expect(draft).to_have_value("")
     expect(draft).to_be_focused()
-    expect(page.locator("#job-send")).to_be_disabled()
+    expect(page.locator("#send")).to_be_disabled()
     draft.fill("Please review the changes.")
-    expect(page.locator("#job-send")).to_be_disabled()
+    expect(page.locator("#send")).to_be_disabled()
     draft.press("Enter")
     assert not sent
-    pill_bounds = pill.bounding_box()
-    draft_bounds = draft.bounding_box()
-    assert abs(pill_bounds["y"] - draft_bounds["y"]) <= 4
-    assert draft_bounds["x"] >= pill_bounds["x"] + pill_bounds["width"]
-
-    offset = 30
-    pill.click(position={"x": offset, "y": 9})
+    trigger = composer.locator("#recipient-trigger")
+    trigger_box, draft_box = trigger.bounding_box(), draft.bounding_box()
+    assert trigger_box["x"] + trigger_box["width"] <= draft_box["x"]
+    assert trigger_box["y"] < draft_box["y"] + draft_box["height"]
+    draft.press("Home")
+    page.keyboard.insert_text("@")
     expect(menu).to_be_visible()
-    expect(pill).to_have_attribute("aria-expanded", "true")
-    pill_bounds = pill.bounding_box()
-    bounds = menu.bounding_box()
-    assert abs(bounds["x"] - pill_bounds["x"] - offset) <= 2
-    assert abs(bounds["y"] + bounds["height"] - pill_bounds["y"] + 4) <= 2
-    assert bounds["width"] <= 224
-    assert menu.get_by_role("option").all_text_contents() == ["Agy", "c1", "Claude"]
-    menu.press("ArrowDown")
-    menu.press("Enter")
-    expect(pill).to_contain_text("c1")
+    expect(draft).to_have_attribute("aria-controls", "mention-menu")
+    bounds, area = menu.bounding_box(), composer.bounding_box()
+    assert area["x"] <= bounds["x"] <= area["x"] + area["width"] - bounds["width"]
+    assert bounds["y"] + bounds["height"] <= draft_box["y"]
+    expect(menu.get_by_role("option")).to_have_text(["all", "Agy", "c1", "Claude"])
+    draft.press("ArrowDown")
+    draft.press("ArrowDown")
+    selected = menu.get_by_role("option", name="c1", exact=True)
+    expect(selected).to_have_attribute("aria-selected", "true")
+    expect(draft).to_have_attribute("aria-activedescendant", selected.get_attribute("id"))
+    if screenshot:
+        page.screenshot(path=screenshot)
+    draft.press("Enter")
     expect(draft).to_have_value("@c1 Please review the changes.")
     expect(draft).to_be_focused()
+    expect(composer.locator('[data-agent="c1"]')).to_have_attribute("aria-pressed", "true")
     assert not sent
-
-    pill.press("ArrowDown")
-    expect(menu.get_by_role("option", name="c1")).to_have_attribute("aria-selected", "true")
-    if screenshot:
-        panel = page.locator("#jobs-panel").bounding_box()
-        top = menu.bounding_box()["y"] - 12
-        page.screenshot(path=screenshot, clip={
-            "x": panel["x"], "y": top, "width": panel["width"], "height": panel["y"] + panel["height"] - top,
-        })
-    menu.press("Escape")
+    draft.press("Home")
+    draft.press("ArrowRight")
+    draft.press("ArrowRight")
+    draft.press("ArrowRight")
+    draft.press("Backspace")
+    expect(menu).to_be_visible()
+    draft.press("Escape")
     expect(menu).to_be_hidden()
-    expect(pill).to_be_focused()
-    expect(pill).to_contain_text("c1")
-    expect(draft).to_have_value("@c1 Please review the changes.")
-    pill.click()
+    expect(draft).to_be_focused()
+    expect(draft).to_have_value("")
+    draft.fill("Please review the changes.")
+    draft.press("Home")
+    page.keyboard.insert_text("@cl")
     menu.get_by_role("option", name="Claude").click()
+    expect(draft).to_have_value("@claude Please review the changes.")
     draft.press("Enter")
     expect(draft).to_have_value("")
     assert sent == ["@claude Please review the changes."]
@@ -154,16 +151,17 @@ def check_reply_target(page, url, screenshot):
     expect(menu.get_by_role("option", name="c1")).to_be_visible()
     menu.get_by_role("option", name="c1").click()
     expect(draft).to_have_value("Review @c1 ")
-    expect(pill).to_contain_text("Claude")
+    expect(composer.locator('[data-agent="c1"]')).to_have_attribute("aria-pressed", "true")
     assert len(sent) == 1
 
     page.set_viewport_size({"width": 520, "height": 660})
-    pill.click()
-    panel_bounds = page.locator("#jobs-panel").bounding_box()
+    draft.fill("@")
+    expect(menu).to_be_visible()
+    panel_bounds = composer.bounding_box()
     bounds = menu.bounding_box()
     assert bounds["x"] >= panel_bounds["x"]
     assert bounds["x"] + bounds["width"] <= panel_bounds["x"] + panel_bounds["width"]
-    draft.click()
+    draft.press("Escape")
     expect(menu).to_be_hidden()
     check_escape_shortcut(page)
     assert not errors, errors
@@ -175,23 +173,25 @@ def check_escape_shortcut(page):
     jobs_list = page.locator("#jobs-list")
     job_row = jobs_list.locator('.job-card[data-id="42"] .job-open')
     other_row = jobs_list.locator('.job-card[data-id="43"] .job-open')
-    draft = conversation.get_by_role("textbox", name="Job message")
-    back = conversation.get_by_role("button", name="Back to Jobs")
-    recipient = conversation.locator("#job-reply-target-btn")
-    picker = conversation.locator("#job-mention-menu")
-    expect(back).to_have_attribute("data-hint", "Back to Jobs (Esc)")
+    draft = page.locator("#input")
+    back = conversation.locator(".jobs-back-btn")
+    picker = page.locator("#mention-menu")
+    expect(back).to_have_attribute("data-hint", "Back to #general (Esc)")
     expect(back.locator("kbd")).to_have_count(0)
 
     draft.fill("  @c1 Draft for Job #42\nSecond line  ")
-    recipient.click()
+    page.keyboard.insert_text("@")
     expect(picker).to_be_visible()
     page.keyboard.press("Escape")
     expect(picker).to_be_hidden()
     expect(conversation).to_be_visible()
-    expect(recipient).to_be_focused()
+    expect(draft).to_be_focused()
+    expect(draft).to_have_value("")
+    draft.fill("  @c1 Draft for Job #42\nSecond line  ")
+    back.focus()
     page.keyboard.press("Escape")
     expect(conversation).to_be_hidden()
-    expect(job_row).to_be_focused()
+    expect(page.locator('.sidebar-job-open[data-job-id="42"]')).to_be_focused()
 
     page.evaluate("""() => Hub.emit('job', {action: 'create',
         data: {id: 43, title: 'Other Job', status: 'open', messages: []}})""")
@@ -199,7 +199,7 @@ def check_escape_shortcut(page):
     expect(draft).to_have_value("")
     draft.fill("Draft for Job #43")
     back.click()
-    expect(other_row).to_be_focused()
+    expect(page.locator('.sidebar-job-open[data-job-id="43"]')).to_be_focused()
     job_row.press("Enter")
     expect(draft).to_have_value("  @c1 Draft for Job #42\nSecond line  ")
 
@@ -263,7 +263,7 @@ def check_escape_shortcut(page):
     page.keyboard.press("Escape")
     expect(conversation).to_be_hidden()
     expect(job_row).to_have_count(0)
-    expect(jobs_list).to_be_focused()
+    expect(page.locator('.sidebar-job-open[data-job-id="42"]')).to_be_focused()
 
 
 def check_assignment_pills(page, url):
@@ -295,8 +295,8 @@ def check_assignment_pills(page, url):
     page.route("**/api/**", api)
     page.goto(url)
     page.evaluate("""() => {
-        agentConfig = { c2: {label: 'Build worker'}, c1: {label: 'Review worker'},
-            prime: {label: 'Prime'}, claude: {label: 'Claude'} };
+        applyAgentConfig({ c2: {label: 'Build worker'}, c1: {label: 'Review worker'},
+            prime: {label: 'Prime'}, claude: {label: 'Claude'} });
         Hub.emit('jobs', {data: [
             {id: 42, title: 'Both pills', status: 'done', messages: [],
                 assignee: 'c2', waiting_on: 'c1', lifecycle: {core_id: 'core.active'}},
@@ -310,9 +310,9 @@ def check_assignment_pills(page, url):
     assigned = row.get_by_role("button", name="Assigned: Build worker")
     waiting = row.get_by_role("button", name="Waiting on: Review worker")
     plain = row.locator(".job-open")
-    composer = page.get_by_role("textbox", name="Job message")
-    back = page.get_by_role("button", name="Back to Jobs")
-    recipient = page.locator("#job-reply-target-name")
+    composer = page.locator("#input")
+    back = page.locator(".jobs-back-btn")
+    recipient = page.locator('#mention-toggles [aria-pressed="true"][data-agent]')
     preview = page.locator("#job-attachments .attachment-preview")
     expect(other_row.get_by_text("Waiting on: Derek")).to_be_visible()
     expect(other_row.get_by_text("Waiting for worker")).to_be_visible()
@@ -321,8 +321,10 @@ def check_assignment_pills(page, url):
     assigned.hover()
     expect(page.locator(".app-hint")).to_contain_text("Open Job and mention c2")
     row.locator(".job-status-dot").click()
-    expect(composer).to_have_value("@prime start this job")
-    expect(recipient).to_have_text("Prime")
+    expect(page.locator(".job-msg-text")).to_have_text("Previous reply")
+    expect(composer).to_have_value("")
+    expect(recipient).to_have_count(0)
+    expect(page.locator('#mention-toggles [data-agent="prime"]')).to_have_text("Prime")
     assert opened == [42]
     composer.click()
     composer.fill("Please check with @claude.\nSecond line.")
@@ -333,13 +335,13 @@ def check_assignment_pills(page, url):
     assigned.click()
     expect(composer).to_be_focused()
     expect(composer).to_have_value("@c2 Please check with @claude.\nSecond line.")
-    expect(recipient).to_have_text("Build worker")
+    expect(recipient.filter(has_text="Build worker")).to_have_count(1)
     expect(preview).to_have_count(1)
     assert opened == [42, 42]
 
     back.click()
-    expect(plain).to_be_focused()
-    page.keyboard.press("Tab")
+    expect(page.locator('.sidebar-job-open[data-job-id="42"]')).to_be_focused()
+    plain.press("Tab")
     expect(assigned).to_be_focused()
     expect(page.locator(".app-hint")).to_contain_text("Open Job and mention c2")
     page.keyboard.press("Enter")
@@ -358,7 +360,7 @@ def check_assignment_pills(page, url):
     waiting.press("Space")
     expect(composer).to_be_focused()
     expect(composer).to_have_value("@c1 Hi. Please check with @claude.\nSecond line.")
-    expect(recipient).to_have_text("Review worker")
+    expect(recipient.filter(has_text="Review worker")).to_have_count(1)
     expect(preview).to_contain_text("notes.txt")
     assert opened == [42, 42, 42, 43, 42]
     assert not sent
@@ -417,7 +419,7 @@ def check_thread_actions(page, url):
     page.route("**/api/**", api)
     page.goto(url)
     page.evaluate("""job => {
-        agentConfig = {c1: {label: 'Worker One'}};
+        applyAgentConfig({c1: {label: 'Worker One'}});
         Hub.emit('jobs', {data: [job]});
     }""", job)
     page.locator("#jobs-toggle").click()
@@ -431,7 +433,8 @@ def check_thread_actions(page, url):
     }""")
     held_history[0].fulfill(json=history)
     expect(page.locator(".job-msg-text")).to_have_text(["Live during load"])
-    expect(page.locator("#job-reply-target-name")).to_have_text("Worker One")
+    expect(page.locator('#mention-toggles [data-agent="c1"]')).to_have_text("Worker One")
+    expect(page.locator("#input")).to_have_value("")
 
     snooze = page.get_by_role("button", name="Snooze watchdog")
     snooze.press("Enter")
@@ -475,7 +478,7 @@ def check_job_voice_typing(page, url):
     page.route("**/api/**", api)
     page.goto(url)
     page.evaluate("""() => {
-        agentConfig = {c1: {label: 'Worker'}};
+        applyAgentConfig({c1: {label: 'Worker'}});
         Hub.emit('jobs', {data: [
             {id: 42, title: 'First voice Job', status: 'open', messages: []},
             {id: 43, title: 'Second voice Job', status: 'open', messages: []}
@@ -485,9 +488,9 @@ def check_job_voice_typing(page, url):
     conversation = page.locator("#jobs-conversation-view")
     channel_draft = page.locator("#input")
     channel_mic = page.locator("#mic")
-    draft = conversation.get_by_role("textbox", name="Job message")
-    job_mic = conversation.get_by_role("button", name=re.compile("Voice typing", re.IGNORECASE))
-    back = conversation.get_by_role("button", name="Back to Jobs")
+    draft = page.locator("#input")
+    job_mic = page.get_by_role("button", name=re.compile("Voice typing", re.IGNORECASE))
+    back = conversation.locator(".jobs-back-btn")
     first_job = page.get_by_role("button", name="Job #42: First voice Job", exact=True)
     second_job = page.get_by_role("button", name="Job #43: Second voice Job", exact=True)
 
@@ -498,20 +501,19 @@ def check_job_voice_typing(page, url):
 
     panel_toggle.click()
     first_job.click()
+    expect(job_mic).to_have_attribute("aria-pressed", "false")
     draft.fill("@c1 First draft")
     expect(job_mic).to_be_visible(timeout=3000)
     expect(job_mic).to_have_attribute("data-hint", "Voice typing (local speech-to-text)")
     job_mic.click()
     expect(job_mic).to_have_attribute("data-hint", "Stop voice typing")
     expect(draft).to_be_focused()
-    expect(channel_mic).to_have_attribute("aria-pressed", "false")
     expect(job_mic).to_have_attribute("aria-pressed", "true")
     first_run = page.evaluate("speech.runs.length - 1")
     speech(page, "first speech")
     expect(draft).to_have_value("@c1 First draft first speech")
-    expect(channel_draft).to_have_value("Channel draft channel speech")
-
     back.click()
+    expect(channel_draft).to_have_value("Channel draft channel speech")
     second_job.click()
     draft.fill("Second draft")
     expect(job_mic).to_have_attribute("aria-pressed", "false")
@@ -521,17 +523,15 @@ def check_job_voice_typing(page, url):
     speech(page, "late from first Job", index=first_run)
     page.evaluate("index => speech.runs[index].end()", first_run)
     expect(draft).to_have_value("Second draft")
-    expect(channel_draft).to_have_value("Channel draft channel speech")
     expect(job_mic).to_have_attribute("aria-pressed", "true")
     assert page.evaluate("speech.runs.length") == run_count
     speech(page, "second speech")
     expect(draft).to_have_value("Second draft second speech")
 
-    page.locator("#inbox-toggle").click()
+    back.click()
     speech(page, "late while hidden")
-    panel_toggle.click()
-    if second_job.is_visible():
-        second_job.click()
+    expect(channel_draft).to_have_value("Channel draft channel speech")
+    second_job.click()
     expect(job_mic).to_have_attribute("aria-pressed", "false")
     expect(draft).to_have_value("Second draft second speech")
     back.click()
@@ -541,9 +541,15 @@ def check_job_voice_typing(page, url):
     expect(draft).to_have_value("")
     assert sent == [(42, "@c1 First draft first speech")]
 
+    back.click()
     channel_mic.click()
     speech(page, "more channel speech")
     expect(channel_draft).to_have_value("Channel draft channel speech more channel speech")
+    first_job.click()
+    # The empty history fixture now has a remembered recipient, but no old dictation.
+    expect(draft).to_have_value("@c1 start this job")
+    expect(draft).to_have_class(re.compile("job-starter-prefill"))
+    draft.click()
     expect(draft).to_have_value("")
     assert not errors, errors
 
@@ -558,15 +564,15 @@ def check_recipient_color_override(page, url):
     ))
     page.goto(url)
     page.evaluate("""() => {
-        agentConfig = {codex: {label: 'Codex', color: '#10a37f'}, agy: {label: 'Agy', color: '#00bfa5'}};
         colorOverrides = {codex: '#ff00aa'};
+        applyAgentConfig({codex: {label: 'Codex', color: '#10a37f'}, agy: {label: 'Agy', color: '#00bfa5'}});
         Hub.emit('jobs', {data: [{id: 42, title: 'Colors', status: 'open', messages: []}]});
     }""")
     page.locator("#jobs-toggle").click()
     page.get_by_role("button", name="Job #42: Colors", exact=True).click()
-    pill = page.locator("#job-reply-target-btn")
-    menu = page.locator("#job-mention-menu")
-    pill.click()
+    pill = page.locator('#mention-toggles [data-agent="codex"]')
+    menu = page.locator("#mention-menu")
+    page.locator("#input").fill("@")
     expect(menu.get_by_role("option", name="Codex", exact=True).locator(".mention-dot")).to_have_css(
         "background-color", "rgb(255, 0, 170)")
     expect(menu.get_by_role("option", name="Agy", exact=True).locator(".mention-dot")).to_have_css(
@@ -596,7 +602,7 @@ def check_recipient_colors(page, url, screenshot_dir):
     ))
     page.goto(url)
     page.evaluate("""agents => {
-        agentConfig = agents;
+        applyAgentConfig(agents);
         Hub.emit('jobs', {data: [
             {id: 42, title: 'Colors', status: 'open', messages: []},
             {id: 43, title: 'No recipient', status: 'open', messages: []}
@@ -605,11 +611,9 @@ def check_recipient_colors(page, url, screenshot_dir):
     page.locator("#jobs-toggle").click()
     page.get_by_role("button", name="Job #42: Colors", exact=True).click()
 
-    composer = page.locator(".job-message-box")
-    pill = composer.locator("#job-reply-target-btn")
-    dot = pill.locator(".job-reply-target-dot")
-    prefix = pill.locator(".job-reply-target-prefix")
-    menu = page.locator("#job-mention-menu")
+    composer = page.locator("#chat-composer")
+    draft = composer.locator("#input")
+    menu = page.locator("#mention-menu")
     if screenshot_dir:
         screenshot_dir.mkdir(parents=True, exist_ok=True)
 
@@ -624,60 +628,55 @@ def check_recipient_colors(page, url, screenshot_dir):
         }""", [property_name, value])
         expect(element).to_have_css(property_name, expected)
 
-    for name, agent in [*agents.items(), ("none", {"label": "none"})]:
+    for name, agent in agents.items():
         label = agent["label"]
-        if name == "none":
-            page.get_by_role("button", name="Back to Jobs").click()
-            page.get_by_role("button", name="Job #43: No recipient", exact=True).click()
-        else:
-            pill.click()
-            menu.get_by_role("option", name=label, exact=True).click()
-        expect(pill.locator(".job-reply-target-name")).to_have_text(label)
-        expect(pill).to_have_attribute("aria-expanded", "false")
-        tooltip = "Choose reply target" if name == "none" else f"Choose reply target (currently {label})"
-        expect(pill).to_have_attribute("data-hint", tooltip)
         color = agent.get("color", "var(--accent)")
-        assert pill.evaluate("(element) => element.style.getPropertyValue('--agent-color')") == agent.get("color", "")
-        assert_css(pill, "color", "var(--text)")
-        assert_css(prefix, "color", "color-mix(in srgb, var(--text) 72%, var(--text-dim))")
-        if name == "none":
-            expect(dot).to_be_hidden()
-        else:
-            assert_css(dot, "background-color", color)
-
+        draft.fill("@")
+        option = menu.get_by_role("option", name=label, exact=True)
+        expect(option).to_be_visible()
+        assert_css(option.locator(".mention-dot"), "background-color", color)
+        assert_css(option.locator(".mention-name"), "color", "var(--text)")
+        option.click()
+        expect(menu).to_be_hidden()
+        expect(draft).to_have_value(f"@{name} ")
+        pill = composer.locator(f'#mention-toggles [data-agent="{name}"]')
+        expect(pill).to_have_text(label)
+        expect(pill).to_have_accessible_name(label)
+        expect(pill).to_have_attribute("aria-pressed", "true")
+        expect(pill).to_have_attribute("title", "@" + name)
+        assert pill.evaluate("el => el.style.getPropertyValue('--agent-color')") == agent.get("color", "")
         page.mouse.move(0, 0)
         for state in ("rest", "hover", "focus"):
             if state == "hover":
                 pill.hover()
             elif state == "focus":
                 page.mouse.move(0, 0)
-                pill.press("ArrowDown")
-                expect(menu).to_be_visible()
-                menu.press("Escape")
-                expect(menu).to_be_hidden()
+                pill.focus()
+                pill.press("Shift+Tab")
+                page.keyboard.press("Tab")
                 expect(pill).to_be_focused()
-                assert_css(pill, "outline-color", f"color-mix(in srgb, {color} 85%, #fff)")
-                expect(pill).to_have_css("outline-width", "2px")
-                expect(pill).to_have_css("outline-offset", "2px")
-
-            if name == "none":
-                border = "color-mix(in srgb, var(--text-dim) 40%, var(--border))"
-                fill = "color-mix(in srgb, var(--text-dim) 8%, var(--white-02))"
-            else:
-                border_amount, fill_amount = (72, 26) if state == "hover" else (55, 18)
-                border = f"color-mix(in srgb, {color} {border_amount}%, var(--border))"
-                fill = f"color-mix(in srgb, {color} {fill_amount}%, var(--bg-input))"
-            assert_css(pill, "border-top-color", border)
-            assert_css(pill, "background-color", fill)
+                expect(pill).not_to_have_css("outline-style", "none")
+                assert pill.evaluate("el => parseFloat(getComputedStyle(el).outlineWidth) > 0")
+            assert_css(pill, "border-top-color", color)
+            assert_css(pill, "color", color)
+            assert_css(pill, "background-color", f"color-mix(in srgb, {color} 20%, transparent)")
             if screenshot_dir:
-                bounds = composer.bounding_box()
-                bounds["width"] = min(bounds["width"], 205)
-                page.screenshot(path=screenshot_dir / f"{name}-{state}.png", clip=bounds)
+                composer.screenshot(path=screenshot_dir / f"{name}-{state}.png")
 
-    composer.get_by_role("textbox").press("Tab")
-    expected = page.evaluate("() => getJobRecipientOptions()[0]")
-    expect(pill.locator(".job-reply-target-name")).to_have_text(expected["label"])
-    assert_css(dot, "background-color", expected["color"])
+    page.locator(".jobs-back-btn").click()
+    page.get_by_role("button", name="Job #43: No recipient", exact=True).click()
+    expect(draft).to_have_value("")
+    expect(composer.locator('[data-agent][aria-pressed="true"]')).to_have_count(0)
+    expect(page.locator("#send")).to_be_disabled()
+    idle = composer.locator('[data-agent="agy"]')
+    assert_css(idle, "background-color", "var(--bg-subtle)")
+    assert_css(idle, "border-top-color", agents["agy"]["color"])
+    assert_css(idle, "color", agents["agy"]["color"])
+    draft.fill("@agy")
+    draft.press("Tab")
+    expect(draft).to_have_value("@agy ")
+    expect(idle).to_have_attribute("aria-pressed", "true")
+    assert_css(idle, "border-top-color", agents["agy"]["color"])
     assert not errors, errors
 
 
@@ -741,7 +740,7 @@ def check_job_message_toolbar(page, url, screenshots):
     page.route("**/api/**", api)
     page.goto(url, wait_until="domcontentloaded")
     page.evaluate("""jobs => {
-        agentConfig = {claude: {label: 'Claude'}};
+        applyAgentConfig({claude: {label: 'Claude'}});
         appendMessage({id: 0, sender: 'user', text: 'Channel message', channel: 'general'});
         appendMessage({id: 1, sender: 'user', text: 'Channel decision', type: 'decision',
             channel: 'general', metadata: {choices: ['Accept', 'Dismiss']}});
@@ -756,15 +755,16 @@ def check_job_message_toolbar(page, url, screenshots):
     assert page.evaluate("toolbarClipboard") == ["Channel message"]
 
     page.locator("#jobs-toggle").click()
-    panel = page.locator("#jobs-panel")
+    board = page.locator("#jobs-panel")
+    panel = page.locator("#main-job-view")
     back = panel.locator(".jobs-back-btn")
-    first = panel.get_by_role("button", name="Job #42: First thread", exact=True)
-    second = panel.get_by_role("button", name="Job #43: Second thread", exact=True)
+    first = board.get_by_role("button", name="Job #42: First thread", exact=True)
+    second = board.get_by_role("button", name="Job #43: Second thread", exact=True)
     row = panel.locator('.job-msg[data-msg-id="0"]')
     suggestion = panel.locator(".job-suggestion")
     channel = page.locator('.message[data-id="0"]')
     channel_decision = page.locator('.message[data-id="1"] .decision-choice')
-    composer = panel.locator("#jobs-conv-input-text")
+    composer = page.locator("#input")
     actions = row.get_by_role("group", name="Message actions")
     copy = actions.get_by_role("button", name="Copy message")
     reply = actions.get_by_role("button", name="Reply")
@@ -802,7 +802,7 @@ def check_job_message_toolbar(page, url, screenshots):
     reply.click()
     assert not errors, errors
     expect(composer).to_be_focused()
-    preview = panel.locator(".job-message-reply")
+    preview = page.locator("#chat-composer .job-message-reply")
     expect(preview).to_have_text("Replying to claude: First message×")
     expect(page.locator("#reply-preview")).to_be_hidden()
     capture("reply-preview")
@@ -820,13 +820,13 @@ def check_job_message_toolbar(page, url, screenshots):
     row.hover()
     reply.click()
     composer.fill("@claude Sent from this Job")
-    panel.locator("#job-send").click()
-    expect(panel.locator(".job-reply-error")).to_have_text("Cannot reply: original message is unavailable.")
+    page.locator("#send").click()
+    expect(page.locator("#chat-composer .job-reply-error")).to_have_text("Cannot reply: original message is unavailable.")
     expect(composer).to_have_value("@claude Sent from this Job")
     expect(preview).to_be_visible()
     with page.expect_request(lambda request:
             request.method == "POST" and request.url.endswith("/api/jobs/42/messages")) as sent:
-        panel.locator("#job-send").click()
+        page.locator("#send").click()
     assert sent.value.post_data_json["text"] == "@claude Sent from this Job"
     assert sent.value.post_data_json["reply_to"] == 0
     assert sent.value.post_data_json["reply_job_uid"] == "first-job"
@@ -865,7 +865,7 @@ def check_job_message_toolbar(page, url, screenshots):
     expect(row).to_contain_text("Second message")
     with page.expect_response(lambda response: response.request.method == "DELETE") as response:
         pending_delete.pop().fulfill(json={"ok": True, "job_id": 42, "message_id": 0})
-    response.value.finished()
+    assert response.value.json() == {"ok": True, "job_id": 42, "message_id": 0}
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     expect(row).to_be_visible()
     expect(row).not_to_have_class(re.compile(r"\bjob-msg-removing\b"))
@@ -881,7 +881,7 @@ def main():
     parser.add_argument("--toolbar-screenshots", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    server = JobBrowserServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:

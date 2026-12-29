@@ -107,7 +107,7 @@ def main():
                     body=marked, content_type="application/javascript",
                 ))
                 page.goto(url)
-                page.locator("#channel-tabs").get_by_role("button", name="#system, read-only").click()
+                page.locator("#channel-sidebar-list").get_by_role("button", name="#system, read-only").click()
                 expect(page.locator(".system-event-outcome").filter(has_text=LONG_OUTCOME)).to_be_visible()
                 for width in (1080, 360):
                     for theme in ("light", "dark"):

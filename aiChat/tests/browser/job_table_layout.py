@@ -39,13 +39,13 @@ def check(page, url, screenshots, before):
     }""")
     page.locator("#jobs-toggle").click()
     page.evaluate("openJobFromBreadcrumb(254)")
-    panel = page.locator("#jobs-panel")
+    panel = page.locator("#main-job-view")
     table = panel.locator(".job-msg-text table")
     expect(table.get_by_role("cell", name="Verification", exact=True)).to_be_visible()
     page.evaluate("document.fonts.ready.then(() => true)")
 
     for width in (260, 315, 340, 580):
-        panel.evaluate("(el, width) => el.style.setProperty('--panel-size', width + 'px')", width)
+        panel.evaluate("(el, width) => Object.assign(el.style, {flex: 'none', width: width + 'px'})", width)
         expect(panel).to_have_css("width", f"{width}px")
         geometry = table.evaluate("""table => {
             const viewport = table.closest('#jobs-conv-messages');

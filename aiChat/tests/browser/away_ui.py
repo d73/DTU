@@ -23,6 +23,7 @@ def toolbar_fits(page, narrow):
         const title = box('.header-left');
         const banner = box('#away-banner');
         const pills = box('#agent-status');
+        const firstPill = box('#agent-status .status-pill');
         const toolbar = box('#header-toolbar');
         const controls = [...document.querySelectorAll('#header-toolbar > button')];
         return controls.length === 8 && controls.every(button => {
@@ -30,7 +31,7 @@ def toolbar_fits(page, narrow):
             return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
         }) && (narrow
             ? title.bottom <= banner.top && banner.bottom <= pills.top + 14 && pills.bottom - 14 <= toolbar.top
-            : title.right <= banner.left && banner.right <= pills.left && pills.right <= toolbar.left);
+            : title.right <= banner.left && banner.right <= firstPill.left && pills.right <= toolbar.left);
     }""", narrow)
 
 
@@ -209,7 +210,7 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
         minutes.press("Tab")
         expect(idle_status).to_have_text("Active")
         expect(other_minutes).to_have_value("1441")
-        first.get_by_role("button", name="Close settings").click()
+        first.locator("#inbox-toggle").click()
         moon.click()
         expect(other_moon).to_have_attribute("aria-pressed", "true")
         assert banner.evaluate("el => getComputedStyle(el).color") != dark

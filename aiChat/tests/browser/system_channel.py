@@ -5,7 +5,6 @@ import json
 import re
 from datetime import UTC, datetime
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -13,7 +12,7 @@ from time import time
 
 from chat_timeline import message, send
 from playwright.sync_api import expect, sync_playwright
-from side_panels import QuietHandler
+from side_panels import FixtureServer, QuietHandler
 
 
 def activity(msg_id, category, action, text, **links):
@@ -113,24 +112,25 @@ def verify(page, url, marked):
                 send(socket, "history_earlier", channel="system", has_more=False, messages=[earlier])
 
         socket.on_message(handle)
+        send(socket, "agents", data={"tester": {"label": "Tester", "color": "#123456"}})
         send(socket, "settings", data=settings)
         send(socket, "history", messages=initial)
         send(socket, "history_complete", has_more={"system": True})
 
     page.route_web_socket(re.compile(r"/ws\?"), connect)
     page.goto(url)
+    assert not errors, errors
     topbar = page.locator("#channel-tabs")
     sidebar = page.locator("#channel-sidebar-list")
-    system = topbar.get_by_role("button", name="#system, read-only")
+    system = sidebar.get_by_role("button", name="#system, read-only")
     expect(system).to_be_visible()
     expect(page.locator("#message-8")).to_be_visible()
-    for surface in (topbar, sidebar):
-        order = surface.locator("button[data-channel]").evaluate_all("nodes => nodes.map(el => el.dataset.channel)")
-        assert order == ["general", "system", "ops", "zeta"], order
-        expect(surface.locator('[data-channel="system"] + .system-channel-divider')).to_have_count(1)
-        expect(surface.locator('[data-channel="system"] .system-lock svg')).to_have_count(1)
-        expect(surface.locator('[data-channel="system"].needs-you, [data-channel="system"] button')).to_have_count(0)
-    expect(system.locator(".system-lock + .channel-tab-label")).to_be_visible()
+    order = sidebar.locator("button[data-channel]").evaluate_all("nodes => nodes.map(el => el.dataset.channel)")
+    assert order == ["general", "system", "ops", "zeta"], order
+    expect(sidebar.locator('[data-channel="system"] + .system-channel-divider')).to_have_count(1)
+    expect(sidebar.locator('[data-channel="system"] .system-lock svg')).to_have_count(1)
+    expect(sidebar.locator('[data-channel="system"].needs-you, [data-channel="system"] button')).to_have_count(0)
+    expect(system.locator(".system-lock + .channel-sidebar-row-label")).to_be_visible()
 
     system.focus()
     page.keyboard.press("Enter")
@@ -173,7 +173,7 @@ def verify(page, url, marked):
     job_link.press("Enter")
     assert page.evaluate("window.openedSystemJob") == 42
 
-    page.evaluate("window.setChannelSidebarMode('sidebar')")
+    expect(page.locator("#channel-sidebar")).to_be_visible()
     page.set_viewport_size({"width": 390, "height": 680})
     expect(sidebar.get_by_role("button", name="#system, read-only")).to_be_visible()
     expect(topbar).to_be_hidden()
@@ -194,14 +194,14 @@ def verify(page, url, marked):
     expect(page.locator("#message-0")).to_have_class(re.compile(r"\bhighlight\b"))
     editor = page.get_by_role("textbox", name="Message", exact=True)
     expect(editor).to_be_visible()
-    editor.fill("Ordinary channel still sends")
+    editor.fill("@all Ordinary channel still sends")
     editor.press("Enter")
     page.wait_for_function("document.getElementById('input').value === ''")
     assert any(frame["type"] == "message" and frame["channel"] == "ops" for frame in frames)
     assert not any(frame["type"] == "message" and frame["channel"] == "system" for frame in frames)
     verify_sidebar_lock(page, sidebar)
     assert not errors, errors
-    print("PASS: top tabs, sidebar lock at 220px and 140px, read-only activity, filters, paging, and ordinary posting")
+    print("PASS: permanent sidebar, sidebar lock at 220px and 140px, read-only activity, filters, paging, and ordinary posting")
 
 
 def verify_registration_groups(page, url, marked):
@@ -343,7 +343,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     marked = (root / "tests/fixtures/marked-12.0.2.min.js").read_bytes()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with TemporaryDirectory(prefix="system-channel-", dir=args.scratch) as profile, sync_playwright() as pw:

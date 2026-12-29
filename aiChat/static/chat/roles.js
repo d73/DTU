@@ -90,14 +90,14 @@ async function appendConfiguredRoleChips(container, agentName, close) {
             headers: window.sessionHeaders(),
         });
         if (!response.ok) throw new Error('Could not load agent role');
-        const { title, worker_subtypes = [], verified_worker_subtype: grant, registration_identity: identity } = await response.json();
+        const { title, actual_role, worker_subtypes = [], verified_worker_subtype: grant, registration_identity: identity } = await response.json();
         registrationIdentity = identity;
         workerSubtypes = worker_subtypes;
         verifiedWorkerSubtype = grant;
         if (!container.isConnected) return;
         const workerSubtype = title?.toLowerCase();
         const awaitingGrant = workerSubtypes.includes(workerSubtype) && workerSubtype !== grant;
-        const activeChip = awaitingGrant ? null : chips.get(title);
+        const activeChip = awaitingGrant ? null : (chips.get(actual_role) || chips.get(title));
         if (awaitingGrant && chips.has(title)) chips.get(title).dataset.hint = 'Click to verify worker subtype';
         if (activeChip) {
             activeChip.classList.add('active');

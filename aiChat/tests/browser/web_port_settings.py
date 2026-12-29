@@ -106,7 +106,7 @@ def check(browser, root, screenshots):
         expect(field).to_be_editable()
         expect(view_field).to_have_js_property("readOnly", True)
         expect(server_section.locator("label")).to_have_text([
-            "Server name", "Port number", "Loop guard", "Rule refresh", "History load count", "Chat history",
+            "Server name", "Port number", "Loop guard", "Rule refresh", "Quota auto-handoff", "History load count", "Chat history",
         ])
         expect(server_section.locator("#web-port-pending")).to_be_hidden()
         expect(server_section.locator("#web-port-help")).to_contain_text(f"Running on {active}.")
@@ -133,7 +133,7 @@ def check(browser, root, screenshots):
         new_url = f"http://127.0.0.1:{next_port}/"
         expect(server_section.locator("#web-port-new-url")).to_have_text(new_url)
         server_section.get_by_role("button", name="Copy new URL").press("Enter")
-        expect(server_section.get_by_role("status")).to_have_text("Copied")
+        expect(server_section.locator("#web-port-status[role=status]")).to_have_text("Copied")
         assert first.evaluate("navigator.clipboard.readText()") == new_url
 
         second.locator('[data-section="appearance"] summary').click()

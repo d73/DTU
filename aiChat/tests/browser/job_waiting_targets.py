@@ -83,6 +83,7 @@ def check_waiting(page, theme, panel_width, screenshots):
         Hub.emit('jobs', {data: jobs});
     }""", {"theme": theme, "jobs": jobs})
     expect(page.locator("#jobs-panel")).to_have_js_property("inert", True)
+    expect(page.locator(".jobs-back-btn")).to_have_css("display", "grid")
     page.locator("#jobs-toggle").click()
     panel = page.locator("#jobs-panel")
     panel.evaluate("(panel, width) => panel.style.setProperty('--panel-size', width)", f"{panel_width}px")
@@ -94,23 +95,31 @@ def check_waiting(page, theme, panel_width, screenshots):
     card = panel.get_by_role("button", name="Job #10: Waiting Job")
     capture("1-jobs-list")
     card.click()
-    back = panel.get_by_role("button", name="Back to Jobs")
+    board = panel
+    panel = page.locator("#main-job-view")
+    back = panel.locator(".jobs-back-btn")
+    expect(back).to_have_accessible_name("Back to #general")
     expect(back).to_be_focused()
-    expect(back).to_have_text("")
-    expect(back).to_have_attribute("data-hint", "Back to Jobs (Esc)")
+    expect(back).to_have_text("#general")
+    expect(back).to_have_attribute("data-hint", "Back to #general (Esc)")
     expect(back).to_have_attribute("aria-keyshortcuts", "Escape")
     expect(panel.locator("#job-detail-id")).to_have_text("#10")
     expect(panel.locator("#job-detail-status")).to_have_class("job-status-dot done")
-    expect(panel.get_by_role("link", name="#general")).to_be_visible()
+    expect(panel.locator("#main-job-return")).to_be_visible()
+    expect(panel.locator("#job-detail-channel")).to_be_hidden()
     header = panel.locator(".jobs-conv-header").bounding_box()
-    close = panel.get_by_role("button", name="Close Jobs").bounding_box()
-    assert 0 <= header["x"] + header["width"] - close["x"] - close["width"] <= 16
+    close = panel.locator("#job-detail-state").bounding_box()
+    assert header["x"] <= close["x"] <= header["x"] + header["width"] - close["width"]
     capture("2-active-job")
     title = panel.locator("#jobs-conv-title")
     arrow = back.bounding_box()
     assert arrow["x"] < panel.locator("#job-detail-status").bounding_box()["x"]
     assert abs(arrow["y"] + arrow["height"] / 2 - close["y"] - close["height"] / 2) < 1
-    assert title.bounding_box()["y"] >= arrow["y"] + arrow["height"]
+    title_box = title.bounding_box()
+    if header["width"] >= 640:
+        assert title_box["x"] >= close["x"] + close["width"]
+    else:
+        assert title_box["y"] >= arrow["y"] + arrow["height"]
     assert title.evaluate("el => el.parentElement.childElementCount === 1")
     title.press("Enter")
     expect(title.get_by_role("textbox")).to_be_focused()
@@ -118,20 +127,25 @@ def check_waiting(page, theme, panel_width, screenshots):
     expect(title).to_have_text("Waiting Job")
 
     state = panel.locator("#job-detail-state")
-    channel = panel.locator("#job-detail-channel")
-    expect(channel).to_have_attribute("data-hint", channel.inner_text())
+    channel = panel.locator("#main-job-return")
+    expect(back).to_have_attribute("data-hint", f"Back to {channel.inner_text()} (Esc)")
     original = channel.inner_text()
-    channel.evaluate("node => node.textContent = '#' + 'long-channel'.repeat(10)")
+    channel.evaluate("node => {node.textContent = '#' + 'long-channel'.repeat(10); refreshJobAttention()}")
+    expect(back).to_have_accessible_name("Back to #" + "long-channel" * 10)
+    expect(back).to_have_js_property("tabIndex", 0)
     label, pill = channel.bounding_box(), state.bounding_box()
-    assert label["x"] + label["width"] <= pill["x"] < close["x"] - pill["width"]
-    assert abs(pill["y"] + pill["height"] / 2 - close["y"] - close["height"] / 2) < 1
-    channel.evaluate("(node, text) => node.textContent = text", original)
+    assert label["x"] + label["width"] <= header["x"] + header["width"] + 1, (label, header, pill, back.bounding_box())
+    assert label["x"] + label["width"] <= pill["x"] or label["y"] + label["height"] <= pill["y"]
+    assert channel.evaluate("el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'")
+    assert pill["y"] >= close["y"] - 1
+    channel.evaluate("(node, text) => {node.textContent = text; refreshJobAttention()}", original)
     state.press("ArrowDown")
     state_list = panel.get_by_role("listbox", name="State")
     expect(state_list.get_by_role("option")).to_have_text(["To Do", "Active", "Closed"])
     expect(state_list.get_by_role("option", name="Active")).to_be_focused()
     menu = state_list.bounding_box()
-    assert header["x"] <= menu["x"] and menu["x"] + menu["width"] <= header["x"] + header["width"]
+    header = panel.locator(".jobs-conv-header").bounding_box()
+    assert header["x"] <= menu["x"] and menu["x"] + menu["width"] <= header["x"] + header["width"], (menu, header)
     capture("3-state-dropdown")
     page.keyboard.press("Escape")
     expect(state).to_be_focused()
@@ -178,8 +192,8 @@ def check_waiting(page, theme, panel_width, screenshots):
     assert requests[:2] == [{"wait_target": {"kind": "job", "job_id": 11}}] * 2
 
     back.click()
-    expect(card).to_be_focused()
-    card_link = panel.locator('.job-card[data-id="10"]').get_by_role("link", name="Waiting on Job #11")
+    expect(page.locator('.sidebar-job-open[data-job-id="10"]')).to_be_focused()
+    card_link = board.locator('.job-card[data-id="10"]').get_by_role("link", name="Waiting on Job #11")
     card_link.hover()
     expect(page.locator(".job-card-tooltip")).to_contain_text("Clears when completed.")
     card_link.click()
@@ -259,8 +273,8 @@ def check_waiting(page, theme, panel_width, screenshots):
     assert requests[-1] == {"status": "archived"}
 
     back.click()
-    panel.locator('.jobs-group-header[data-status="archived"].collapsed').click()
-    panel.get_by_role("button", name="Job #12: Previously completed").click()
+    board.locator('.jobs-group-header[data-status="archived"].collapsed').click()
+    board.get_by_role("button", name="Job #12: Previously completed").click()
     expect(back).to_be_focused()
     expect(state).to_have_text("Closed")
     expect(toggle).to_be_disabled()

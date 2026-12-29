@@ -134,6 +134,8 @@ def check_callers(page, url, screenshot_dir, label, baseline_marked=None):
     expect(rows.nth(5).locator(".mention, .message-header-recipients")).to_have_count(0)
     expect(rows.nth(7).locator(".job-msg-text strong")).to_have_text("Proof")
     screenshot("job", detail)
+    page.locator(".jobs-back-btn").click()
+    expect(chat).to_be_visible()
 
     send(sockets[0], "agents", data={"c1": {**agents["c1"], "color": "#d7b7f2"}})
     expect(chat.locator(".mention")).to_have_css("color", "rgb(215, 183, 242)")

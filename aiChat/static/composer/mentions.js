@@ -9,11 +9,21 @@ export function draftRecipients(text) {
     return { targets, prompt: prompt.trim() };
 }
 
-export function hasRecipient(text, members, groups = new Map()) {
+// Compile once per roster change. Display labels can include spaces or punctuation.
+export function roleMatcher(names) {
+    if (!names.size) return null;
+    const alternatives = [...names].map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return new RegExp('(?<![\\p{L}\\p{N}_])@(?:' + alternatives.join('|') + ')(?![\\p{L}\\p{N}_-])', 'iu');
+}
+
+// Eligibility only. The server resolves collisions and online recipients.
+export function hasRecipient(text, members, groups = new Map(), rolePattern = null) {
+    if (!members.length) return false;
     const { targets } = draftRecipients(text);
-    return members.length > 0 && (targets.has('all') || targets.has('both') ||
+    return targets.has('all') || targets.has('both') ||
         members.some(name => targets.has(name.toLowerCase())) ||
-        [...targets].some(name => groups.get(name)?.members.length));
+        [...targets].some(name => groups.get(name)?.members.length) ||
+        Boolean(rolePattern?.test(text.replace(/(`+)[\s\S]*?\1/g, ' ')));
 }
 
 export function editRecipients(text, changes) {
@@ -54,6 +64,8 @@ export function renameRecipients(text, currentName) {
 
 export function createMentions({ state, orderedAgentEntries, updateSendButton }) {
     let roles = {};
+    let rolePattern;
+    let statusRoles = {};
     let groups = new Map();
     let open;
     const input = () => document.getElementById('input');
@@ -166,7 +178,8 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
         pill.textContent = cfg.label || name;
         pill.setAttribute('aria-label', pill.textContent);
         pill.title = '@' + name;
-        pill.style.setProperty('--agent-color', state.colorOverrides[name] || cfg.color);
+        const color = state.colorOverrides[name] || cfg.color;
+        if (color) pill.style.setProperty('--agent-color', color);
         bindPress(pill, () => selectReplyTarget(name), () => {
             change(new Map([[name, !draftRecipients(input().value).targets.has(name)]]));
         });
@@ -241,23 +254,30 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
 
     function buildMentionToggles() {
         const previous = open;
-        const focus = document.activeElement;
+        const focus = row().contains(document.activeElement) ? document.activeElement : null;
         close();
         groups = new Map();
+        const roleNames = new Set();
         const all = { label: 'All', members: [] };
         row().replaceChildren();
         for (const [name, cfg] of orderedAgentEntries()) {
             if (cfg.state === 'pending') continue;
             if (!all.members.length) groups.set(null, all);
             all.members.push(name);
+            for (const [alias, label] of statusRoles[name] || []) {
+                roleNames.add(alias);
+                roleNames.add(label.toLowerCase());
+            }
             const pill = agentButton(name, cfg);
             row().append(pill);
             if (focus?.dataset?.agent === name) pill.focus();
             const [alias, label] = roles[name] || [];
             if (!alias) continue;
+            roleNames.add(label);
             if (!groups.has(alias)) groups.set(alias, { label, members: [] });
             groups.get(alias).members.push(name);
         }
+        rolePattern = roleMatcher(roleNames);
         trigger.disabled = !all.members.length;
         const orderedGroups = [...groups].sort(([, a], [, b]) =>
             a === all ? -1 : b === all ? 1 : a.label.localeCompare(b.label));
@@ -291,9 +311,14 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
     }
 
     function updateMentionRoles(status) {
+        const nextRoles = Object.fromEntries(Object.entries(status)
+            .filter(([, info]) => info?.mention_roles?.length)
+            .map(([name, info]) => [name, info.mention_roles]));
         const next = Object.fromEntries(Object.entries(status).filter(([, info]) => info?.profile_group)
             .map(([name, info]) => [name, info.profile_group]));
-        if (JSON.stringify(next) === JSON.stringify(roles)) return;
+        if (JSON.stringify(next) === JSON.stringify(roles) &&
+            JSON.stringify(nextRoles) === JSON.stringify(statusRoles)) return;
+        statusRoles = nextRoles;
         roles = next;
         buildMentionToggles();
     }
@@ -314,7 +339,7 @@ export function createMentions({ state, orderedAgentEntries, updateSendButton })
     }
 
     return { draftRecipients, sync,
-        addressed: text => hasRecipient(text, groups.get(null)?.members || [], groups), reconcileNames, switchChannel, afterSend,
+        addressed: text => hasRecipient(text, groups.get(null)?.members || [], groups, rolePattern), reconcileNames, switchChannel, afterSend,
         isRetained: () => !!retained && input().value === retained,
         selectReplyTarget, buildMentionToggles, updateMentionRoles };
 }

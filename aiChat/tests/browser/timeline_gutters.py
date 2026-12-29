@@ -51,7 +51,7 @@ def verify(page, url, width, screenshots, before):
     expect(page.locator("#message-2.self")).to_be_visible()
     expect(page.locator("#message-4.self")).to_be_visible()
     if width == 1440:
-        page.get_by_role("button", name="Jobs", exact=True).click()
+        page.locator("#jobs-toggle").click()
         expect(page.locator("#jobs-panel")).to_have_css("width", "400px")
         expect(page.locator("#channel-sidebar")).to_be_visible()
         page.wait_for_function("""() => Math.abs(document.querySelector('#timeline').getBoundingClientRect().right
@@ -59,6 +59,7 @@ def verify(page, url, width, screenshots, before):
     page.evaluate("document.fonts.ready.then(() => true)")
     timeline.evaluate("pane => pane.scrollTo({top: 0, behavior: 'instant'})")
 
+    margins = []
     for msg_id in (1, 2):
         gutters = page.locator(f"#message-{msg_id}").evaluate("""row => {
             const pane = row.closest('#timeline');
@@ -70,14 +71,20 @@ def verify(page, url, width, screenshots, before):
         }""")
         print(f"{width}px message {msg_id}: left {gutters[0]:.1f}px, right {gutters[1]:.1f}px", flush=True)
         if not before:
-            assert all(abs(gutter - 14) <= 1 for gutter in gutters), (width, msg_id, gutters)
-            assert abs(gutters[0] - gutters[1]) <= 1, (width, msg_id, gutters)
+            margins.append(gutters)
+            assert min(gutters) >= 4 and max(gutters) >= (100 if width == 1440 else 80), (width, msg_id, gutters)
+    if not before:
+        assert abs(margins[0][0] - 4) <= 1 and abs(margins[1][1] - 40) <= 1, margins
+        assert abs(margins[0][1] - margins[1][0]) <= 1, margins
 
     for long_id, short_id in ((1, 3), (2, 4)):
         long = page.locator(f"#message-{long_id} .chat-bubble")
         short = page.locator(f"#message-{short_id} .chat-bubble")
-        expect(short).to_have_css("min-width", "200px")
-        assert 200 <= short.bounding_box()["width"] < long.bounding_box()["width"] * 0.65
+        expect(short).to_have_css("min-width", "min(200px, 100% - 36px)" if short_id == 3 else "min(200px, 100%)")
+        if width == 1440:
+            assert 200 <= short.bounding_box()["width"] < long.bounding_box()["width"] * 0.65
+        else:
+            assert 0 < short.bounding_box()["width"] <= long.bounding_box()["width"] <= timeline.bounding_box()["width"]
 
     if screenshots:
         state = "before" if before else "after"
@@ -100,10 +107,27 @@ def verify(page, url, width, screenshots, before):
             else:
                 assert strip_box["x"] >= content_box["x"] + content_box["width"]
 
+    page.evaluate("scrollToBottom()")
+    for msg_id in range(5, 40):
+        send(socket, "message", data=message(msg_id, f"Timeline filler {msg_id}", **agent))
+    expect(page.locator("#message-39")).to_be_attached()
+    page.wait_for_function("""() => {
+        const pane = document.querySelector('#timeline');
+        return pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1;
+    }""")
+    # During panel transitions _preserveScroll corrects the position every frame.
+    page.wait_for_function("""() => {
+        const pane = document.querySelector('#timeline');
+        if (pane.scrollTop === 0 && !window.autoScroll) return true;
+        pane.scrollTo({top: 0, behavior: 'instant'});
+        return false;
+    }""")
     for msg_id in (1, 2):
         bubble = page.locator(f"#message-{msg_id} .chat-bubble")
-        bubble.hover()
+        # Bring the toolbar itself into view, even if a long bubble spans the viewport.
         actions = bubble.locator(".bubble-actions")
+        actions.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+        bubble.hover()
         expect(actions).to_have_css("opacity", "1")
         assert actions.evaluate("""toolbar => {
             const pane = toolbar.closest('#timeline');
@@ -115,13 +139,13 @@ def verify(page, url, width, screenshots, before):
                     const box = button.getBoundingClientRect();
                     return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
                 });
-        }"""), (width, msg_id)
+        }"""), (width, msg_id, timeline.bounding_box(), actions.bounding_box(), bubble.bounding_box())
 
-    for msg_id in range(5, 40):
-        send(socket, "message", data=message(msg_id, f"Timeline filler {msg_id}", **agent))
-    expect(page.locator("#message-39")).to_be_attached()
     timeline.evaluate("pane => pane.scrollTo({top: 0, behavior: 'instant'})")
-    anchor = page.get_by_role("button", name="Jump to latest")
+    page.wait_for_function("!window.autoScroll")
+    send(socket, "message", data=message(40, "Unread below", **agent))
+    anchor = page.locator("#scroll-anchor")
+    expect(anchor).to_have_accessible_name("Jump to latest")
     expect(anchor).to_be_visible()
     assert anchor.evaluate("""button => {
         const bounds = button.getBoundingClientRect();
