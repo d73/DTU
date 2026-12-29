@@ -168,6 +168,7 @@ def check(page, url):
             !== getComputedStyle(el).backgroundColor""")
 
     # The side-panel opener temporarily disables smooth scrolling while preserving the timeline position.
+    page.evaluate("document.fonts.ready.then(() => true)")
     page.wait_for_function("document.getElementById('timeline').style.scrollBehavior === ''")
     main_jump = page.locator("#scroll-anchor")
     for extra in (1, 0, -1):
@@ -179,9 +180,14 @@ def check(page, url):
             check_arrow(main_jump)
         else:
             expect(main_jump).to_be_hidden()
-    page.locator("#timeline").evaluate("""timeline => {
+    # A pending layout correction can overwrite the initial scroll. Require
+    # the exact offset to survive two frames before appending the unread row.
+    page.wait_for_function("""async () => {
+        const timeline = document.getElementById('timeline');
         window.keepTimelinePosition();
         timeline.scrollTo({ top: 240, behavior: 'instant' });
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return timeline.scrollTop === 240 && !window.autoScroll;
     }""")
     page.wait_for_function("!window.autoScroll && document.getElementById('timeline').scrollTop === 240")
     expect(page.locator("#scroll-anchor")).to_be_visible()
