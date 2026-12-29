@@ -1,6 +1,7 @@
 """Report early failures even when the browser window could not be opened."""
 import ctypes
 import os
+import re
 import sys
 from textwrap import wrap
 
@@ -19,9 +20,16 @@ def format_error(headline, *details):
             if len(indent + line) <= MAX_ERROR_LINE:
                 lines.append(indent + line)
             else:
-                lines.extend(wrap(line, width=MAX_ERROR_LINE, initial_indent=indent,
-                                  subsequent_indent="\t", break_on_hyphens=False, drop_whitespace=False,
-                                  expand_tabs=False, replace_whitespace=False))
+                # Keep filename:line:column together when a long directory would split it.
+                location = re.match(r"^(.+?[\\/])([^\\/]+:\d+:\d+:)(?=\s|$)", line)
+                parts = (line,)
+                if location and len(indent) + location.end() > MAX_ERROR_LINE:
+                    parts = (location[1], line[location.start(2):])
+                for part in parts:
+                    lines.extend(wrap(part, width=MAX_ERROR_LINE, initial_indent=indent,
+                                      subsequent_indent="\t", break_on_hyphens=False, drop_whitespace=False,
+                                      expand_tabs=False, replace_whitespace=False))
+                    indent = "\t"
     return "\n".join(lines)
 
 

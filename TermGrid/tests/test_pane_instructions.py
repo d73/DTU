@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from backend import launch_entry, pane_instructions
+from backend.error_report import MAX_ERROR_LINE, format_error
 from backend.layout_config import LayoutConfigError, load_layout
 from tests._test_paths import ROOT, TEMP
 
@@ -228,6 +229,17 @@ class PaneInstructionTests(unittest.TestCase):
         self.assertEqual(second, paths[1].read_bytes())
         self.assertFalse((self.temp / "Deneb").exists())
         self.assertEqual(sources, {name: (self.masters / name).read_bytes() for name in sources})
+
+    def test_error_wrap_keeps_source_location_intact(self):
+        location = "GEMINI.md:2:3:"
+        for separator in ("\\", "/"):
+            for length in (MAX_ERROR_LINE - 6, MAX_ERROR_LINE * 2 - 8):
+                with self.subTest(separator=separator, length=length):
+                    detail = "x" * length + separator + location + " unknown job title reference"
+                    lines = format_error("Configuration failed:", detail).splitlines()[1:]
+                    self.assertIn(location, "\n".join(lines))
+                    self.assertEqual("".join(line.removeprefix("\t") for line in lines), detail)
+                    self.assertTrue(all(line.startswith("\t") and len(line) <= MAX_ERROR_LINE for line in lines))
 
     def test_job_title_errors_are_located_and_abort_before_writes_or_backups(self):
         protected = self.temp / "First" / "AGENTS.md"
