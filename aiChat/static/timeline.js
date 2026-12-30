@@ -832,9 +832,14 @@ window.createChatTimeline = function createChatTimeline({
             if (event.deltaY < 0) state.autoScroll = false;
         }, { passive: true });
 
+        let previousTop = timeline.scrollTop;
         timeline.addEventListener('scroll', () => {
-            const distFromBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
-            state.autoScroll = distFromBottom < 60;
+            const top = timeline.scrollTop;
+            const distFromBottom = timeline.scrollHeight - top - timeline.clientHeight;
+            // A burst can move the bottom before our own scroll event arrives.
+            // Keep following during downward motion, but respect a scroll away.
+            state.autoScroll = distFromBottom < 60 || (state.autoScroll && top >= previousTop);
+            previousTop = top;
 
             if (state.autoScroll) {
                 unreadCount = 0;

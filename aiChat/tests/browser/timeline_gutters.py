@@ -107,13 +107,22 @@ def verify(page, url, width, screenshots, before):
             else:
                 assert strip_box["x"] >= content_box["x"] + content_box["width"]
 
-    page.evaluate("scrollToBottom()")
-    for msg_id in range(5, 40):
+    # Grow the timeline again before the bottom scroll event is delivered.
+    assert page.evaluate("""messages => {
+        const pane = document.querySelector('#timeline');
+        for (const msg of messages.slice(0, -2)) appendMessage(msg, {history: true});
+        scrollToBottom(true);
+        for (const msg of messages.slice(-2)) appendMessage(msg, {history: true});
+        if (pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 60) return false;
+        pane.dispatchEvent(new Event('scroll'));
+        return window.autoScroll;
+    }""", [message(i, f"Timeline filler {i}", **agent) for i in range(5, 20)])
+    for msg_id in range(20, 55):
         send(socket, "message", data=message(msg_id, f"Timeline filler {msg_id}", **agent))
-    expect(page.locator("#message-39")).to_be_attached()
+    expect(page.locator("#message-54")).to_be_attached()
     page.wait_for_function("""() => {
         const pane = document.querySelector('#timeline');
-        return pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1;
+        return window.autoScroll && pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1;
     }""")
     # During panel transitions _preserveScroll corrects the position every frame.
     page.wait_for_function("""() => {
@@ -143,7 +152,7 @@ def verify(page, url, width, screenshots, before):
 
     timeline.evaluate("pane => pane.scrollTo({top: 0, behavior: 'instant'})")
     page.wait_for_function("!window.autoScroll")
-    send(socket, "message", data=message(40, "Unread below", **agent))
+    send(socket, "message", data=message(55, "Unread below", **agent))
     anchor = page.locator("#scroll-anchor")
     expect(anchor).to_have_accessible_name("Jump to latest")
     expect(anchor).to_be_visible()
