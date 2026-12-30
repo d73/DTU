@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import agent_pill_order
 from agent_pill_order import free_ports, post, server
+from aichat.jobs.wake_queue import read_spooled_trigger
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 
 
@@ -208,7 +209,7 @@ def check_browser(page, directory, screenshot, picker_only=False):
             for name, agent in agents.items():
                 queue = data / "identity_triggers" / agent["identity_id"]
                 counts[name] = sum(
-                    text in json.loads(path.read_text(encoding="utf-8"))["text"]
+                    text in json.loads(read_spooled_trigger(path))["text"]
                     for path in queue.glob("*.json")
                 )
             return counts
