@@ -68,11 +68,33 @@ def _claim_wake(path, payload):
         path.unlink()
 
 
+def read_spooled_trigger(path: Path) -> str:
+    """Allow an atomic rename handle to coexist with this read on Windows."""
+    if os.name != "nt":
+        return path.read_text(encoding="utf-8")
+
+    import _winapi
+    import msvcrt
+
+    def open_shared(name, flags):
+        # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE. CreateFile
+        # maps missing files and directories to FileNotFoundError (2 and 3).
+        handle = _winapi.CreateFile(name, _winapi.GENERIC_READ, 7, 0, _winapi.OPEN_EXISTING, 0, 0)
+        try:
+            return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        except BaseException:
+            _winapi.CloseHandle(handle)
+            raise
+
+    with open(path, "rb", opener=open_shared) as stream:
+        return stream.read().decode("utf-8")
+
+
 def _take_spooled_trigger(queue: Path, default_kind: str | None = None, *, allowed=lambda _entry: True, managed=False, direct_only=False) -> str | None:
     paths = iter(sorted(queue.glob("*.json")))
     for path in paths:
         try:
-            payload = path.read_text(encoding="utf-8")
+            payload = read_spooled_trigger(path)
             if direct_only and "human_message_id" not in json.loads(payload):
                 continue
             if not allowed(payload):
@@ -102,7 +124,7 @@ def _take_spooled_trigger(queue: Path, default_kind: str | None = None, *, allow
                 if other.name.startswith(_RETAINED_WAKE_PREFIXES):
                     continue
                 try:
-                    other_payload = other.read_text(encoding="utf-8")
+                    other_payload = read_spooled_trigger(other)
                     if managed and "human_message_id" in json.loads(other_payload):
                         continue
                     if _wake_key(other_payload, default_kind) == key:
