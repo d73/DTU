@@ -454,6 +454,8 @@ def check_font_scale(page, url, screenshots):
             "type": "settings", "data": {"theme_mode": theme, "font_size": 32},
             "typography_request_id": last["typography_request_id"],
         }))
+        # Consume the font acknowledgement before its theme can race the next setting.
+        page.wait_for_function("!pendingAppearanceSettings.has('font_size')")
 
     page.set_viewport_size({"width": 360, "height": 740})
     expect(appearance).to_be_visible()
