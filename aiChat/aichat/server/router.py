@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 
 from aichat.common.mention_text import without_code
 from aichat.common.profile_groups import active_groups
@@ -118,7 +119,7 @@ class Router:
             if not matches or matches[0].start() != 0 or matches[-1].end() != len(text):
                 return [], False
             if any(not text[previous.end():current.start()].isspace()
-                   for previous, current in zip(matches, matches[1:])):
+                   for previous, current in pairwise(matches)):
                 return [], False
         for match in matches:
             name = match.group(1).lower()
