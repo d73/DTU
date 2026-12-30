@@ -57,7 +57,7 @@ class ManagedQuota(QuotaEndpoint):
                 return
             # Replay pauses to reconcile a restarted aiChat server. A first
             # report can precede the wrapper's authenticated heartbeat.
-            try:
+            try:  # noqa: SIM105 - Only a direct timeout ends this wait normally.
                 await asyncio.wait_for(self.changed.wait(), 10 if acknowledged else 2)
             except TimeoutError:
                 pass

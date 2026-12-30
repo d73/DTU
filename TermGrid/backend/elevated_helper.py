@@ -120,7 +120,7 @@ def run(address, parent_pid, bootstrap_exe, bootstrap_script, package_path=''):
             except (OSError, EOFError, RuntimeError):
                 pass
     except Exception as exc:
-        try:
+        try:  # noqa: SIM105 - Keep grouped failures intact during error reporting.
             emit({'type': 'error', 'message': str(exc)[:500]})
         except (OSError, EOFError):
             pass

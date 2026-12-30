@@ -22,7 +22,7 @@ def provision(root, parent):
         with tempfile.TemporaryDirectory(dir=parent) as staging:
             candidate = Path(staging) / "aiChat"
             initialize(candidate, root.parent / "aiChat")
-            try:
+            try:  # noqa: SIM105 - Ignore only a direct collision during provisioning.
                 candidate.rename(home)
             except FileExistsError:
                 pass  # Another picker finished provisioning first.

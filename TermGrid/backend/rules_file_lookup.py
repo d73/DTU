@@ -55,7 +55,7 @@ def main(argv=None):
             args.output.write_text(result, encoding="utf-8")
     except (OSError, ValueError, RuntimeError) as exc:
         if args.output is not None:
-            try:
+            try:  # noqa: SIM105 - Do not split exception groups while reporting lookup errors.
                 args.output.write_text(str(exc), encoding="utf-8")
             except OSError:
                 pass

@@ -169,7 +169,7 @@ class ElevatedProcess:
         self._finished.wait()
     def close(self, force=False):
         if not self._finished.is_set():
-            try:
+            try:  # noqa: SIM105 - Keep grouped failures intact during shutdown.
                 self._send({'type': 'stop'})
             except (OSError, EOFError):
                 pass

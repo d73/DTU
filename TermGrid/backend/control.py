@@ -158,7 +158,7 @@ class ServiceStartupEvents:
 
     def _post(self, record):
         if self.queue is not None:
-            try:
+            try:  # noqa: SIM105 - Drop a record only on a direct Full error.
                 self.queue.put_nowait(record)
             except Full:
                 pass

@@ -84,7 +84,7 @@ class ShutdownProgress:
     def close(self):
         if self.child:
             child, self.child = self.child, None
-            try:
+            try:  # noqa: SIM105 - Preserve grouped errors when closing stdin.
                 child.stdin.close()
             except OSError:
                 pass
