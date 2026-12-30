@@ -4,8 +4,8 @@ import argparse
 import os
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
+from _support.profile import close_profile, profile_directory
 from agent_pill_order import free_ports, server
 from playwright.sync_api import expect, sync_playwright
 from side_panel_restore import mock_markdown
@@ -26,7 +26,7 @@ def browser_profile(chromium, directory):
     try:
         yield context
     finally:
-        context.close()
+        close_profile(context)
 
 
 def open_room(page, url, errors):
@@ -195,7 +195,7 @@ def main():
     parser.add_argument("--work-dir", type=Path)
     parser.add_argument("--screenshot", type=Path)
     args = parser.parse_args()
-    with TemporaryDirectory(prefix="panel-widths-", dir=args.work_dir) as scratch, sync_playwright() as playwright:
+    with profile_directory(prefix="panel-widths-", dir=args.work_dir) as scratch, sync_playwright() as playwright:
         check_widths(playwright.chromium, Path(scratch), args.screenshot)
     print("PASS: browser-local widths with server fallback for left and browser-local right drag and keyboard widths through browser and server restarts")
 

@@ -5,9 +5,9 @@ import re
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Thread
 
+from _support.profile import close_profile, profile_directory
 from chat_timeline import message, send
 from playwright.sync_api import expect, sync_playwright
 from side_panels import QuietHandler
@@ -260,14 +260,14 @@ def main():
     server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(args.root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
-        with TemporaryDirectory(prefix="job121-browser-", dir=args.scratch) as profile, sync_playwright() as playwright:
+        with profile_directory(prefix="job121-browser-", dir=args.scratch) as profile, sync_playwright() as playwright:
             context = playwright.chromium.launch_persistent_context(
                 profile, headless=True, executable_path=args.browser, viewport={"width": 1100, "height": 700},
             )
             try:
                 verify(context.pages[0], f"http://127.0.0.1:{server.server_port}/static/index.html", marked)
             finally:
-                context.close()
+                close_profile(context)
     finally:
         server.shutdown()
         server.server_close()
