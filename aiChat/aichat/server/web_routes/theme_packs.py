@@ -53,7 +53,7 @@ def theme_router(data_directory):
             raise HTTPException(400, "Invalid theme folder")
         return folders, aliases
 
-    def target(name: str, request: Request, store=Depends(library)):
+    def target(name: str, request: Request, store=Depends(library)):  # noqa: B008 - FastAPI reads this dependency from the route signature.
         folders, aliases = store
         actual = aliases.get(name, name)
         if not valid_name(name) or not valid_name(actual):
@@ -66,7 +66,7 @@ def theme_router(data_directory):
         return path
 
     @router.get("")
-    def names(store=Depends(library)):
+    def names(store=Depends(library)):  # noqa: B008 - FastAPI reads this dependency from the route signature.
         folders, aliases = store
         files = {p.name for directory in folders for p in directory.glob("*")
                  if valid_name(p.name) and not p.is_symlink() and p.is_file()

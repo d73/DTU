@@ -42,7 +42,7 @@ def build_router(
     broadcast_clear: Callable[[str], Awaitable[None]],
 ) -> APIRouter:
     """Bind routes to lookups that read the current configured services."""
-    async def upload_image(file: UploadFile = File(...), display_name: str | None = Form(None)):
+    async def upload_image(file: UploadFile = File(...), display_name: str | None = Form(None)):  # noqa: B008 - FastAPI reads the upload field from this signature.
         config = get_config()
         upload_dir = resolve_upload_root(config)
         upload_dir.mkdir(parents=True, exist_ok=True)
@@ -106,7 +106,7 @@ def build_router(
         )
 
 
-    async def import_history(request: Request, file: UploadFile = File(...)):
+    async def import_history(request: Request, file: UploadFile = File(...)):  # noqa: B008 - FastAPI reads the upload field from this signature.
         """Upload a zip archive and merge it into current stores."""
         import aichat.server.archive as _archive
         if not file.filename or not file.filename.lower().endswith(".zip"):

@@ -245,7 +245,7 @@ def _missing_job_message(job_id: int, fallback: str | None = None) -> str:
 def chat_send(
     sender: str,
     message: str,
-    choices: list[str] = [],
+    choices: list[str] = [],  # noqa: B006 - MCP advertises an empty list and choices are copied before use.
     image_path: str = "",
     reply_to: int = -1,
     channel: str = "",
