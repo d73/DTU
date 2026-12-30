@@ -361,11 +361,11 @@ def get_activity_checker(pid_holder, agent_name="unknown", trigger_flag=None):
         # Count how many characters actually changed
         prev = last_chars
         n_changed = 0
-        if prev is not None and len(prev) == len(char_data):
-            if prev != char_data:  # fast path: skip counting if identical
-                for i in range(0, len(prev), 2):
-                    if prev[i:i+2] != char_data[i:i+2]:
-                        n_changed += 1
+        # Fast path: skip counting if identical.
+        if prev is not None and len(prev) == len(char_data) and prev != char_data:
+            for i in range(0, len(prev), 2):
+                if prev[i:i+2] != char_data[i:i+2]:
+                    n_changed += 1
         significant = n_changed >= MIN_CHANGED_CELLS
         last_chars = char_data
         done_marker = False

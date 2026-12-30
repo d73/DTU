@@ -145,12 +145,13 @@ class SocketSession:
                 await self._send_error("channel_error", SYSTEM_READ_ONLY)
             return
 
-        if event_type in ("decision_edit", "rule_edit", "decision_propose", "rule_propose"):
-            # Validate both aliases before selecting a value. A falsey non-string
-            # must never turn a rejected edit into a partial reason or role change.
-            if any(key in event and not isinstance(event[key], str) for key in ("text", "decision", "reason")):
-                await self._send_error("rule_error", "Invalid rule text or reason.")
-                return
+        # Validate both aliases before selecting a value. A falsey non-string
+        # must never turn a rejected edit into a partial reason or role change.
+        if event_type in ("decision_edit", "rule_edit", "decision_propose", "rule_propose") and any(
+            key in event and not isinstance(event[key], str) for key in ("text", "decision", "reason")
+        ):
+            await self._send_error("rule_error", "Invalid rule text or reason.")
+            return
 
         if event_type == "operator_activity":
             revision = event.get("revision")
