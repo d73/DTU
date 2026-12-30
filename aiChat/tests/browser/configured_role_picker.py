@@ -178,6 +178,10 @@ def main():
         '[role_groups]\nleaders = ["Warden", "Designer", "Architect", "Reviewer", "Orchestrator"]\n'
         'workers = ["Builder", "QA", "Support"]\n'
     )
+    def report_failure(request):
+        if request.resource_type in {"document", "script"}:
+            print("Failed load", urlsplit(request.url).path, request.failure, flush=True)
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"),
@@ -185,10 +189,13 @@ def main():
         for setting in (configured, "[role_groups]\n", None):
             with TemporaryDirectory(prefix="role-picker-", dir=args.work_dir) as work_dir:
                 page = browser.new_page(viewport={"width": 1200, "height": 800})
+                page.on("requestfailed", report_failure)
                 check_picker(page, Path(work_dir), setting, args.screenshot_dir)
                 page.close()
         with TemporaryDirectory(prefix="role-equivalence-", dir=args.work_dir) as work_dir:
-            check_equivalent_leader_title(browser.new_page(viewport={"width": 1200, "height": 800}), Path(work_dir))
+            page = browser.new_page(viewport={"width": 1200, "height": 800})
+            page.on("requestfailed", report_failure)
+            check_equivalent_leader_title(page, Path(work_dir))
         browser.close()
     print("PASS: configured pickers, Unicode-equivalent Leader clear, custom wrapper roles, empty and absent tables")
 
