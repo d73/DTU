@@ -57,10 +57,12 @@ try:
         page.wait_for_timeout(100)
         result = page.evaluate('''() => {
           const received = []; testTerm.onData(data => received.push(data));
-          const key = new KeyboardEvent('keydown', {key: 'v', code: 'KeyV', keyCode: 86, ctrlKey: true, bubbles: true, cancelable: true});
+          const key = new KeyboardEvent('keydown', {key: 'v', code: 'KeyV', keyCode: 86, ctrlKey: true,
+              bubbles: true, cancelable: true});
           testTerm.textarea.dispatchEvent(key);
           const data = new DataTransfer(); data.setData('text/plain', 'pasted text');
-          testTerm.textarea.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+          testTerm.textarea.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data,
+              bubbles: true, cancelable: true}));
           return {prevented: key.defaultPrevented, received};
         }''')
         assert result == {'prevented': False, 'received': ['pasted text']}, result

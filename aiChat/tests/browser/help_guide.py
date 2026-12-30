@@ -12,8 +12,8 @@ CARD_IDS = ["agents", "jobs", "rules", "away", "channels", "sessions", "scheduli
 COPY = {
     "agents": ("Agents", "header pills",
                "Each pill shows an agent and what it's doing right now.",
-               "Click a pill to rename the agent, set its role or change its colour. Drag pills or header buttons "
-               "to reorder them, or press Alt+Shift+←/→."),
+               ("Click a pill to rename the agent, set its role or change its colour. Drag pills or header buttons "
+                "to reorder them, or press Alt+Shift+←/→.")),
     "jobs": ("Jobs", "Jobs button",
              "Track a piece of work in its own thread. Ask an active peer to create and assign a Job.",
              "Set Waiting on to a person, another Job or the next server restart. A restart wait clears itself once the server is back."),

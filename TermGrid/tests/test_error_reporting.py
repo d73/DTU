@@ -49,7 +49,8 @@ class ErrorWrappingTests(unittest.TestCase):
 
 class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
     async def test_auto_start_failure_exposes_reason_and_working_directory(self):
-        pane = Pane({"id": "demo", "title": "Demo", "role": "shell", "cwd": "C:\\missing", "autoStart": True}, asyncio.get_running_loop())
+        pane = Pane({"id": "demo", "title": "Demo", "role": "shell", "cwd": "C:\\missing", "autoStart": True},
+            asyncio.get_running_loop())
         with patch.object(startup, "start_pane", side_effect=RuntimeError("Executable missing")):
             await start_automatic([pane])
         self.assertEqual(pane.status, "failed")

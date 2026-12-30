@@ -55,8 +55,8 @@ def check_updates(commands, env):
         "codex": ("https://api.github.com/repos/openai/codex/releases/latest", "tag_name"),
         "claude": ("https://api.github.com/repos/anthropics/claude-code/releases/latest", "tag_name"),
         # Manifest endpoint used by https://antigravity.google/cli/install.ps1.
-        "antigravity": ("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
-                        f"/manifests/windows_{arch}.json", "version"),
+        "antigravity": (("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
+                        f"/manifests/windows_{arch}.json"), "version"),
     }
     for name, command in commands.items():
         installed = "unknown"

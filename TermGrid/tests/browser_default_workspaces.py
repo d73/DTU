@@ -30,7 +30,8 @@ MockTransport.prototype.bootstrap = async function() {
   const data = await original.call(this);
   if (new URLSearchParams(location.search).get('profile') !== 'generic') {
     data.panes = [{id:'cmd', title:'cmd', status:'running'}, {id:'powershell', title:'PowerShell', status:'running'}];
-    data.settings.workspaces = [{id:'consoles', name:'Consoles', layout:{cmd:{x:0,y:0,w:6,h:12}, powershell:{x:6,y:0,w:6,h:12}}}];
+    data.settings.workspaces = [{id:'consoles', name:'Consoles',
+        layout:{cmd:{x:0,y:0,w:6,h:12}, powershell:{x:6,y:0,w:6,h:12}}}];
   }
   return data;
 };

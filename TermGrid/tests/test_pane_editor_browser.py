@@ -165,7 +165,8 @@ class PaneEditorBrowserTest(unittest.TestCase):
         terminal.evaluate(r'''element => {
             const data = new DataTransfer();
             data.setData('text/plain', 'one\ntwo');
-            element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+            element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data,
+                bubbles: true, cancelable: true }));
         }''')
         warning = page.locator('.notice[data-kind="warning"]')
         expect(warning).to_contain_text("Close the open dialog before pasting multiple lines.")

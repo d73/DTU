@@ -119,7 +119,8 @@ def verify_long_title(page):
     assert host.locator(".managed-message-meta").first.evaluate("""(row) => {
         const sender = row.querySelector('.managed-sender');
         const stamp = row.querySelector('.managed-stamp');
-        return row.scrollWidth <= row.clientWidth && stamp.getBoundingClientRect().top >= sender.getBoundingClientRect().bottom;
+        return row.scrollWidth <= row.clientWidth &&
+            stamp.getBoundingClientRect().top >= sender.getBoundingClientRect().bottom;
     }""")
     if captures := os.environ.get("TERMGRID_MANAGED_CAPTURES"):
         host.screenshot(path=Path(captures) / "managed-night-292-long-title.png")

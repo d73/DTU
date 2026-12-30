@@ -460,8 +460,8 @@ class ConfigLayoutTests(unittest.TestCase):
                 ):
                     probe = run_hidden(
                         [sys.executable, "-B", "-c",
-                         f"import sys; from pathlib import Path; from {module} import {expression}; "
-                         f"{expression}(Path(sys.argv[1]))", str(root)],
+                         (f"import sys; from pathlib import Path; from {module} import {expression}; "
+                          f"{expression}(Path(sys.argv[1]))"), str(root)],
                         cwd=self.pane,
                         env=dict(os.environ, PYTHONPATH=str(build_release.ROOT)),
                         text=True, capture_output=True, timeout=15,
