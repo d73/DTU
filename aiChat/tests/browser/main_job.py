@@ -101,20 +101,21 @@ def check(page, url):
     expect(composer).to_have_value("@codex Keep my draft")
     expect(page.locator(".job-message-reply")).to_contain_text("Replying to Reviewer: Directed request")
     composer.fill("@codex Job B draft")
-    # Reply must stay under the pointer as the role pill appears.
-    row.evaluate("""row => {
-        row.addEventListener('pointerover', () => {
-            const reply = row.querySelector('.reply-btn');
-            row.dataset.replyLeft = reply.getBoundingClientRect().left;
-        }, {once: true});
-    }""")
+    # pointerover already sees the hover layout. Measure before entering the row.
+    reply = row.locator(".reply-btn")
+    pill = row.locator(".bubble-role")
+    if pill.is_visible():
+        assert pill.evaluate("""el => {
+            const {left, top, width, height} = el.getBoundingClientRect();
+            return document.elementFromPoint(left + width / 2, top + height / 2) !== el;
+        }"""), "Hidden role button intercepted a click"
+    before_hover = reply.evaluate("button => button.getBoundingClientRect().left")
     row.hover()
-    positions = row.evaluate("""async row => {
-        const pill = row.querySelector('.bubble-role');
-        if (pill) await Promise.allSettled(pill.getAnimations().map(a => a.finished));
-        return [Number(row.dataset.replyLeft), row.querySelector('.reply-btn').getBoundingClientRect().left];
+    pill.evaluate("""async pill => {
+        await Promise.allSettled(pill.getAnimations().map(a => a.finished));
     }""")
-    assert positions[0] == positions[1], positions
+    after_hover = reply.evaluate("button => button.getBoundingClientRect().left")
+    assert before_hover == after_hover, (before_hover, after_hover)
     row.get_by_role("button", name="Reply", exact=True).click()
     expect(composer).to_have_value("@claude Job B draft")
     expect(page.locator(".job-message-reply")).to_contain_text("Thread 42 message")
