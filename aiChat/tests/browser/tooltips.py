@@ -1,6 +1,7 @@
 """Check the shared 500 ms hint behavior with an isolated chat fixture."""
 import json
 import os
+import time
 from functools import partial
 from pathlib import Path
 from threading import Thread
@@ -24,6 +25,7 @@ def check(page, url):
         socket.send(json.dumps({"type": "history_complete", "has_more": {}}))
 
     mock_chat_routes(page, connect)
+    page.clock.install()
     page.goto(url)
     settings = page.locator("#settings-toggle")
     hint = page.locator(".app-hint")
@@ -47,10 +49,13 @@ def check(page, url):
     }""")
     pill.evaluate("el => el.remove()")
     expect(hint).to_have_count(0)
+    page.clock.pause_at(time.time() + 10)
     settings.hover()
-    page.wait_for_timeout(400)
-    expect(hint).to_have_count(0, timeout=50)
-    expect(hint).to_have_text("Settings", timeout=220)
+    page.clock.run_for(499)
+    assert hint.count() == 0
+    page.clock.run_for(1)
+    assert hint.all_text_contents() == ["Settings"]
+    page.clock.resume()
     page.keyboard.press("Escape")
     expect(hint).to_have_count(0)
     page.mouse.move(0, 0)
@@ -64,7 +69,7 @@ def check(page, url):
     expect(page.locator("#settings-bar")).to_have_js_property("inert", False)
     expect(grip).to_be_visible()
     grip.hover()
-    page.wait_for_timeout(650)
+    page.clock.run_for(650)
     expect(hint).to_have_count(0)
     assert grip.get_attribute("title") is None
     expect(grip).to_have_accessible_name("Resize Settings")
@@ -77,7 +82,7 @@ def check(page, url):
     }""")
     probe = page.locator("#hint-probe")
     probe.hover()
-    page.wait_for_timeout(650)
+    page.clock.run_for(650)
     expect(hint).to_have_count(0)
     page.mouse.move(0, 0)
     probe.evaluate("el => el.style.width = '30px'")
