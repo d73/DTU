@@ -239,13 +239,13 @@ class ProxyTransportTests(unittest.TestCase):
         self.upstream.responses["DELETE"] = (200, [], b"")
 
         async def exercise_lifecycle():
-            async with streamable_http_client(
-                f"{self.proxy.url}/mcp",
-            ) as (read_stream, write_stream, _):
-                async with ClientSession(read_stream, write_stream) as session:
-                    await session.initialize()
-                    tools = await session.list_tools()
-                    return [tool.name for tool in tools.tools]
+            async with (
+                streamable_http_client(f"{self.proxy.url}/mcp") as (read_stream, write_stream, _),
+                ClientSession(read_stream, write_stream) as session,
+            ):
+                await session.initialize()
+                tools = await session.list_tools()
+                return [tool.name for tool in tools.tools]
 
         self.assertEqual(asyncio.run(exercise_lifecycle()), ["ping"])
         post_requests = [

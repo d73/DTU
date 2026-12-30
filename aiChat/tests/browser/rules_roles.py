@@ -312,9 +312,11 @@ def main():
                     check_create_layout(page, url, width, theme, args.screenshots)
                     page.close()
             check_rule_roles(browser.new_page(viewport={"width": 900, "height": 740}), url)
-            with TemporaryDirectory(prefix="aichat-rules-roles-") as directory:
-                with server(Path(directory), free_ports()) as url:
-                    check_saved_roles(browser.new_page(), url)
+            with (
+                TemporaryDirectory(prefix="aichat-rules-roles-") as directory,
+                server(Path(directory), free_ports()) as url,
+            ):
+                check_saved_roles(browser.new_page(), url)
             browser.close()
         print("PASS: Rules form layout and keyboard focus, accordion, rule numbering, edits, drag and drop, and role tags")
     finally:

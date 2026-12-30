@@ -396,10 +396,11 @@ def check_popover(page, url, mode, screenshots):
     expect(field).to_be_editable()
     expect(save).to_be_disabled()
     capture("checking")
-    with page.expect_event("requestfailed",
-                           predicate=lambda request: request_matches(request, "POST", flat + "x")):
-        with page.expect_request(lambda request: request_matches(request, "POST", flat)):
-            choose(flat)
+    with (
+        page.expect_event("requestfailed", predicate=lambda request: request_matches(request, "POST", flat + "x")),
+        page.expect_request(lambda request: request_matches(request, "POST", flat)),
+    ):
+        choose(flat)
     expect(field).to_have_value(flat)
     expect(field).to_be_focused()
     expect(save).to_be_disabled()

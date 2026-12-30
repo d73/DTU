@@ -117,11 +117,13 @@ class ServerRuntimeTests(LocalServerTestCase):
         page = self.client.get(base_url(web))
         match = re.search(r'window\.__SESSION_TOKEN__="([0-9a-f]{64})"', page.text)
         self.assertIsNotNone(match)
-        with socket.create_connection(("127.0.0.1", web), timeout=5) as tcp:
-            with connect(f"ws://127.0.0.1:{web}/ws?token={match[1]}", sock=tcp, open_timeout=5):
-                # The room must see the browser during a poll to arm idle shutdown.
-                time.sleep(4)
-                self.assertIsNone(process.poll())
+        with (
+            socket.create_connection(("127.0.0.1", web), timeout=5) as tcp,
+            connect(f"ws://127.0.0.1:{web}/ws?token={match[1]}", sock=tcp, open_timeout=5),
+        ):
+            # The room must see the browser during a poll to arm idle shutdown.
+            time.sleep(4)
+            self.assertIsNone(process.poll())
 
         self.assertEqual(process.wait(timeout=12), 0)
         for port in ports:

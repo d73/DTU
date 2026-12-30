@@ -72,14 +72,17 @@ class PackagedDecisionMailMcpTests(LocalServerTestCase):
     def tool(self, action, actor, **arguments):
         async def call():
             headers = {"Authorization": f"Bearer {actor['token']}"} if actor else {}
-            async with asyncio.timeout(8), httpx.AsyncClient(headers=headers, trust_env=False) as client:
-                async with streamable_http_client(f"{base_url(self.mcp)}/mcp", http_client=client) as transport:
-                    async with ClientSession(*transport[:2]) as session:
-                        await session.initialize()
-                        result = await session.call_tool(f"decision_mail_{action}", arguments)
-                        self.assertFalse(result.isError, result.content)
-                        self.assertEqual(len(result.content), 1, result.content)
-                        return json.loads(result.content[0].text)
+            async with (
+                asyncio.timeout(8),
+                httpx.AsyncClient(headers=headers, trust_env=False) as client,
+                streamable_http_client(f"{base_url(self.mcp)}/mcp", http_client=client) as transport,
+                ClientSession(*transport[:2]) as session,
+            ):
+                await session.initialize()
+                result = await session.call_tool(f"decision_mail_{action}", arguments)
+                self.assertFalse(result.isError, result.content)
+                self.assertEqual(len(result.content), 1, result.content)
+                return json.loads(result.content[0].text)
 
         return asyncio.run(call())
 

@@ -72,8 +72,10 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
             missing = Path(directory) / "removed-shell.exe"
             pane = Pane({"id": "test", "title": "Test", "role": "shell", "command": [str(missing)],
                          "cwd": directory}, asyncio.get_running_loop())
-            with patch.object(pane, "start") as spawn:
-                with self.assertRaisesRegex(RuntimeError, "Executable does not exist"):
-                    await start_pane(pane)
+            with (
+                patch.object(pane, "start") as spawn,
+                self.assertRaisesRegex(RuntimeError, "Executable does not exist"),
+            ):
+                await start_pane(pane)
             spawn.assert_not_called()
             self.assertIsNone(pane.process)

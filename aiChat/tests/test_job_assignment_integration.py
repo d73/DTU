@@ -114,17 +114,17 @@ class JobAssignmentIntegrationTests(LocalServerTestCase):
         before = path.read_bytes() if path.exists() else None
 
         async def call():
-            async with asyncio.timeout(8), httpx.AsyncClient(
-                headers=self.headers(worker), trust_env=False,
-            ) as client, streamable_http_client(
-                f"{base_url(self.mcp)}/mcp", http_client=client,
-            ) as (reader, writer, _):
-                async with ClientSession(reader, writer) as session:
-                    await session.initialize()
-                    self.assertNotIn("chat_propose_job", {tool.name for tool in (await session.list_tools()).tools})
-                    result = await session.call_tool("chat_propose_job", {"sender": worker["name"], "title": "Retired"})
-                    self.assertTrue(result.isError)
-                    self.assertIn("unknown tool", result.content[0].text.lower())
+            async with (
+                asyncio.timeout(8),
+                httpx.AsyncClient(headers=self.headers(worker), trust_env=False) as client,
+                streamable_http_client(f"{base_url(self.mcp)}/mcp", http_client=client) as (reader, writer, _),
+                ClientSession(reader, writer) as session,
+            ):
+                await session.initialize()
+                self.assertNotIn("chat_propose_job", {tool.name for tool in (await session.list_tools()).tools})
+                result = await session.call_tool("chat_propose_job", {"sender": worker["name"], "title": "Retired"})
+                self.assertTrue(result.isError)
+                self.assertIn("unknown tool", result.content[0].text.lower())
 
         asyncio.run(call())
         self.assertEqual(path.read_bytes() if path.exists() else None, before)

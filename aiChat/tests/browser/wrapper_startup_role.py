@@ -199,18 +199,21 @@ def main():
     parser.add_argument("--work-dir", type=Path, required=True, help="Parent directory for disposable fixtures")
     parser.add_argument("--browser", type=Path, help="Chromium executable for Playwright")
     args = parser.parse_args()
-    with TemporaryDirectory(prefix="wrapper-startup-role-", dir=args.work_dir.resolve()) as temporary:
-        with patch.dict(os.environ, {"TEMP": temporary, "TMP": temporary, "TMPDIR": temporary}), sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True, executable_path=args.browser)
-            for name in (EXPLICIT_NAME, None):
-                directory = Path(temporary) / (name or "server-assigned")
-                directory.mkdir()
-                page = browser.new_page()
-                try:
-                    check_startup_role(page, directory, name)
-                finally:
-                    page.close()
-            browser.close()
+    with (
+        TemporaryDirectory(prefix="wrapper-startup-role-", dir=args.work_dir.resolve()) as temporary,
+        patch.dict(os.environ, {"TEMP": temporary, "TMP": temporary, "TMPDIR": temporary}),
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch(headless=True, executable_path=args.browser)
+        for name in (EXPLICIT_NAME, None):
+            directory = Path(temporary) / (name or "server-assigned")
+            directory.mkdir()
+            page = browser.new_page()
+            try:
+                check_startup_role(page, directory, name)
+            finally:
+                page.close()
+        browser.close()
     print("PASS: explicit and server-assigned roles, live status and picker, custom reuse, and channel/Job prompts")
 
 

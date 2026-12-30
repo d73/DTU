@@ -32,9 +32,9 @@ class RestartPolicyTests(unittest.TestCase):
                 side_effect=[None, None, None, None, AssertionError("unexpected fifth retry")],
             ) as sleep,
             redirect_stdout(output),
+            self.assertRaises(SystemExit) as stopped,
         ):
-            with self.assertRaises(SystemExit) as stopped:
-                wrapper_windows.run_agent("worker", [], ".", {}, None, "worker", False, Mock())
+            wrapper_windows.run_agent("worker", [], ".", {}, None, "worker", False, Mock())
         self.assertEqual(stopped.exception.code, 1)
         self.assertEqual(launch.call_count, 5)
         self.assertEqual(sleep.call_args_list, [call(3), call(6), call(12), call(24)])
