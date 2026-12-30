@@ -104,6 +104,8 @@ class InteractiveLaunch:
 
 
 class DirectFixture(common.LaunchFixture):
+    candidates = range(20002, 49000, 4)
+
     def __init__(self, scratch, name, **kwargs):
         super().__init__(scratch, name, **kwargs)
         # Failed interactive launches still pause on a real console. The
@@ -116,9 +118,9 @@ class DirectFixture(common.LaunchFixture):
         self.launches = 0
         self.dispatch = self.root / "dispatch.txt"
 
-    def control(self, action="start", *, quiet=False):
+    def _control(self, action, *, quiet):
         if action != "start":
-            return super().control(action, quiet=quiet)
+            return super()._control(action, quiet=quiet)
         arguments = [os.environ["ComSpec"], "/d", "/c", r"windows\start.bat"]
         if quiet:
             return subprocess.Popen(

@@ -2,12 +2,14 @@
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import time
 from contextlib import closing
+from functools import cache
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
@@ -49,14 +51,41 @@ def wait_for(predicate, description, timeout=STARTUP_TIMEOUT):
     raise AssertionError(description)
 
 
-def free_ports():
-    with closing(socket.socket()) as first, closing(socket.socket()) as second:
-        for listener in (first, second):
-            listener.bind(("127.0.0.1", 0))
-        return first.getsockname()[1], second.getsockname()[1]
+@cache
+def dynamic_ports():
+    # Other Chromium workers use port 0. Exclude the actual Windows range,
+    # including on machines with a non-default start or size.
+    output = subprocess.check_output(
+        ["netsh.exe", "interface", "ipv4", "show", "dynamicport", "tcp"], creationflags=HIDDEN,
+    )
+    start, count = map(int, re.findall(rb":\s*([0-9]+)\s*$", output, re.MULTILINE))
+    return range(start, start + count)
+
+
+def free_ports(candidates):
+    dynamic = dynamic_ports()
+    for web in candidates:
+        mcp = web + 1
+        if web in dynamic or mcp in dynamic:
+            continue
+        with socket.socket() as first, socket.socket() as second:
+            for listener in (first, second):
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                first.bind(("0.0.0.0", web))
+                second.bind(("127.0.0.1", mcp))
+            except OSError as error:
+                if error.winerror not in (10013, 10048):  # excluded or in use
+                    raise
+                continue
+            return web, mcp
+    raise AssertionError("No available non-dynamic launch port pair")
 
 
 class LaunchFixture:
+    # Two disjoint pairs per block of four. DirectFixture takes the second.
+    candidates = range(20000, 49000, 4)
+
     def __init__(self, scratch, name, *, fail=False):
         self.root = scratch / name
         self.root.mkdir()
@@ -78,18 +107,33 @@ class LaunchFixture:
             )
             startup.write_text(source, "utf-8")
         shutil.copytree(sys.prefix, self.root / ".venv", ignore=shutil.ignore_patterns("__pycache__"))
-        self.web, self.mcp = free_ports()
-        self.origin = f"http://127.0.0.1:{self.web}"
+        self.web, self.mcp = free_ports(self.candidates)
+        self.ports_fixed = False
         self.env = {
             key: value for key, value in os.environ.items() if not key.startswith("AICHAT_") and key != "PYTHONPATH"
         }
         self.env.update(
-            AICHAT_PORT=str(self.web), AICHAT_MCP_HTTP_PORT=str(self.mcp),
             AICHAT_DATA_DIR=str(self.root / "data"), AICHAT_UPLOAD_DIR=str(self.root / "uploads"),
             PYTHONDONTWRITEBYTECODE="1",
         )
 
+    @property
+    def origin(self):
+        return f"http://127.0.0.1:{self.web}"
+
+    def fix_ports(self):
+        # Recheck at first dispatch, then preserve the same endpoints for
+        # every concurrent start, warm activation, reload and stop.
+        if not self.ports_fixed:
+            self.web, self.mcp = free_ports(self.candidates)
+            self.env.update(AICHAT_PORT=str(self.web), AICHAT_MCP_HTTP_PORT=str(self.mcp))
+            self.ports_fixed = True
+
     def control(self, action="start", *, quiet=False):
+        self.fix_ports()
+        return self._control(action, quiet=quiet)
+
+    def _control(self, action, *, quiet):
         args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                 "-File", str(self.helper), str(self.root), action, str(self.activations)]
         if quiet:
@@ -258,17 +302,23 @@ def test_failure(browser, scratch):
 def test_quiet_and_foreign(scratch):
     fixture = LaunchFixture(scratch, "quiet")
     try:
-        # Start observing while the controller is still bringing up the listener.
-        quiet = fixture.control(quiet=True)
-        try:
-            fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT)
-        finally:
-            fixture.finish(quiet)
+        # Occupy both picks before dispatch and keep them through readiness.
+        with socket.socket() as web, socket.socket() as mcp:
+            web.bind(("0.0.0.0", fixture.web))
+            mcp.bind(("127.0.0.1", fixture.mcp))
+            quiet = fixture.control(quiet=True)
+            try:
+                assert fixture.web != web.getsockname()[1]
+                assert fixture.mcp != mcp.getsockname()[1]
+                fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT)
+            finally:
+                fixture.finish(quiet)
         assert not fixture.activation_urls()
     finally:
         fixture.stop()
     with closing(socket.socket()) as listener:
         fixture = LaunchFixture(scratch, "foreign")
+        fixture.fix_ports()  # Deliberately test a foreign owner of the configured port.
         listener.bind(("127.0.0.1", fixture.web))
         listener.listen()
         diagnostic = fixture.finish(fixture.control(), success=False)
@@ -311,6 +361,7 @@ def test_regex_repair(browser, scratch, wheels, *, quiet, success=True):
     assert python.is_file() and import_regex().returncode != 0
     try:
         if quiet:
+            fixture.fix_ports()
             child = subprocess.Popen(
                 ["cmd.exe", "/d", "/c", r"windows\start.bat", "--no-pause"], cwd=fixture.root, env=fixture.env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
