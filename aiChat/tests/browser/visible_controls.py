@@ -119,6 +119,7 @@ def check(browser, directory, screenshots):
             options.locator(f'input[value="{control}"]').uncheck()
         expect(first.locator("#settings-toggle")).to_be_visible()
         expect(second.locator("#settings-toggle")).to_be_visible()
+        second.wait_for_function("!pendingAppearanceSettings.has('hidden_controls')")
         assert set(read_hidden(first)) == set(ALL)
         expect(second.get_by_role("textbox", name="Message", exact=True)).to_be_visible()
         expect(second.get_by_role("button", name="Send", exact=True)).to_be_visible()
@@ -140,6 +141,7 @@ def check(browser, directory, screenshots):
         second.locator("#visible-controls-show-all").click()
         expect(second.locator("#header-toolbar > [data-hidden-control]")).to_have_count(0)
         wait_for_order(second, saved_order)
+        second.wait_for_function("!pendingAppearanceSettings.has('hidden_controls')")
         assert read_hidden(second) == []
         expect(second.locator("#channel-add-btn, #setting-channel-sidebar")).to_have_count(0)
         expect(second.locator("#channel-sidebar-add")).to_be_visible()
