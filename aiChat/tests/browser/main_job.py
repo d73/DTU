@@ -101,7 +101,20 @@ def check(page, url):
     expect(composer).to_have_value("@codex Keep my draft")
     expect(page.locator(".job-message-reply")).to_contain_text("Replying to Reviewer: Directed request")
     composer.fill("@codex Job B draft")
+    # Reply must stay under the pointer as the role pill appears.
+    row.evaluate("""row => {
+        row.addEventListener('pointerover', () => {
+            const reply = row.querySelector('.reply-btn');
+            row.dataset.replyLeft = reply.getBoundingClientRect().left;
+        }, {once: true});
+    }""")
     row.hover()
+    positions = row.evaluate("""async row => {
+        const pill = row.querySelector('.bubble-role');
+        if (pill) await Promise.allSettled(pill.getAnimations().map(a => a.finished));
+        return [Number(row.dataset.replyLeft), row.querySelector('.reply-btn').getBoundingClientRect().left];
+    }""")
+    assert positions[0] == positions[1], positions
     row.get_by_role("button", name="Reply", exact=True).click()
     expect(composer).to_have_value("@claude Job B draft")
     expect(page.locator(".job-message-reply")).to_contain_text("Thread 42 message")
