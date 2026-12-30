@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+from collections import deque
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -39,17 +40,24 @@ def timestamp(seconds):
     return datetime.fromtimestamp(seconds, UTC)
 
 
-def check_board(page, url, mode, width, screenshots):
+def check_board(page, url, mode, width, screenshots, access_log):
     errors = []
     sockets = []
 
+    def report_failure(url, reason):
+        path = urlsplit(url).path
+        log = list(access_log)
+        statuses = [status for script, status in log if script == path]
+        print("Failed script", path, reason, flush=True)
+        print(f"Server GET {path} statuses: {statuses}, script tail: {log[-12:]}", flush=True)
+
     def report_failed_script(request):
         if request.resource_type == "script":
-            print("Failed script", urlsplit(request.url).path, request.failure, flush=True)
+            report_failure(request.url, request.failure)
 
     def report_script_status(response):
         if response.status >= 400 and response.request.resource_type == "script":
-            print("Failed script", urlsplit(response.url).path, response.status, flush=True)
+            report_failure(response.url, response.status)
 
     page.on("requestfailed", report_failed_script)
     page.on("response", report_script_status)
@@ -260,7 +268,16 @@ def main():
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
-    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    access_log = deque(maxlen=512)
+
+    class ScriptHandler(QuietHandler):
+        def log_request(self, code="-", size="-"):
+            if self.command == "GET":
+                path = self.path.partition("?")[0]
+                if path.startswith("/static/") and path.endswith(".js"):
+                    access_log.append((path, int(code)))
+
+    server = FixtureServer(("127.0.0.1", 0), partial(ScriptHandler, directory=str(root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
@@ -271,7 +288,8 @@ def main():
                     page = browser.new_page(viewport={"width": 1280 if width == 420 else 670, "height": 900},
                                             reduced_motion="reduce")
                     page.set_default_timeout(8000)
-                    check_board(page, url, mode, width, args.screenshots)
+                    access_log.clear()
+                    check_board(page, url, mode, width, args.screenshots, access_log)
                     page.close()
             browser.close()
     finally:
