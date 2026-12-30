@@ -275,7 +275,7 @@ class ConfigLayoutTests(unittest.TestCase):
         for action in (replace_legacy, add_matching_copy, drop_legacy, apply_layout):
             with self.subTest(action=action.__name__):
                 def callback(*args):
-                    action()
+                    action()  # noqa: B023 - The auth patch is scoped to this action.
                     return "fixture", "fixture"
 
                 error = StringIO()
@@ -439,9 +439,9 @@ class ConfigLayoutTests(unittest.TestCase):
                 rename = Path.rename
 
                 def interrupt(path, destination):
-                    if path == root / interruption:
+                    if path == root / interruption:  # noqa: B023 - Each rename patch covers one interruption.
                         raise PermissionError("simulated sharing violation")
-                    return rename(path, destination)
+                    return rename(path, destination)  # noqa: B023 - The patch ends before the next rename fixture.
 
                 with (
                     patch.object(Path, "rename", interrupt),

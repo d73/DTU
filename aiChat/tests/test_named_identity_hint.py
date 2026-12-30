@@ -19,7 +19,7 @@ class IdentityHintTests(unittest.TestCase):
                 prompts = []
 
                 def inject(prompt):
-                    prompts.append(prompt)
+                    prompts.append(prompt)  # noqa: B023 - StopWatcher ends injection within this case.
                     raise StopWatcher()
 
                 with (
@@ -28,7 +28,7 @@ class IdentityHintTests(unittest.TestCase):
                     patch.object(wrapper, "_fetch_active_rules", return_value=None),
                     self.assertRaises(StopWatcher),
                 ):
-                    wrapper._queue_watcher(lambda: ("c2", queue), inject,
+                    wrapper._queue_watcher(lambda: ("c2", queue), inject,  # noqa: B023 - The watcher exits before the queue changes.
                         is_multi_instance=wrapper._needs_identity_hint({"slot": slot}, requested))
                 self.assertEqual("status pill" in prompts[0], expects_hint)
                 self.assertIn("#aichat", prompts[0])

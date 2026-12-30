@@ -200,7 +200,7 @@ def main():
             for check in checks:
                 page = browser.new_page(viewport={'width': 1280, 'height': 900})
                 errors = []
-                page.on('pageerror', lambda error: errors.append(str(error)))
+                page.on('pageerror', lambda error: errors.append(str(error)))  # noqa: B023 - Each page closes before the next error list is created.
                 if check is stop_during_edit_restart:
                     page.clock.install()
                 page.add_init_script(SPEECH_API)

@@ -87,7 +87,7 @@ class RuntimeRouteTests(unittest.IsolatedAsyncioTestCase):
                     agents = Mock()
                     agents.get_status.return_value = {"agents": [title]}
                     router = Mock()
-                    router.is_paused.side_effect = lambda channel: paused and channel == title
+                    router.is_paused.side_effect = lambda channel: paused and channel == title  # noqa: B023 - The router mock is scoped to this case.
                     with patch.multiple(
                         app, room_settings=settings, ws_clients=set(range(count)), agents=agents, router=router,
                     ):

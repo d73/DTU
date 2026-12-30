@@ -181,7 +181,7 @@ class InlineSessionTests(unittest.TestCase):
                 def notice_committed(message):
                     if message["type"] == "session_end":
                         saved, = json.loads(self.run_path.read_text(encoding="utf-8"))
-                        observed.append((saved["state"], runs.get_active("general"), message["text"]))
+                        observed.append((saved["state"], runs.get_active("general"), message["text"]))  # noqa: B023 - This listener observes the current engine during resume.
 
                 messages.on_message(notice_committed)
                 engine.resume_active_sessions()

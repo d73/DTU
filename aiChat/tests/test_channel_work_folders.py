@@ -169,8 +169,8 @@ class ChannelWorkFolderTests(unittest.IsolatedAsyncioTestCase):
 
                 async def resolve(_, path):
                     self.assertEqual(path, str(self.root))
-                    entered.set()
-                    await completed.wait()
+                    entered.set()  # noqa: B023 - Signal this case before the test mutates the folder.
+                    await completed.wait()  # noqa: B023 - The test awaits this task before advancing.
                     return {"status": "local", "path": path}
 
                 with (
@@ -317,8 +317,8 @@ class ChannelWorkFolderTests(unittest.IsolatedAsyncioTestCase):
                 async def inspect_in_flight(func, *args):
                     if func is not folders.inspect_folder:
                         return func(*args)
-                    entered.set()
-                    await completed.wait()
+                    entered.set()  # noqa: B023 - Signal this case before the test mutates the folder.
+                    await completed.wait()  # noqa: B023 - The test awaits this task before advancing.
                     return {"status": "local", "path": str(self.root)}
 
                 method, suffix = ("PUT", "") if save else ("POST", "/validate")

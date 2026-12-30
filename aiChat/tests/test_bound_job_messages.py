@@ -219,7 +219,7 @@ class BoundJobMessageTests(unittest.TestCase):
                 authenticated = {"identity_id": identity} if identity else None
 
                 def resolve_allowed(attachments):
-                    self.assertIn(attachments, expected_attachments)
+                    self.assertIn(attachments, expected_attachments)  # noqa: B023 - The resolver patch ends with this case.
                     return attachments
 
                 with (patch.object(bridge, "jobs", jobs),

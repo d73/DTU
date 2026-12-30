@@ -1200,7 +1200,7 @@ class JobRepository(Waiting, MessagePins, GuardHistory):
                     removed = self._jobs.pop(i)
                     try:
                         related, messages = self._resolve_waits_locked(
-                            "job", lambda wait: wait["target_uid"] == removed["uid"], "deleted", time.time(),
+                            "job", lambda wait: wait["target_uid"] == removed["uid"], "deleted", time.time(),  # noqa: B023 - Wait matching finishes under the lock before the next deletion.
                         )
                         self._save_job_updates_locked(related)
                     except Exception:

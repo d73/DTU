@@ -38,7 +38,7 @@ class ConsoleInjectionTests(unittest.TestCase):
             with self.subTest(ok=ok):
                 def pending(_handle, out):
                     ctypes.cast(out, ctypes.POINTER(windows.wintypes.DWORD)).contents.value = 5
-                    return ok
+                    return ok  # noqa: B023 - The console mock runs only inside this case.
                 with (patch.object(windows.kernel32, 'GetNumberOfConsoleInputEvents', side_effect=pending),
                       patch.object(windows.time, 'monotonic', side_effect=[0, 31]),
                       patch.object(windows, '_write_key') as enter):

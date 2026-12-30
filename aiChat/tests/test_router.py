@@ -203,7 +203,7 @@ class RouterMentionTests(unittest.TestCase):
 
     def test_bare_commands_use_the_same_broadcast_as_explicit_all(self):
         for installed, online in ((["codex", "claude", "agy"], {"codex", "agy"}), ([], set())):
-            router = Router(installed, default_mention="claude", online_checker=lambda: online)
+            router = Router(installed, default_mention="claude", online_checker=lambda: online)  # noqa: B023 - Each router is exercised within its own iteration.
             for command in ("/ping", "/status", "/summary", "/summarise"):
                 with self.subTest(command=command, installed=installed):
                     explicit = router.get_targets(f"{command} @all", sender_is_agent=False)

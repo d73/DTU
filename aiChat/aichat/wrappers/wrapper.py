@@ -484,7 +484,7 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
                         continue
                     if managed:
                         delivered = dispatch_managed(queue_file, identity_id, entry, lambda: (
-                            inject_fn(prompt, delivery_id=delivery_id) if direct else inject_fn(prompt)
+                            inject_fn(prompt, delivery_id=delivery_id) if direct else inject_fn(prompt)  # noqa: B023 - dispatch_managed calls send inline under the quota lock.
                         ))
                     else:
                         delivered = inject_fn(prompt.replace("\n", " "))

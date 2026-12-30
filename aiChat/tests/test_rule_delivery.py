@@ -114,10 +114,10 @@ class RuleDeliveryTests(unittest.TestCase):
                 def next_wake(seconds):
                     if seconds != 1:
                         return
-                    channel = next(remaining_wakes, None)
+                    channel = next(remaining_wakes, None)  # noqa: B023 - The watcher consumes this iterator before returning.
                     if channel is None:
                         raise StopWatcher()
-                    enqueue.trigger_sync("worker", channel=channel)
+                    enqueue.trigger_sync("worker", channel=channel)  # noqa: B023 - This wake runs inside the current watcher.
 
                 with (
                     patch.object(wrapper, "_fetch_role", return_value=""),
@@ -126,7 +126,7 @@ class RuleDeliveryTests(unittest.TestCase):
                     patch.object(wrapper.time, "sleep", side_effect=next_wake),
                     self.assertRaises(StopWatcher),
                 ):
-                    wrapper._queue_watcher(lambda: ("worker", queue), inject)
+                    wrapper._queue_watcher(lambda: ("worker", queue), inject)  # noqa: B023 - StopWatcher ends this queue before the next case.
 
                 prompts = [call.args[0] for call in inject.call_args_list]
                 self.assertIn("fixture rule", prompts[0])
