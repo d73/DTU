@@ -4,10 +4,12 @@ import argparse
 import json
 import os
 import re
+from collections import deque
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from urllib.parse import urlsplit
 
 from agent_pill_order import free_ports, server
 from playwright.sync_api import expect, sync_playwright
@@ -16,6 +18,19 @@ from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 from websockets.sync.client import connect
 
 STORAGE_KEY = "aichat-mention-alerts"
+
+
+def watch_script_loads(page):
+    def report_failure(request):
+        if request.resource_type == "script":
+            print("Failed script", urlsplit(request.url).path, request.failure, flush=True)
+
+    def report_status(response):
+        if response.status >= 400 and response.request.resource_type == "script":
+            print("Failed script", urlsplit(response.url).path, response.status, flush=True)
+
+    page.on("requestfailed", report_failure)
+    page.on("response", report_status)
 
 
 def message(id_, text, sender="Claude"):
@@ -254,7 +269,28 @@ def check_non_operator_writes(page, attempts):
                 raise AssertionError("No authorization error for settings update")
 
 
-def check_room_preference(browser, directory):
+def live_room(directory, logs):
+    access_log = deque(maxlen=512)
+    logs.append(access_log)
+    return server(directory, free_ports(), access_log=access_log)
+
+
+def check_live_room(check, browser, root):
+    logs = []
+    try:
+        with TemporaryDirectory(prefix="job206-", dir=root) as folder:
+            check(browser, Path(folder), logs)
+    except Exception:
+        for index, log in enumerate(logs, 1):
+            headers = [status for path, status in log if path == "/static/session-headers.js"]
+            # The next blocking script gives a comparison count across page loads.
+            receipts = sum(path == "/static/mention-receipts.js" for path, _ in log)
+            print(f"Room {index} session-headers.js statuses: {headers}, "
+                  f"mention-receipts.js requests: {receipts}, script tail: {list(log)[-12:]}", flush=True)
+        raise
+
+
+def check_room_preference(browser, directory, logs):
     path = directory / "config" / "settings.json"
     path.parent.mkdir()
     initial_prefs = {"channel_attention": "highlight"}
@@ -266,6 +302,7 @@ def check_room_preference(browser, directory):
     )
     errors = []
     for page in (first, second):
+        watch_script_loads(page)
         mock_markdown(page)
         page.on("pageerror", lambda error: errors.append(str(error)))
 
@@ -276,7 +313,7 @@ def check_room_preference(browser, directory):
             "([key, value]) => localStorage.getItem(key) === value", arg=[STORAGE_KEY, mode]
         )
 
-    with server(directory, free_ports()) as url:
+    with live_room(directory, logs) as url:
         second.goto(url)
         second.wait_for_function("_serverUiPrefs.channel_attention === 'highlight'")
         expect(second.locator("html")).to_have_attribute("data-mention-alerts", "off")
@@ -342,7 +379,7 @@ def check_room_preference(browser, directory):
 
     # Restart the same disposable room on a different port. One profile starts
     # with a conflicting cached choice while the other has no cache for this origin.
-    with server(directory, free_ports()) as url:
+    with live_room(directory, logs) as url:
         for page in (first, second):
             page.goto(url)
             expect_mode(page, "off")
@@ -352,7 +389,7 @@ def check_room_preference(browser, directory):
     assert not errors, errors
 
 
-def check_first_save_failure(browser, directory):
+def check_first_save_failure(browser, directory, logs):
     path = directory / "config" / "settings.json"
     path.parent.mkdir()
     initial_prefs = {"channel_attention": "highlight"}
@@ -360,9 +397,10 @@ def check_first_save_failure(browser, directory):
     first = browser.new_page()
     second = browser.new_page()
     for page in (first, second):
+        watch_script_loads(page)
         mock_markdown(page)
 
-    with server(directory, free_ports()) as url:
+    with live_room(directory, logs) as url:
         for page in (first, second):
             page.goto(url)
             page.wait_for_function("_serverUiPrefs.channel_attention === 'highlight'")
@@ -412,12 +450,11 @@ def main():
             page = browser.new_page(
                 viewport={"width": 1280, "height": 840}, reduced_motion="reduce",
             )
+            watch_script_loads(page)
             check_highlights(page, f"http://127.0.0.1:{static_server.server_port}/static/index.html", args.screenshots)
             page.close()
-            with TemporaryDirectory(prefix="job206-", dir=root) as folder:
-                check_room_preference(browser, Path(folder))
-            with TemporaryDirectory(prefix="job206-", dir=root) as folder:
-                check_first_save_failure(browser, Path(folder))
+            check_live_room(check_room_preference, browser, root)
+            check_live_room(check_first_save_failure, browser, root)
             browser.close()
         print("PASS: Mention highlights, sound, legacy migration, cross-profile sync, old-client writes, operator permissions, first-save rollback, retry, and restart on a new port")
     finally:

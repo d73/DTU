@@ -30,20 +30,29 @@ def free_ports():
 
 
 @contextmanager
-def server(directory, ports, *, root=None):
+def server(directory, ports, *, root=None, access_log=None):
     root = ROOT if root is None else root
     web, http = ports
     url = f"http://127.0.0.1:{web}"
     # A Windows venv launches a child interpreter. Drain its output to EOF
     # before removing the fixture, even if the launcher exits first.
     output = deque(maxlen=200)
+    env = None if access_log is None else {**os.environ, "AICHAT_LOG_LEVEL": "info"}
     with subprocess.Popen([
         sys.executable, str(root / "scripts/run.py"), "--port", str(web),
         "--mcp-http-port", str(http),
         "--data-dir", str(directory / "data"), "--upload-dir", str(directory / "uploads"),
-    ], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    ], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
-        reader = Thread(target=output.extend, args=(process.stdout,), daemon=True)
+        def drain():
+            for line in process.stdout:
+                output.append(line)
+                if access_log is not None:
+                    match = re.search(r'"GET (/static/[^? ]+\.js)(?:\?[^ ]*)? HTTP/[^"]+" (\d{3})', line)
+                    if match:
+                        access_log.append(match.groups())
+
+        reader = Thread(target=drain, daemon=True)
         reader.start()
         try:
             deadline = time.monotonic() + 15
