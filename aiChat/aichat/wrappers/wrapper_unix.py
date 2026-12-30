@@ -29,7 +29,7 @@ TMUX_COMMAND_TIMEOUT = 5.0
 
 
 def _run_tmux(*args: str, **options):
-    return subprocess.run(["tmux", *args], **options)
+    return subprocess.run(["tmux", *args], **options)  # noqa: PLW1510 - Callers supply check via options.
 
 
 def _session_exists(session_name: str) -> bool:

@@ -7,7 +7,7 @@ from aichat.paths import INSTALL_ROOT
 
 def run_hidden(command, **options):
     options.setdefault("creationflags", getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return subprocess.run(command, **options)
+    return subprocess.run(command, **options)  # noqa: PLW1510 - Callers supply check via options.
 
 
 def git_probe(*args: str) -> str:

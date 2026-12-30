@@ -47,6 +47,7 @@ def run(script, chromium):
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(CHAT), env.get("PYTHONPATH")]))
         result = subprocess.run(
             args, cwd=CHAT, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
+            check=False,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
         )
         if result.returncode:

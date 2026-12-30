@@ -259,6 +259,7 @@ def test_regex_repair(browser, scratch, wheels, *, quiet, success=True):
     def import_regex():
         return subprocess.run(
             [str(python), "-B", "-c", "import regex"], cwd=fixture.root, env=fixture.env, timeout=10,
+            check=False,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN,
         )
 
