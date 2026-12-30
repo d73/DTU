@@ -2,16 +2,17 @@
 
 import json
 import os
-import re
 import shutil
 import socket
 import subprocess
 import sys
 import time
-from contextlib import closing
+import traceback
+from contextlib import closing, contextmanager
 from functools import cache
 from http.client import HTTPException
 from pathlib import Path
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -56,9 +57,15 @@ def dynamic_ports():
     # Other Chromium workers use port 0. Exclude the actual Windows range,
     # including on machines with a non-default start or size.
     output = subprocess.check_output(
-        ["netsh.exe", "interface", "ipv4", "show", "dynamicport", "tcp"], creationflags=HIDDEN,
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+         ("$ErrorActionPreference='Stop'; Get-NetTCPSetting -SettingName Internet | "
+         "Select-Object DynamicPortRangeStartPort,DynamicPortRangeNumberOfPorts | ConvertTo-Json -Compress")],
+        creationflags=HIDDEN, timeout=15,
     )
-    start, count = map(int, re.findall(rb":\s*([0-9]+)\s*$", output, re.MULTILINE))
+    settings = json.loads(output)
+    start = settings["DynamicPortRangeStartPort"]
+    count = settings["DynamicPortRangeNumberOfPorts"]
+    assert 0 < start < start + count <= 65536, (start, count)
     return range(start, start + count)
 
 
@@ -80,6 +87,25 @@ def free_ports(candidates):
                 continue
             return web, mcp
     raise AssertionError("No available non-dynamic launch port pair")
+
+
+@contextmanager
+def cleanup(callback, process=None):
+    """Run teardown normally, retaining any earlier exception as primary."""
+    args = () if process is None else (process,)
+    try:
+        yield
+    except BaseException as original:
+        try:
+            output = callback(*args)
+        except BaseException as secondary:  # noqa: BLE001 - retain any teardown failure on the original
+            original.add_note("Cleanup failed:\n" + "".join(traceback.format_exception(secondary, chain=False)))
+        else:
+            if process is not None:
+                original.add_note(f"Controller returncode={process.returncode}, output={output!r}")
+        raise
+    else:
+        callback(*args)
 
 
 class LaunchFixture:
@@ -145,9 +171,44 @@ class LaunchFixture:
 
     @staticmethod
     def finish(process, *, success=True):
-        output, _ = process.communicate(timeout=45)
+        try:
+            output, _ = process.communicate(timeout=45)
+        except subprocess.TimeoutExpired as error:
+            output = error.output
+            try:
+                process.kill()
+                output, _ = process.communicate(timeout=5)
+            except (OSError, subprocess.SubprocessError) as cleanup_error:
+                error.add_note(f"Controller cleanup failed: {cleanup_error!r}")
+            error.add_note(f"Controller returncode={process.returncode}, output={output!r}")
+            raise
         assert (process.returncode == 0) == success, (process.returncode, output)
         return output
+
+    @contextmanager
+    def observe(self, phase):
+        self.phase = phase
+        try:
+            yield
+        except Exception as error:
+            note = f"{self.phase} web={self.web} mcp={self.mcp}"
+            try:
+                table = subprocess.check_output(
+                    ["netstat.exe", "-ano", "-p", "tcp"], creationflags=HIDDEN, timeout=5,
+                )
+                listeners = []
+                for line in table.splitlines():
+                    fields = line.split()
+                    if len(fields) < 5 or fields[2] != b"0.0.0.0:0":
+                        continue
+                    port = int(fields[1].rsplit(b":", 1)[-1])
+                    if port in (self.web, self.mcp):
+                        listeners.append(f"listener PID {int(fields[-1])} on port {port}")
+                note += ", " + (", ".join(listeners) or "no listeners observed")
+            except Exception as lookup:  # noqa: BLE001 - optional diagnostics must never replace a test failure
+                note += f", listener lookup failed ({type(lookup).__name__})"
+            error.add_note(note)
+            raise
 
     def activation_urls(self):
         return self.activations.read_text("ascii").splitlines() if self.activations.exists() else []
@@ -224,8 +285,8 @@ def test_launch(browser, scratch):
         }
     """)
     started = time.monotonic()
-    cold = fixture.control()
-    try:
+    with cleanup(fixture.stop), fixture.observe("cold start"):
+        cold = fixture.control()
         wait_for(fixture.activation_urls, "no cold browser activation")
         page.goto(fixture.activation_urls()[0], wait_until="commit")
         page.wait_for_url(fixture.origin + "/", timeout=35000)
@@ -233,6 +294,7 @@ def test_launch(browser, scratch):
         page.wait_for_timeout(150)
         print(f"Cold first paint: {(paint[0] - started):.3f}s. Same-tab ready: {(ready - started):.3f}s.")
         fixture.finish(cold)
+        fixture.phase = "reload"
         pid = fixture.listener_pid()
         deadline = time.monotonic() + STARTUP_TIMEOUT
         with page.expect_websocket(lambda socket: "/startup/client" in socket.url):
@@ -243,6 +305,7 @@ def test_launch(browser, scratch):
         status = fixture.wait_ready(deadline, reload=True)
         assert status.get("tab") is True, "room reload lost the launcher tab lease"
         assert status["pid"] == pid
+        fixture.phase = "warm activation"
         fixture.finish(fixture.control())
         for launch in (fixture.control(), fixture.control()):
             fixture.finish(launch)
@@ -250,6 +313,7 @@ def test_launch(browser, scratch):
         assert fixture.activation_urls()[0].startswith(fixture.origin + "/startup#")
         assert fixture.listener_pid() == pid
         page.close()
+        fixture.phase = "reopen"
         reopen = fixture.control()
         wait_for(lambda: len(fixture.activation_urls()) == 2, "closed tab was not reopened")
         next_page = browser.new_page()
@@ -257,15 +321,13 @@ def test_launch(browser, scratch):
         next_page.wait_for_url(fixture.origin + "/")
         fixture.finish(reopen)
         next_page.close()
-    finally:
-        fixture.stop()
 
 
 def test_failure(browser, scratch):
     fixture = LaunchFixture(scratch, "failure", fail=True)
-    launch = fixture.control()
     page = browser.new_page(reduced_motion="reduce")
-    try:
+    with cleanup(fixture.stop), cleanup(page.close), fixture.observe("startup failure"):
+        launch = fixture.control()
         wait_for(fixture.activation_urls, "no failure browser activation")
         page.goto(fixture.activation_urls()[0], wait_until="domcontentloaded")
         expect(page.get_by_role("heading", name="Starting aiChat…")).to_be_visible()
@@ -294,28 +356,71 @@ def test_failure(browser, scratch):
         fixture.finish(launch, success=False)
         wait_for(lambda: fixture.port_is_closed(fixture.web), "failed startup left the web listener")
         wait_for(lambda: fixture.port_is_closed(fixture.mcp), "failed startup left the MCP listener")
-    finally:
-        page.close()
-        fixture.stop()
+
+
+def test_late_listener(scratch):
+    fixture = LaunchFixture(scratch, "late-listener")
+    fixture.fix_ports()
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", fixture.web))
+        listener.listen()
+        try:
+            with fixture.observe("cold start"):
+                fixture.finish(fixture.control())
+        except AssertionError as error:
+            assert "Another service is using the configured port." in str(error), error
+            notes = "\n".join(getattr(error, "__notes__", []))
+            assert f"cold start web={fixture.web} mcp={fixture.mcp}" in notes, notes
+            assert f"listener PID {os.getpid()} on port {fixture.web}" in notes, notes
+        else:
+            raise AssertionError("unexpected launch success with occupied web port")
+
+
+def test_readiness_failure():
+    # Exercise the actual quiet-launch cleanup without starting a server.
+    for timeout in (False, True):
+        child = Mock(returncode=7)
+        child.communicate.return_value = ("controller failed", None)
+        if timeout:
+            child.communicate.side_effect = [
+                subprocess.TimeoutExpired("controller", 45, output=b"partial"),
+                ("controller failed", None),
+            ]
+        original = AssertionError("forced readiness failure")
+        with (
+            patch.object(LaunchFixture, "__init__", return_value=None),
+            patch.object(LaunchFixture, "web", 0, create=True),
+            patch.object(LaunchFixture, "mcp", 0, create=True),
+            patch.object(LaunchFixture, "control", return_value=child),
+            patch.object(LaunchFixture, "wait_ready", side_effect=original),
+            patch.object(subprocess, "check_output", side_effect=OSError("lookup unavailable")),
+            patch.object(LaunchFixture, "stop", side_effect=RuntimeError("stop failed")),
+        ):
+            try:
+                test_quiet_and_foreign(None)
+            except AssertionError as error:
+                assert error is original, error
+                notes = "\n".join(error.__notes__)
+                assert "controller failed" in notes and "7" in notes and "stop failed" in notes, notes
+                assert "listener lookup failed (OSError)" in notes, notes
+                assert ("TimeoutExpired" in notes) == timeout, notes
+            else:
+                raise AssertionError("readiness failure lost")
 
 
 def test_quiet_and_foreign(scratch):
     fixture = LaunchFixture(scratch, "quiet")
-    try:
+    with cleanup(fixture.stop), fixture.observe("quiet readiness"):
         # Occupy both picks before dispatch and keep them through readiness.
         with socket.socket() as web, socket.socket() as mcp:
             web.bind(("0.0.0.0", fixture.web))
             mcp.bind(("127.0.0.1", fixture.mcp))
             quiet = fixture.control(quiet=True)
-            try:
+            with cleanup(fixture.finish, quiet):
                 assert fixture.web != web.getsockname()[1]
                 assert fixture.mcp != mcp.getsockname()[1]
                 fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT)
-            finally:
-                fixture.finish(quiet)
         assert not fixture.activation_urls()
-    finally:
-        fixture.stop()
     with closing(socket.socket()) as listener:
         fixture = LaunchFixture(scratch, "foreign")
         fixture.fix_ports()  # Deliberately test a foreign owner of the configured port.
@@ -359,7 +464,7 @@ def test_regex_repair(browser, scratch, wheels, *, quiet, success=True):
         )
 
     assert python.is_file() and import_regex().returncode != 0
-    try:
+    with cleanup(fixture.stop), fixture.observe(name):
         if quiet:
             fixture.fix_ports()
             child = subprocess.Popen(
@@ -373,7 +478,7 @@ def test_regex_repair(browser, scratch, wheels, *, quiet, success=True):
             child = fixture.control()
             wait_for(fixture.activation_urls, "interactive start with missing regex did not activate")
             page = browser.new_page()
-            try:
+            with cleanup(page.close):
                 page.goto(fixture.activation_urls()[0])
                 expect(page.get_by_role("heading", name="Starting aiChat")).to_be_visible()
                 assert import_regex().returncode != 0
@@ -402,20 +507,18 @@ def test_regex_repair(browser, scratch, wheels, *, quiet, success=True):
                     assert import_regex().returncode != 0
                     print("Failed regex repair passed: sanitized page, local log, and closed listeners.")
                     return
-            finally:
-                page.close()
         assert import_regex().returncode == 0
         fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT)
         print(f"Regex repair passed for {'quiet' if quiet else 'interactive'} startup.")
-    finally:
-        fixture.stop()
 
 
 if __name__ == "__main__":
     scratch = Path(sys.argv[1]).resolve()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
-        try:
+        with cleanup(browser.close):
+            test_readiness_failure()
+            test_late_listener(scratch)
             test_launch(browser, scratch)
             test_failure(browser, scratch)
             test_quiet_and_foreign(scratch)
@@ -426,5 +529,3 @@ if __name__ == "__main__":
                 empty = scratch / "no-wheels"
                 empty.mkdir()
                 test_regex_repair(browser, scratch, empty, quiet=False, success=False)
-        finally:
-            browser.close()

@@ -7,7 +7,7 @@ import statistics
 import subprocess
 import sys
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -83,8 +83,8 @@ class InteractiveLaunch:
 
     def wait(self):
         if win32event.WaitForSingleObject(self.process, 45000) != win32event.WAIT_OBJECT_0:
-            self.close()
-            raise TimeoutError("Interactive launcher did not exit")
+            with common.cleanup(self.close):
+                raise TimeoutError("Interactive launcher did not exit")
         return win32process.GetExitCodeProcess(self.process)
 
     def close(self):
@@ -141,29 +141,19 @@ class DirectFixture(common.LaunchFixture):
         return child
 
     def stop(self):
-        try:
-            # The successful cold launch owns the server. Stop it gracefully first.
+        # The successful cold launch owns the server. Stop it gracefully first.
+        with common.cleanup(self.interactive.close):
             super().stop()
-        finally:
-            self.interactive.close()
 
     def finish(self, process, *, success=True):
         if not isinstance(process, InteractiveLaunch):
-            try:
-                return super().finish(process, success=success)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.communicate(timeout=5)
-                raise
-        try:
+            return super().finish(process, success=success)
+        # The foreign-listener case must never call the server stop command.
+        with nullcontext() if success else common.cleanup(process.close):
             code = process.wait()
             output = process.diagnostic.read_text("utf-8") if process.diagnostic.exists() else ""
             assert (code == 0) == success, (code, output)
             return output
-        finally:
-            # The foreign-listener case must never call the server stop command.
-            if not success:
-                process.close()
 
 
 def warm_loopback_renderer(browser):
@@ -218,8 +208,9 @@ def measure_launch(browser, fixture):
         }
     """)
     started = now_ms()
-    child = fixture.control()
-    try:
+    with common.cleanup(fixture.stop), common.cleanup(page.close), fixture.observe("direct benchmark"):
+        child = fixture.control()
+
         def activation_or_error():
             if child.poll() not in (None, 0):
                 fixture.finish(child)
@@ -245,9 +236,6 @@ def measure_launch(browser, fixture):
             "room_ready_ms": ready,
         }
         return {name: timestamp - started for name, timestamp in checkpoints.items()}
-    finally:
-        page.close()
-        fixture.stop()
 
 
 def summarize(label, samples):
@@ -299,7 +287,7 @@ def main():
     maximum = None
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
-        try:
+        with common.cleanup(browser.close):
             if args.runs:
                 maximum = benchmark(browser, args.scratch, args.runs, warm_document=not args.blank_browser)
             if not args.skip_functional:
@@ -310,8 +298,6 @@ def main():
                 if args.wheels:
                     for quiet in (False, True):
                         common.test_regex_repair(browser, args.scratch, args.wheels, quiet=quiet)
-        finally:
-            browser.close()
 
     if args.acceptance and maximum >= PAINT_TARGET_MS:
         print(f"FAIL: first-paint maximum {maximum:.1f} ms requires under {PAINT_TARGET_MS} ms.", file=sys.stderr)
