@@ -18,8 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from backend.elevated_helper import require_elevation
-from backend.elevated_process import ElevatedProcess
+from backend.elevated_helper import require_elevation  # noqa: E402 - The manual launcher needs ROOT on sys.path first.
+from backend.elevated_process import ElevatedProcess  # noqa: E402 - The manual launcher needs ROOT on sys.path first.
 
 
 def plain_terminal(text):

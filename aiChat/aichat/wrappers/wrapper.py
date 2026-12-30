@@ -33,13 +33,13 @@ from aichat.common.role_labels import validate_role_label
 from aichat.jobs.wake_queue import dispatch_managed, take_trigger
 from aichat.paths import INSTALL_ROOT
 from aichat.wrappers.wrapper_mcp import (
-    SERVER_NAME as SERVER_NAME,
+    SERVER_NAME as SERVER_NAME,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.wrappers.wrapper_mcp import (
     VALID_INJECT_MODES as _VALID_INJECT_MODES,
 )
 from aichat.wrappers.wrapper_mcp import (
-    _write_json_mcp_settings as _write_json_mcp_settings,
+    _write_json_mcp_settings as _write_json_mcp_settings,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.wrappers.wrapper_mcp import (
     apply_mcp_inject as _apply_mcp_inject,

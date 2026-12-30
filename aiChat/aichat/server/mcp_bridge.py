@@ -41,19 +41,19 @@ from aichat.mail.leader_relay import (
 )
 from aichat.server.agent_roles import AgentRoles
 from aichat.server.presence import (
-    ACTIVITY_TIMEOUT as ACTIVITY_TIMEOUT,
+    ACTIVITY_TIMEOUT as ACTIVITY_TIMEOUT,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.presence import (
-    NEEDS_INPUT_TIMEOUT as NEEDS_INPUT_TIMEOUT,
+    NEEDS_INPUT_TIMEOUT as NEEDS_INPUT_TIMEOUT,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.presence import (
-    PRESENCE_TIMEOUT as PRESENCE_TIMEOUT,
+    PRESENCE_TIMEOUT as PRESENCE_TIMEOUT,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.presence import (
     PresenceTracker,
 )
 from aichat.server.presence import (
-    StatusPresence as StatusPresence,
+    StatusPresence as StatusPresence,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.read_positions import ReadPositions
 

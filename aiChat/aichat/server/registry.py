@@ -23,7 +23,7 @@ from pathlib import Path
 
 from aichat.common.atomic_io import atomic_write_text, repair_corrupt_json
 from aichat.common.chat_ids import chat_id_format_error
-from aichat.common.chat_ids import sanitize_chat_id as sanitize_chat_id
+from aichat.common.chat_ids import sanitize_chat_id as sanitize_chat_id  # noqa: PLC0414 - Explicit re-export for existing importers.
 from aichat.common.listeners import Listeners
 from aichat.common.profile_groups import active_agents
 from aichat.common.role_labels import WORKER_SUBTYPES, role_audit_log

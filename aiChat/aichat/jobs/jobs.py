@@ -1,6 +1,6 @@
 """Public Job store. All operations share a single repository and lock."""
 
-import time as time
+import time as time  # noqa: PLC0414 - Explicit re-export for existing importers.
 
 from aichat.common.atomic_io import atomic_write_text, quota_wake_lock
 

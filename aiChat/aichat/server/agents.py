@@ -21,16 +21,16 @@ from aichat.jobs.wake_queue import (
     watchdog_wake_name,
 )
 from aichat.jobs.wake_queue import (
-    dispatch_managed as dispatch_managed,
+    dispatch_managed as dispatch_managed,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.jobs.wake_queue import (
     spool_trigger as _spool_trigger,
 )
 from aichat.jobs.wake_queue import (
-    take_identity_trigger as take_identity_trigger,
+    take_identity_trigger as take_identity_trigger,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.jobs.wake_queue import (
-    take_trigger as take_trigger,
+    take_trigger as take_trigger,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.mention_recovery import MentionRecovery
 

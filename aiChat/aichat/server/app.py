@@ -65,16 +65,16 @@ from aichat.server.room_settings import (
     DEFAULT_TOOLBAR_ORDER,
 )
 from aichat.server.room_settings import (
-    CHAT_FONTS as CHAT_FONTS,
+    CHAT_FONTS as CHAT_FONTS,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.room_settings import (
-    ROOM_SUBTITLE_MAX as ROOM_SUBTITLE_MAX,
+    ROOM_SUBTITLE_MAX as ROOM_SUBTITLE_MAX,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.room_settings import (
-    THEME_MODES as THEME_MODES,
+    THEME_MODES as THEME_MODES,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.room_settings import (
-    THEME_PALETTES as THEME_PALETTES,
+    THEME_PALETTES as THEME_PALETTES,  # noqa: PLC0414 - Explicit re-export for existing importers.
 )
 from aichat.server.router import Router
 from aichat.server.rules import RuleStore

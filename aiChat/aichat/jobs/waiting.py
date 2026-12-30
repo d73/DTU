@@ -9,7 +9,7 @@ from aichat.jobs.job_lifecycle import (
 from aichat.jobs.job_watchdog import reset_state
 
 from .assignment import AssignmentConflict, Assignments, authorize_assigner
-from .contracts import WaitPermissionError as WaitPermissionError
+from .contracts import WaitPermissionError as WaitPermissionError  # noqa: PLC0414 - Explicit re-export for existing importers.
 
 MAX_WAIT_CHAIN = 50
 _WAIT_TARGET = "_wait_target"
