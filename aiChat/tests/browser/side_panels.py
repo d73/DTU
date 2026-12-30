@@ -703,6 +703,8 @@ def check_themes(page, url, screenshots):
     expect(root).to_have_attribute("data-palette", "green")
     expect(body).to_have_css("background-color", "rgb(250, 250, 250)")
     expect(root).to_have_css("--palette-bg", "#f1f6f2")
+    # The reloaded page must receive history from its own mocked socket first.
+    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN && historyReceived")
     # Side-panel restoration waits for the server's control visibility settings.
     sockets[-1].send(json.dumps({"type": "settings", "data": {"hidden_controls": []}}))
     expect(page.locator("#settings-toggle")).to_have_attribute("aria-expanded", "true")
