@@ -21,9 +21,9 @@ def check(page, termgrid, screenshots):
         def receive(data):
             if json.loads(data).get("type") == "load_earlier":
                 socket.send(json.dumps({"type": "history_earlier", "channel": "general", "has_more": False,
-                                        "messages": [dict(id=9, sender="worker", channel="general", type="decision",
-                                                          text="@Derek Approve the new sidebar layout? Keep teams and groups in reporting order.",
-                                                          time="18:50", metadata={"choices": ["YES", "NO"]})]}))
+                                        "messages": [{"id": 9, "sender": "worker", "channel": "general", "type": "decision",
+                                                          "text": "@Derek Approve the new sidebar layout? Keep teams and groups in reporting order.",
+                                                          "time": "18:50", "metadata": {"choices": ["YES", "NO"]}}]}))
         socket.on_message(receive)
 
     mock_chat_routes(page, connected)
@@ -42,12 +42,12 @@ def check(page, termgrid, screenshots):
         window.select(space,[space]);
         </script>"""))
     rows = [
-        dict(job=None, id=9, channel="general", sender="worker", timestamp=1797562200,
-             summary="@Derek Approve the new sidebar layout? Keep teams and groups in reporting order.",
-             choices=["YES", "NO"]),
-        dict(job=42, id=0, channel="general", sender="worker", timestamp=1797562500,
-             summary="@Derek Keep drafts separate for each Job?",
-             choices=["Dismiss", "Accept"]),
+        {"job": None, "id": 9, "channel": "general", "sender": "worker", "timestamp": 1797562200,
+             "summary": "@Derek Approve the new sidebar layout? Keep teams and groups in reporting order.",
+             "choices": ["YES", "NO"]},
+        {"job": 42, "id": 0, "channel": "general", "sender": "worker", "timestamp": 1797562500,
+             "summary": "@Derek Keep drafts separate for each Job?",
+             "choices": ["Dismiss", "Accept"]},
     ]
 
     def api(route):
@@ -93,8 +93,8 @@ def check(page, termgrid, screenshots):
     expect(panel.get_by_text("No pending choices.")).to_be_visible()
     assert posts == [("/api/messages/9/resolve_decision", {"choice": "YES"}),
                      ("/api/inbox", [[42, 0, 1797562500]])], posts
-    rows.append(dict(job=42, id=1, channel="general", sender="worker", timestamp=1797562550,
-                     summary="Another suggestion", choices=["Dismiss", "Accept"]))
+    rows.append({"job": 42, "id": 1, "channel": "general", "sender": "worker", "timestamp": 1797562550,
+                     "summary": "Another suggestion", "choices": ["Dismiss", "Accept"]})
     frame.evaluate("Hub.emit('settings', {data:{}})")
     panel.get_by_text("Accept", exact=True).click()
     expect(panel.locator("article")).to_have_count(0)
@@ -106,12 +106,12 @@ def check(page, termgrid, screenshots):
     assert panel.evaluate("el => el.scrollWidth <= el.clientWidth")
     # Escape hides only the selected entry. No decision request is sent.
     rows.extend([
-        dict(job=None, id=10, channel="general", sender="worker", timestamp=1797562600,
-             summary="First decision", choices=["YES", "NO"]),
-        dict(job=None, id=11, channel="general", sender="worker", timestamp=1797562700,
-             summary="Second decision", choices=["YES", "NO"]),
-        dict(job=None, id=12, channel="general", sender="worker", timestamp=1797562800,
-             summary="Plain mention", choices=[]),
+        {"job": None, "id": 10, "channel": "general", "sender": "worker", "timestamp": 1797562600,
+             "summary": "First decision", "choices": ["YES", "NO"]},
+        {"job": None, "id": 11, "channel": "general", "sender": "worker", "timestamp": 1797562700,
+             "summary": "Second decision", "choices": ["YES", "NO"]},
+        {"job": None, "id": 12, "channel": "general", "sender": "worker", "timestamp": 1797562800,
+             "summary": "Plain mention", "choices": []},
     ])
     frame.evaluate("Hub.emit('settings', {data:{}})")
     expect(panel.locator("article")).to_have_count(2)
@@ -163,8 +163,8 @@ def check(page, termgrid, screenshots):
     expect(panel).to_have_js_property("inert", False)
     # A choice submitted from the timeline clears the badge even without
     # receiving the corresponding WebSocket message_update.
-    rows.insert(0, dict(job=None, id=13, channel="general", sender="worker", timestamp=1797562900,
-                        summary="Timeline choice", choices=["YES", "NO"]))
+    rows.insert(0, {"job": None, "id": 13, "channel": "general", "sender": "worker", "timestamp": 1797562900,
+                        "summary": "Timeline choice", "choices": ["YES", "NO"]})
     toggle.click()
     frame.evaluate("Hub.emit('settings', {data:{}})")
     expect(panel.locator(".inbox-body")).to_contain_text("Timeline choice")

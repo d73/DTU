@@ -197,7 +197,7 @@ def check_rendering(page):
     channels = ["general", ".config", "_release_", "__proto__", "123", "release."]
 
     def output(text, platform="win32"):
-        return page.evaluate(render, dict(text=text, platform=platform, channels=channels))
+        return page.evaluate(render, {'text': text, 'platform': platform, 'channels': channels})
 
     markup = "See #.CONFIG. #_release_ #__proto__ #release.. #123 #.config-extra"
     assert output(markup)["tags"] == ["#.CONFIG", "#_release_", "#__proto__", "#release."]
