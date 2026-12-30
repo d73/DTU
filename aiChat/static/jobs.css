@@ -935,8 +935,22 @@ a.job-wait-badge:hover { text-decoration: underline; }
 
 #jobs-conv-message-content:has(> .job-msg) { padding-top: 16px; }
 
-/* Keep the toolbar under the pointer while the role pill fades in. */
-.job-msg .bubble-role { transition-property: opacity, background; }
+/* Reserve the role pill's hover width so Reply stays under the pointer. */
+.job-msg .bubble-role {
+    max-width: 120px;
+    padding: 1px 6px;
+    pointer-events: none;
+    transition-property: opacity, background;
+}
+
+.job-msg:is(:hover, .delete-origin) .bubble-role,
+.job-msg .bubble-role:is(.has-role, :focus-visible) {
+    pointer-events: auto;
+}
+
+.job-msg .bubble-role:focus-visible {
+    opacity: 0.7;
+}
 
 .job-msg:is(:hover, :focus-within) .job-msg-actions,
 .job-msg .job-msg-actions.confirming {
