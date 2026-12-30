@@ -27,11 +27,11 @@ _UNSET = object()
 
 def _normalize_roles(roles: object) -> list[str]:
     if not isinstance(roles, list):
-        raise ValueError("Rule roles must be an array of role names.")
+        raise ValueError("Rule roles must be an array of role names.")  # noqa: TRY004 - Keep the ValueError validation contract.
     normalized = {}
     for value in roles:
         if not isinstance(value, str):
-            raise ValueError("Rule roles must be an array of role names.")
+            raise ValueError("Rule roles must be an array of role names.")  # noqa: TRY004 - Keep the ValueError validation contract.
         role = value.strip()
         if not 1 <= len(role) <= MAX_ROLE_CHARS or value.splitlines() != [value]:
             raise ValueError(f"Each rule role must be a single line of 1 to {MAX_ROLE_CHARS} characters.")
@@ -67,9 +67,9 @@ class RuleStore:
             self._migrate_legacy()
             self._epoch = 1
         else:
-            raise ValueError("expected a JSON object or list")
+            raise ValueError("expected a JSON object or list")  # noqa: TRY004 - Keep the ValueError validation contract.
         if not isinstance(self._rules, list):
-            raise ValueError("rules must be a list")
+            raise ValueError("rules must be a list")  # noqa: TRY004 - Keep the ValueError validation contract.
         if self._rules:
             self._next_id = max(d["id"] for d in self._rules) + 1
 

@@ -15,7 +15,7 @@ def read_object(path: Path) -> dict:
     try:
         value = json.loads(path.read_text("utf-8"))
         if not isinstance(value, dict):
-            raise ValueError("expected a JSON object")
+            raise ValueError("expected a JSON object")  # noqa: TRY004 - Keep the ValueError validation contract.
         return value
     except Exception as exc:  # noqa: BLE001 - Quarantine unreadable state.
         _quarantine_corrupt(path, exc)

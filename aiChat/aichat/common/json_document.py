@@ -25,5 +25,5 @@ def write_json_document(path: Path, data) -> None:
 
 def json_list(data) -> list:
     if not isinstance(data, list):
-        raise ValueError("expected a JSON list")
+        raise ValueError("expected a JSON list")  # noqa: TRY004 - Keep the ValueError validation contract.
     return data

@@ -56,7 +56,7 @@ class Definitions:
     def save(self, scopes, scope, expected_version, rules, view=None):
         """Replace local rules. An omitted view preserves local presentation."""
         if not isinstance(rules, list):
-            raise ValueError("expected a rule list")
+            raise ValueError("expected a rule list")  # noqa: TRY004 - Keep the ValueError validation contract.
         ids = set()
         for rule in rules:
             if not isinstance(rule, dict) or not _key(rule.get("id")) or rule["id"] in ids:

@@ -30,7 +30,7 @@ def new_lifecycle(core=TODO):
 def read_lifecycle(state) -> dict:
     """Normalize legacy workflow fields while checking the stored Job state."""
     if not isinstance(state, dict):
-        raise ValueError("invalid Job lifecycle")
+        raise ValueError("invalid Job lifecycle")  # noqa: TRY004 - Keep the ValueError validation contract.
     lifecycle = dict(state, managed_by="manual", stage_id=None)
     validate_lifecycle(lifecycle)
     return lifecycle
@@ -38,7 +38,7 @@ def read_lifecycle(state) -> dict:
 
 def validate_lifecycle(state):
     if not isinstance(state, dict):
-        raise ValueError("invalid Job lifecycle")
+        raise ValueError("invalid Job lifecycle")  # noqa: TRY004 - Keep the ValueError validation contract.
     core = state.get("core_id")
     if not isinstance(core, str) or core not in LEGACY_STATUS:
         raise ValueError("unknown Job core state")

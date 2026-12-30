@@ -206,7 +206,7 @@ async def _codex_read(process):
 
     await send("initialize", 1, {"clientInfo": {"name": "aiChat", "version": "1.0.0"}})
     if not isinstance(await reply(1), dict):
-        raise ValueError("Quota initialization failed")
+        raise ValueError("Quota initialization failed")  # noqa: TRY004 - Keep the ValueError validation contract.
     await send("initialized")
     await send("account/rateLimits/read", 2)
     windows = parse_codex(await reply(2))

@@ -44,7 +44,7 @@ class ReadPositions:
         try:
             data = json.loads(path.read_text("utf-8"))
             if not isinstance(data, dict):
-                raise ValueError("Expected cursor state object")
+                raise ValueError("Expected cursor state object")  # noqa: TRY004 - Keep the ValueError validation contract.
             with self._cursors_lock:
                 self._cursors.update(data)
         except Exception:  # noqa: BLE001 - Recover from unreadable cursor state.

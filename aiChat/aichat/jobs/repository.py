@@ -149,7 +149,7 @@ class JobRepository(Waiting, MessagePins, GuardHistory):
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
             if not isinstance(raw, list):
-                raise ValueError("expected a JSON list of jobs")
+                raise ValueError("expected a JSON list of jobs")  # noqa: TRY004 - Keep the ValueError validation contract.
             needs_save = False
             for job in raw:
                 needs_save |= self._load_job(job)
@@ -165,7 +165,7 @@ class JobRepository(Waiting, MessagePins, GuardHistory):
     def _load_job(job: dict) -> bool:
         """Load the canonical record and report whether it needs a stable ID."""
         if not isinstance(job, dict):
-            raise ValueError("expected a Job record")
+            raise ValueError("expected a Job record")  # noqa: TRY004 - Keep the ValueError validation contract.
         if "status" in job:
             raise ValueError("unexpected stored Job status; use the lifecycle field only")
         job["lifecycle"] = read_lifecycle(job.get("lifecycle"))
@@ -388,7 +388,7 @@ class JobRepository(Waiting, MessagePins, GuardHistory):
 
     def _validate_decision_cards_locked(self, job, links):
         if not isinstance(links, list):
-            raise ValueError("decision_cards must be a list")
+            raise ValueError("decision_cards must be a list")  # noqa: TRY004 - Keep the ValueError validation contract.
         checked = []
         seen = set()
         for link in links:

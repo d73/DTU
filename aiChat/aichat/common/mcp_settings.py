@@ -37,7 +37,7 @@ def read_json_settings(source: str, path: Path) -> dict:
     try:
         settings = json.loads(source.removeprefix("\ufeff"), object_pairs_hook=_unique_properties)
         if not isinstance(settings, dict) or not isinstance(settings.get("mcpServers", {}), dict):
-            raise ValueError
+            raise ValueError  # noqa: TRY004 - Keep the ValueError validation contract.
     except (TypeError, ValueError):
         raise ValueError(str(path)) from None
     return settings

@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 def validate_decision_html(source: str) -> str:
     """Check the public placeholders before saving or rendering an HTML override."""
     if not isinstance(source, str):
-        raise ValueError("Decision email HTML must be text")
+        raise ValueError("Decision email HTML must be text")  # noqa: TRY004 - Keep the ValueError validation contract.
     for match in _HTML_FIELD.finditer(source):
         if match[1] not in _ALLOWED_HTML_FIELDS:
             raise TemplateMarkupError(

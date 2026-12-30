@@ -40,7 +40,7 @@ def validate_role_groups(settings: object) -> dict[str, str]:
     aliases = {}
     for group, labels in settings.items():
         if not isinstance(labels, list):
-            raise ValueError(f"role_groups.{group} must be a list of role labels")
+            raise ValueError(f"role_groups.{group} must be a list of role labels")  # noqa: TRY004 - Keep the ValueError validation contract.
         for value in labels:
             try:
                 label = validate_role_label(value)

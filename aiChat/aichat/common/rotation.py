@@ -47,7 +47,7 @@ class RotationLimits:
     def from_config(cls, config):
         section = config.get("rotation", {})
         if not isinstance(section, dict):
-            raise ValueError("rotation must be a config table")
+            raise ValueError("rotation must be a config table")  # noqa: TRY004 - Keep the ValueError validation contract.
         defaults = cls()
         values = {}
         for key in ("max_bytes", "max_days", "server_retention_days"):
@@ -392,7 +392,7 @@ def archived_attachment_messages(directory, kind):
                     for line in stream:
                         message = json.loads(line)
                         if not isinstance(message, dict):
-                            raise ValueError(f"Invalid archived chat record: {path}")
+                            raise ValueError(f"Invalid archived chat record: {path}")  # noqa: TRY004 - Keep the ValueError validation contract.
                         yield message
                 else:
                     jobs = json.load(stream)

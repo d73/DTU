@@ -145,7 +145,7 @@ def _quota_wake_gate(data_dir, identity_id):
     except FileNotFoundError:
         states = {}
     if not isinstance(states, dict):
-        raise ValueError("Invalid quota wake state")
+        raise ValueError("Invalid quota wake state")  # noqa: TRY004 - Keep the ValueError validation contract.
     pause = states.get(identity_id)
     if pause is not None and type(pause) is not bool:
         raise ValueError("Invalid registration wake state")

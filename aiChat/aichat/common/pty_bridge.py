@@ -44,7 +44,7 @@ def receive_frame(sock, *, deadline=None):
         raise ValueError('bridge frame exceeds limit')
     result = json.loads(_recv_exact(sock, length, deadline))
     if not isinstance(result, dict):
-        raise ValueError('bridge frame must be an object')
+        raise ValueError('bridge frame must be an object')  # noqa: TRY004 - Keep the ValueError validation contract.
     return result
 
 

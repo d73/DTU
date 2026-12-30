@@ -85,7 +85,7 @@ def process_inventory():
         if isinstance(processes, dict):
             processes = [processes]
         if not isinstance(processes, list):
-            raise ValueError("invalid process inventory")
+            raise ValueError("invalid process inventory")  # noqa: TRY004 - Keep the ValueError validation contract.
         return processes
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise RuntimeError("Cannot inspect running agents; refusing to risk duplicate sessions.") from exc

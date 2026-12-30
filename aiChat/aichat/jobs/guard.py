@@ -154,7 +154,7 @@ class GuardHistory(JobStorage):
     ) -> JobResetHistory | None:
         """Persist an already verified server-side review, returning history on retry."""
         if not isinstance(review_cycle_id, str):
-            raise ValueError("invalid Job review cycle ID")
+            raise ValueError("invalid Job review cycle ID")  # noqa: TRY004 - Keep the ValueError validation contract.
         key = review_cycle_id.encode("utf-8")
         if not 1 <= len(key) <= 256:
             raise ValueError("invalid Job review cycle ID")

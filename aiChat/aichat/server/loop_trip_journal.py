@@ -135,7 +135,7 @@ class TripJournal:
         for row in payload["trips"]:
             try:
                 if not isinstance(row, dict):
-                    raise ValueError("Invalid trip row")
+                    raise ValueError("Invalid trip row")  # noqa: TRY004 - Keep the ValueError validation contract.
                 record = TripRecord(**{key: row[key] for key in _TRIP_FIELDS & row.keys()})
                 if record.trip_id in records:
                     raise ValueError("Duplicate trip")
