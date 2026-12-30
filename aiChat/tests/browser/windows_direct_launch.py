@@ -7,10 +7,15 @@ import statistics
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
+import win32api
+import win32event
+import win32job
+import win32process
 import windows_fast_launch as common
 from playwright.sync_api import sync_playwright
 
@@ -43,6 +48,61 @@ sys.stderr = ErrorRecorder(sys.stderr)
 """
 
 
+class InteractiveLaunch:
+    """Keep the batch shell, venv redirector and interpreter in one private job."""
+
+    def __init__(self, arguments, root, env, diagnostic):
+        self.diagnostic = diagnostic
+        self.job = win32job.CreateJobObject(None, "")
+        limits = win32job.QueryInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation)
+        limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation, limits)
+        info = win32process.STARTUPINFO()
+        info.dwFlags = subprocess.STARTF_USESHOWWINDOW
+        info.wShowWindow = subprocess.SW_HIDE
+        # Retain a real console for interactive detection. Assign the shell
+        # before it can run start.bat, so even short-lived parents are covered.
+        self.process, thread, _, _ = win32process.CreateProcess(
+            arguments[0], subprocess.list2cmdline(arguments), None, None, False,
+            subprocess.CREATE_NEW_CONSOLE | win32process.CREATE_SUSPENDED, env, str(root), info,
+        )
+        try:
+            win32job.AssignProcessToJobObject(self.job, self.process)
+            win32process.ResumeThread(thread)
+        except Exception:
+            win32api.TerminateProcess(self.process, 1)
+            win32event.WaitForSingleObject(self.process, 5000)
+            raise
+        finally:
+            thread.Close()
+
+    def poll(self):
+        if win32event.WaitForSingleObject(self.process, 0) == win32event.WAIT_OBJECT_0:
+            return win32process.GetExitCodeProcess(self.process)
+        return None
+
+    def wait(self):
+        if win32event.WaitForSingleObject(self.process, 45000) != win32event.WAIT_OBJECT_0:
+            self.close()
+            raise TimeoutError("Interactive launcher did not exit")
+        return win32process.GetExitCodeProcess(self.process)
+
+    def close(self):
+        if self.job is None:
+            return
+        # A timed-out cmd.exe can leave python.exe mapped in the copied venv.
+        win32job.TerminateJobObject(self.job, 1)
+        common.wait_for(
+            lambda: win32job.QueryInformationJobObject(
+                self.job, win32job.JobObjectBasicAccountingInformation,
+            )["ActiveProcesses"] == 0,
+            "Interactive launcher descendants did not exit", timeout=5,
+        )
+        self.job.Close()
+        self.job = None
+        self.process.Close()
+
+
 class DirectFixture(common.LaunchFixture):
     def __init__(self, scratch, name, **kwargs):
         super().__init__(scratch, name, **kwargs)
@@ -52,6 +112,7 @@ class DirectFixture(common.LaunchFixture):
         self.instrumentation = self.root / "instrumentation"
         self.instrumentation.mkdir()
         (self.instrumentation / "sitecustomize.py").write_text(CONSOLE_SHIM, "utf-8")
+        self.interactive = ExitStack()
         self.launches = 0
         self.dispatch = self.root / "dispatch.txt"
 
@@ -73,29 +134,34 @@ class DirectFixture(common.LaunchFixture):
             "AICHAT_TEST_CONSOLE": str(diagnostic),
             "AICHAT_TEST_DISPATCH": str(self.dispatch),
         }
-        info = subprocess.STARTUPINFO()
-        info.dwFlags = subprocess.STARTF_USESHOWWINDOW
-        info.wShowWindow = subprocess.SW_HIDE
-        # A real console preserves start.bat's interactive detection. It stays
-        # hidden, and the shim records only the intended shell activation.
-        child = subprocess.Popen(
-            arguments, cwd=self.root, env=env, startupinfo=info, creationflags=subprocess.CREATE_NEW_CONSOLE,
-        )
-        child.diagnostic = diagnostic
+        child = InteractiveLaunch(arguments, self.root, env, diagnostic)
+        self.interactive.callback(child.close)
         return child
 
-    @staticmethod
-    def finish(process, *, success=True):
+    def stop(self):
         try:
-            output, _ = process.communicate(timeout=45)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.communicate(timeout=5)
-            raise
-        if hasattr(process, "diagnostic"):
+            # The successful cold launch owns the server. Stop it gracefully first.
+            super().stop()
+        finally:
+            self.interactive.close()
+
+    def finish(self, process, *, success=True):
+        if not isinstance(process, InteractiveLaunch):
+            try:
+                return super().finish(process, success=success)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate(timeout=5)
+                raise
+        try:
+            code = process.wait()
             output = process.diagnostic.read_text("utf-8") if process.diagnostic.exists() else ""
-        assert (process.returncode == 0) == success, (process.returncode, output)
-        return output
+            assert (code == 0) == success, (code, output)
+            return output
+        finally:
+            # The foreign-listener case must never call the server stop command.
+            if not success:
+                process.close()
 
 
 def warm_loopback_renderer(browser):
