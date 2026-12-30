@@ -13,7 +13,8 @@ from unittest.mock import patch
 import agent_pill_order
 from agent_pill_order import free_ports, post, server
 from aichat.jobs.wake_queue import read_spooled_trigger
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import expect, sync_playwright
 
 
 def fixture_install(directory):
@@ -217,8 +218,25 @@ def check_browser(page, directory, screenshot, picker_only=False):
         def send_and_check(text, targets, retained=""):
             input_box = page.locator("#input")
             input_box.fill(text)
-            input_box.press("Enter")
-            expect(input_box).to_have_value(retained)
+            # The initial socket can reconnect during the picker interactions.
+            send_deadline = time.monotonic() + 5
+            try:
+                page.wait_for_function("""() => ws?.readyState === WebSocket.OPEN && historyReceived
+                    && document.querySelector('#send').getAttribute('aria-disabled') === 'false'
+                    && document.querySelector('#mention-menu').classList.contains('hidden')
+                """, timeout=5000)
+                input_box.press("Enter")
+                remaining = (send_deadline - time.monotonic()) * 1000
+                assert remaining > 0, "Send exceeded the draft assertion budget"
+                expect(input_box).to_have_value(retained, timeout=remaining)
+            except (PlaywrightTimeoutError, AssertionError) as error:
+                state = page.evaluate("""() => ({
+                    socket: ws?.readyState, historyReceived, focus: document.activeElement.id,
+                    disabled: document.querySelector('#send').getAttribute('aria-disabled'),
+                    menuHidden: document.querySelector('#mention-menu').classList.contains('hidden'),
+                    status: document.querySelector('#attachment-status').textContent,
+                })""")
+                raise AssertionError((text, state)) from error
             deadline = time.monotonic() + 4
             # Dispatch broadcasts first, then publishes the wakes on the server event loop.
             # Cross that loop after the echo before inspecting the spool once.
