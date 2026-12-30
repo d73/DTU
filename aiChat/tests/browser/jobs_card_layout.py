@@ -42,6 +42,17 @@ def timestamp(seconds):
 def check_board(page, url, mode, width, screenshots):
     errors = []
     sockets = []
+
+    def report_failed_script(request):
+        if request.resource_type == "script":
+            print("Failed script", urlsplit(request.url).path, request.failure, flush=True)
+
+    def report_script_status(response):
+        if response.status >= 400 and response.request.resource_type == "script":
+            print("Failed script", urlsplit(response.url).path, response.status, flush=True)
+
+    page.on("requestfailed", report_failed_script)
+    page.on("response", report_script_status)
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script(CONTROL_IDLE_CLOCK.replace("TEST_NOW", str(NOW * 1000)))
 
