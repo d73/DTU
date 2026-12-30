@@ -75,7 +75,7 @@ class ServerControls:
         folder_root = self.root / "logs"
         folder_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=folder_root, prefix="restart-") as folder:
-            self.controller = subprocess.Popen(
+            self.controller = subprocess.Popen(  # noqa: ASYNC220 - Keep synchronous launch errors in this handler.
                 [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                  "-File", str(self.root / "windows/server_ctl.ps1"), "restart",
                  "-GracefulPid", str(os.getpid()), "-ReadyDirectory", folder],

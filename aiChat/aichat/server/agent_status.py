@@ -102,7 +102,7 @@ def build_snapshot(targets, presence, visible_jobs, channel, *, quota_pauses=Non
                       "both": "usage limit and monthly spend limit"}[pause["reason"]]
             label = f"Quota paused · {reason}"
             if retry := pause["retry_at"]:
-                local = datetime.fromisoformat(retry.upper().replace("Z", "+00:00")).astimezone()
+                local = datetime.fromisoformat(retry.upper().replace("Z", "+00:00")).astimezone()  # noqa: FURB162 - Keep UTC normalization before parsing, including error text.
                 label += f" · retries ~{local.strftime('%I:%M%p').lstrip('0').lower()}"
             fallback = next((job["quota_fallback"] for job in jobs
                              if (job.get("assignment") or {}).get("assigned_by") == name

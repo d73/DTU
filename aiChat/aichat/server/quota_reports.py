@@ -61,7 +61,7 @@ class QuotaReport:
             if retry_at is not None:
                 if not isinstance(retry_at, str) or not _RETRY_UTC.fullmatch(retry_at):
                     raise ValueError("retry_at must be a UTC RFC 3339 timestamp")
-                datetime.fromisoformat(retry_at.upper().replace("Z", "+00:00"))
+                datetime.fromisoformat(retry_at.upper().replace("Z", "+00:00"))  # noqa: FURB162 - Keep UTC normalization before parsing, including error text.
         elif state != "recovered" or reason is not None or retry_at is not None:
             raise ValueError("invalid recovery report")
         return cls(agent, session, seq, state, reason, retry_at)

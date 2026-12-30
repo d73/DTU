@@ -163,7 +163,7 @@ async def open_path(body: dict):
         is_file = p.is_file()
         if not is_file and not p.is_dir():
             return JSONResponse({"error": "Path not found", "path": str(p)}, status_code=404)
-        subprocess.Popen(_file_manager_command(p, is_file=is_file))
+        subprocess.Popen(_file_manager_command(p, is_file=is_file))  # noqa: ASYNC220 - Keep synchronous launch errors in this handler.
     except Exception as e:  # noqa: BLE001 - Return file manager failures as JSON.
         return JSONResponse({"error": str(e), "path": str(p)}, status_code=500)
 
