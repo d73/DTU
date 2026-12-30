@@ -1,0 +1,2 @@
+-r ../aiChat/tools/requirements.txt
+pywinpty==3.1.2

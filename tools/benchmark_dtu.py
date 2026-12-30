@@ -1,5 +1,6 @@
 """Opt-in Windows benchmarks for aiChat storage/presence and TermGrid shell PTYs."""
 
+import argparse
 import asyncio
 import platform
 import sys
@@ -124,12 +125,26 @@ async def panes(count, directory):
 
 
 async def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-pty", action="store_true", help="Run only aiChat benchmarks")
+    args = parser.parse_args()
+    if args.no_pty:
+        print("TermGrid PTY benchmarks skipped (--no-pty).", flush=True)
+    else:
+        try:
+            from winpty import PtyProcess  # noqa: F401 - check the same import as Pane.start
+        except (ImportError, OSError):
+            raise SystemExit(
+                f'PTY requires pywinpty. Run & "{sys.executable}" -m pip install pywinpty==3.1.2 or use --no-pty.'
+            ) from None
+
     print(platform.platform(), platform.python_version())
     with TemporaryDirectory(prefix="dtu-bench-") as tmp:
         for count in (1, 10, 50):
             chat(count, Path(tmp))
-        for count in (1, 5, 10):
-            await panes(count, Path(tmp))
+        if not args.no_pty:
+            for count in (1, 5, 10):
+                await panes(count, Path(tmp))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,20 @@
 # DTU performance baseline
 
-Run `python tools/benchmark_dtu.py` from the repository root on Windows x64 with Python 3.13, aiChat/tools/requirements.txt and pywinpty 3.1.2 installed in the same environment. The harness uses a disposable directory under the system temporary directory. Set TEMP and TMP to your scratch folder for a local development run. No running services or desktop sessions are needed.
+## Setup
+
+From the repository root on Windows x64 with Python 3.13, run these PowerShell commands. Replace `my-name` with your scratch folder name and use a fresh virtual environment.
+
+```powershell
+py -3.13 -m venv ..\Temp\Scratch\my-name\dtu-bench-venv
+..\Temp\Scratch\my-name\dtu-bench-venv\Scripts\python.exe -m pip install -r tools/requirements-benchmark.txt
+..\Temp\Scratch\my-name\dtu-bench-venv\Scripts\python.exe tools/benchmark_dtu.py
+```
+
+TermGrid installs pywinpty 3.1.2 in its own Windows environment. A separate Python installation or aiChat environment does not inherit it. The benchmark requirements install both aiChat dependencies and pywinpty in the same environment. The default run checks that it can import the PTY driver before timing either workload.
+
+For aiChat alone, install `aiChat/tools/requirements.txt` instead and run `..\Temp\Scratch\my-name\dtu-bench-venv\Scripts\python.exe tools/benchmark_dtu.py --no-pty`. The output confirms that the PTY benchmarks were skipped.
+
+The harness uses a disposable directory under the system temporary directory. Set TEMP and TMP to your scratch folder for a local development run. No running services or desktop sessions are needed.
 
 ## Baseline at 9d8c1fe
 
