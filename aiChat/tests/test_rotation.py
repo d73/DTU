@@ -462,7 +462,7 @@ class RotationTests(unittest.TestCase):
             archive.symlink_to(outside)
         except OSError as exc:
             self.skipTest(f"Cannot create test symlink: {exc}")
-        with self.assertLogs("aichat.common.rotation", "WARNING"):
+        with self.assertLogs("aichat.jobs.jobs", "WARNING"):
             self.assertEqual(list(eligible_job_archives(archive.parent, NOW + 30 * DAY)), [])
         self.assertTrue(archive.is_symlink())
         self.assertTrue(outside.is_file())
