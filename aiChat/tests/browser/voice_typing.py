@@ -7,6 +7,7 @@ SpeechRecognition is replaced at the browser API boundary: these checks do
 not test microphone hardware, recognition accuracy, or the speech service.
 """
 import argparse
+import time
 import uuid
 
 from playwright.sync_api import expect, sync_playwright
@@ -176,9 +177,11 @@ def rapid_typing(page):
 def stop_during_edit_restart(page):
     page.locator('#mic').click()
     speech(page, 'old words')
+    page.clock.pause_at(time.time() + 10)
     page.locator('#input').fill('Keep edit')
+    assert page.evaluate('speech.runs[0].aborts') == 1
     page.locator('#mic').click()
-    page.wait_for_timeout(400)
+    page.clock.run_for(251)
     assert page.evaluate('speech.runs.length') == 1
     expect(page.locator('#mic')).to_have_attribute('aria-pressed', 'false')
     expect(page.locator('#input')).to_have_value('Keep edit')
@@ -198,6 +201,8 @@ def main():
                 page = browser.new_page(viewport={'width': 1280, 'height': 900})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
+                if check is stop_during_edit_restart:
+                    page.clock.install()
                 page.add_init_script(SPEECH_API)
                 try:
                     page.goto(args.url)
