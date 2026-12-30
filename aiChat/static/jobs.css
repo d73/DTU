@@ -935,6 +935,9 @@ a.job-wait-badge:hover { text-decoration: underline; }
 
 #jobs-conv-message-content:has(> .job-msg) { padding-top: 16px; }
 
+/* Keep the toolbar under the pointer while the role pill fades in. */
+.job-msg .bubble-role { transition-property: opacity, background; }
+
 .job-msg:is(:hover, :focus-within) .job-msg-actions,
 .job-msg .job-msg-actions.confirming {
     opacity: 1;
