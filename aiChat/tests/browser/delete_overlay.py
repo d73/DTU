@@ -89,7 +89,7 @@ def check_pack(page, name, css, expected):
     page.evaluate("enterDeleteMode(1)")
     actual = page.locator("#delete-bar > div, #delete-bar button").evaluate_all(
         "nodes => nodes.map(node => getComputedStyle(node).backgroundColor)")
-    colors = ["rgb(%d, %d, %d)" % tuple(bytes.fromhex(color)) for color in expected.split()]
+    colors = ["rgb({}, {}, {})".format(*bytes.fromhex(color)) for color in expected.split()]
     assert actual == colors, (name, actual, colors)
     print("PASS", name)
 

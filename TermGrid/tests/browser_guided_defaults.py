@@ -28,7 +28,8 @@ def check(page, url):
                     codex:{models:['manual','gpt-6.2','gpt-6.10','gpt-6.3']},
                     agy:{models:['claude-other','gemini-example']},
                     claude:{acp:true,
-                        models:['alternate','claude-a-4-5','claude-b-5-1-20260601','claude-b-5-1-20260801']}}}, null, true);
+                        models:['alternate','claude-a-4-5','claude-b-5-1-20260601',
+                            'claude-b-5-1-20260801']}}}, null, true);
             beginSetup(state);
             const dialog = document.createElement('section');
             document.querySelector('main').replaceChildren(dialog);
