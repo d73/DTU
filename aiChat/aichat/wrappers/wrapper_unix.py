@@ -96,11 +96,11 @@ def inject(text: str, *, tmux_session: str, delay: float = 0.3) -> bool:
     buffer_name = f"aichat-inject-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     try:
         return _deliver(text, tmux_session, buffer_name, delay)
-    except Exception as exc:  # launching tmux itself failed, not a non-zero exit
+    except Exception as exc:  # noqa: BLE001 - launching tmux itself failed, not a non-zero exit
         print(f"  INJECT FAILED: {type(exc).__name__}: {exc}")
         try:
             _drop_buffer(buffer_name)
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - Buffer cleanup is best effort.
             pass
         return False
 
@@ -206,7 +206,7 @@ def get_activity_checker(session_name, trigger_flag=None, *, provider="", agent_
             # A live busy status (e.g. "1 background terminal running") counts as working even when quiet.
             _is_active[0] = (triggered or changed or busy_marker) and (not done_marker or triggered) and not _needs_input[0]
             return _is_active[0]
-        except Exception:
+        except Exception:  # noqa: BLE001 - Fall back when input detection fails.
             _needs_input[0] = False
             return triggered
 

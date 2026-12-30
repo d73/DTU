@@ -122,7 +122,7 @@ class RuntimeRegistry:
         for cb in self._on_retirement_cbs:
             try:
                 cb(identities, names)
-            except Exception:
+            except Exception:  # noqa: BLE001 - Retirement survives cleanup failures.
                 log.warning("Could not finish cleanup for %d retired registrations", len(identities))
 
     def _notify(self):
@@ -138,7 +138,7 @@ class RuntimeRegistry:
         if p.exists():
             try:
                 self._renames = json.loads(p.read_text("utf-8"))
-            except Exception:
+            except Exception:  # noqa: BLE001 - Start without unreadable rename history.
                 self._renames = {}
 
     def _save_renames(self):

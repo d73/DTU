@@ -47,7 +47,7 @@ class ReadPositions:
                 raise ValueError("Expected cursor state object")
             with self._cursors_lock:
                 self._cursors.update(data)
-        except Exception:
+        except Exception:  # noqa: BLE001 - Recover from unreadable cursor state.
             log.warning("Failed to load cursor state from %s", path)
 
     def save(self) -> None:

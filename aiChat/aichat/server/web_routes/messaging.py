@@ -96,7 +96,7 @@ def build_router(
                 *get_archive_stores(),
                 app_version=get_config().get("server", {}).get("version", ""),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Translate export failures to HTTP 500.
             return error_response(f"export failed: {exc}", 500)
         filename = f"aichat-export-{time.strftime('%Y%m%d-%H%M%S')}.zip"
         return Response(

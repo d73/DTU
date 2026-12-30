@@ -295,7 +295,7 @@ class DecisionMailRelayCoordinator(DecisionMailCoordinator):
             return
         try:
             self.wake_leader(owner, task.task_id)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - Wake failure must not invalidate delivery.
             log.warning("Decision mail wake failed (%s)", type(error).__name__)
 
     def _lookup(self, identity, value, *, claim=False):

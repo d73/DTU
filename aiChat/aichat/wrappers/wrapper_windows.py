@@ -379,7 +379,7 @@ def get_activity_checker(pid_holder, agent_name="unknown", trigger_flag=None):
             done_marker = state == 'idle'
             if state == 'working':
                 significant = True
-        except Exception:
+        except Exception:  # noqa: BLE001 - Fall back when input detection fails.
             _needs_input[0] = False
 
         # A visible "Worked for 2m 14s"-style summary (and no live busy status) means the
@@ -444,7 +444,7 @@ def _vt_keepalive_thread():
                 if (kernel32.GetConsoleMode(out_handle, ctypes.byref(mode))
                         and (mode.value & REQUIRED_BITS) != REQUIRED_BITS):
                     kernel32.SetConsoleMode(out_handle, mode.value | REQUIRED_BITS)
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - Console mode restoration is best effort.
                 pass
             _time.sleep(0.001)
         while True:
@@ -452,7 +452,7 @@ def _vt_keepalive_thread():
                 if (kernel32.GetConsoleMode(out_handle, ctypes.byref(mode))
                         and (mode.value & REQUIRED_BITS) != REQUIRED_BITS):
                     kernel32.SetConsoleMode(out_handle, mode.value | REQUIRED_BITS)
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - Console mode restoration is best effort.
                 pass
             _time.sleep(0.01)
 

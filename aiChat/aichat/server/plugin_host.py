@@ -214,7 +214,7 @@ class PluginHost:
                     startup(staged)
                 if activate is not None:
                     activate()
-            except (Exception, SystemExit) as error:
+            except (Exception, SystemExit) as error:  # noqa: BLE001 - Roll back imports on any plugin failure.
                 for name in tuple(sys.modules):
                     if name == module_name or name.startswith(f"{module_name}."):
                         sys.modules.pop(name, None)

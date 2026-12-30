@@ -763,7 +763,7 @@ class MessageStore:
             if filepath.exists():
                 try:
                     filepath.unlink()
-                except Exception:
+                except Exception:  # noqa: BLE001, S110 - File cleanup is best effort.
                     pass
 
         self._delete_listeners.notify(deleted)

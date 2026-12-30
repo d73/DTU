@@ -163,7 +163,7 @@ def _request_headers(ctx: Context | None):
         return None
     try:
         request = ctx.request_context.request
-    except Exception:
+    except Exception:  # noqa: BLE001 - Request context is optional.
         return None
     return getattr(request, "headers", None)
 
@@ -1295,7 +1295,7 @@ def _mail_call(ctx, method, token_id, *arguments):
         return json.dumps(result, ensure_ascii=False)
     except ValueError:
         return _mail_error("Invalid decision mail request.")
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Redact provider failures at the tool boundary.
         # Tool and provider exceptions may contain email content or private references.
         log.warning("Decision mail %s failed (%s)", method, type(error).__name__)
         return _mail_error("Decision mail relay could not complete the operation.")
@@ -1313,7 +1313,7 @@ def _mail_check_replies_now(ctx):
             lambda: _decision_mail_relay is binding and relay.allows_online(actor["identity_id"]),
         )
         return _mail_error(denied) if result is None else json.dumps(result)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Keep reply checks isolated from provider errors.
         log.warning("Decision mail reply check failed (%s)", type(error).__name__)
         return _mail_error("Decision mail relay could not complete the operation.")
 

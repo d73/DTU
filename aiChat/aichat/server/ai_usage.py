@@ -143,7 +143,7 @@ class UsageCoordinator:
                          for key, window in windows.items()}
                 if any(window is not None for window in valid.values()):
                     return dict(valid, observedAt=now, **labels)
-        except Exception:
+        except Exception:  # noqa: BLE001 - Redact all provider failures.
             # Probe errors may carry provider output or machine-specific paths.
             log.debug("Usage probe failed for %s", provider)
         return None

@@ -131,7 +131,7 @@ def _compute_build_version() -> str:
         out = _git_probe("log", "-1", "--format=%ct")
         if out.isdigit():
             return datetime.fromtimestamp(int(out)).strftime("%Y-%m-%d %H:%M")
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 - Build time is optional metadata.
         pass
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
@@ -935,7 +935,7 @@ class Application(AppContext):
                         f"Agent routing for {agent_name} interrupted — auto-recovered. "
                         "If agents aren't responding, try sending your message again."
                     )
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - Recovery notices must not stop polling.
                 pass
 
             try:

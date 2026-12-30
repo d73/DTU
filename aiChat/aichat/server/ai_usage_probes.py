@@ -241,7 +241,7 @@ async def _decorate(windows, lookup, fallback=(None, None)):
     # Optional labels must never invalidate a successful quota check.
     try:
         model, effort = await asyncio.wait_for(lookup(), timeout=8)
-    except Exception:
+    except Exception:  # noqa: BLE001 - Keep fallback settings if discovery fails.
         model, effort = fallback
     if isinstance(model, str) and 0 < len(model) <= 100 and model.isprintable():
         windows["model"] = model

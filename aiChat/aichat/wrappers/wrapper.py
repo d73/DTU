@@ -96,7 +96,7 @@ def _ensure_gemini_folder_trusted(project_dir: Path) -> None:
         if trusted_file.exists():
             try:
                 data = json.loads(trusted_file.read_text("utf-8"))
-            except Exception:
+            except Exception:  # noqa: BLE001 - Recover without prior trust settings.
                 data = {}
 
         folder_key = str(project_dir)
@@ -107,7 +107,7 @@ def _ensure_gemini_folder_trusted(project_dir: Path) -> None:
         trusted_file.parent.mkdir(parents=True, exist_ok=True)
         trusted_file.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
         print(f"  Trusted folder for Gemini MCPs: {folder_key}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Trust updates must not abort launch.
         print(f"  Warning: could not update Gemini trusted folders: {exc}")
 
 
@@ -206,7 +206,7 @@ def _register_instance(server_port: int, base: str, label: str | None = None,
         # An older server may ignore registration fields it does not know.
         try:
             _retire_registration(server_port, result["name"], result["token"])
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - Retirement is best effort during cleanup.
             pass
         raise RuntimeError(f"{error}; update and restart aiChat")
     return result
@@ -256,7 +256,7 @@ def _retire_registration(server_port: int, name: str, token: str) -> bool:
                 print("  Registration retirement returned HTTP 503. Retrying once.")
             else:
                 print("  Registration retirement still unavailable (HTTP 503).")
-        except Exception:
+        except Exception:  # noqa: BLE001 - Report retirement failure to the caller.
             return False
     return False
 
@@ -277,7 +277,7 @@ def _notify_recovery(data_dir: Path, agent_name: str):
     try:
         flag = data_dir / f"{agent_name}_recovered"
         flag.write_text(agent_name, "utf-8")
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 - Recovery notices are optional.
         pass
 
 
@@ -302,7 +302,7 @@ def _fetch_role(server_port: int, agent_name: str) -> str:
         with urllib.request.urlopen(req, timeout=3) as resp:
             roles = json.loads(resp.read())
         return roles.get(agent_name, "")
-    except Exception:
+    except Exception:  # noqa: BLE001 - Roles are optional during startup.
         return ""
 
 
@@ -314,7 +314,7 @@ def _fetch_active_rules(server_port: int, token: str = "") -> dict | None:
         req = urllib.request.Request(f"http://127.0.0.1:{server_port}/api/rules/active", headers=headers)
         with urllib.request.urlopen(req, timeout=3) as resp:
             return json.loads(resp.read())
-    except Exception:
+    except Exception:  # noqa: BLE001 - Keep running without a rules snapshot.
         return None
 
 
@@ -333,7 +333,7 @@ def _report_rule_sync(server_port: int, agent_name: str, epoch: int, token: str 
             headers=headers,
         )
         urllib.request.urlopen(req, timeout=3)
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 - Sync receipt is best effort.
         pass
 
 
@@ -488,7 +488,7 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
                         ))
                     else:
                         delivered = inject_fn(prompt.replace("\n", " "))
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - Injection may have succeeded before failure.
                     unconfirmed = True
                     from aichat.common.pty_bridge import prompt_delivery_diagnostic
 
@@ -514,7 +514,7 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
                         "final": managed or is_followup or input_ready is None,
                     }
                     next_recovery_poll = 0
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - Keep the queue watcher alive.
             pass
 
         time.sleep(1)
@@ -680,7 +680,7 @@ def main():
         registration = _register_at_startup(
             server_port, agent, args.label, args.name, role=args.role, color=args.color,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Report registration errors at the CLI boundary.
         print(f"  Registration failed ({exc}).")
         print("  Wrapper cannot continue without a registered identity.")
         sys.exit(1)
@@ -743,7 +743,7 @@ def main():
                     token=new_token, mcp_cfg=mcp_cfg,
                     project_dir=project_dir,
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - Registration survives config refresh failure.
                 pass
 
         def set_runtime_identity(new_name: str | None = None, new_token: str | None = None,
@@ -842,11 +842,11 @@ def main():
                             set_runtime_identity(replacement["name"], replacement["token"],
                                                  replacement.get("identity_id", ""))
                             _notify_recovery(data_dir, replacement["name"])
-                        except Exception:
+                        except Exception:  # noqa: BLE001, S110 - Keep recovery attempts isolated.
                             pass
                     time.sleep(5)
                     continue
-                except Exception:
+                except Exception:  # noqa: BLE001 - Retry polling after transient failures.
                     time.sleep(5)
                     continue
 
@@ -978,7 +978,7 @@ def main():
                         last_needs = needs
                         last_label = label
                         last_report_time = now
-                except Exception:
+                except Exception:  # noqa: BLE001 - Skip unreadable readiness samples.
                     _ready_sample = None
 
         standalone = None
@@ -1026,7 +1026,7 @@ def main():
                 current_name, current_token = _identity["name"], _identity["token"]
             if _retire_registration(server_port, current_name, current_token):
                 print(f"  Deregistered {current_name}")
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - Best effort deregistration on exit.
             pass
 
         if proxy is not None:

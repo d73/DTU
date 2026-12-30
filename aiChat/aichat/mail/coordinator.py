@@ -271,7 +271,7 @@ class DecisionMailCoordinator:
                                 sent_message_ids=(sent.message_id,), send_pending=False, pending_label=False)
                 self.store.put(entry)
             self.transport.set_labels(entry.thread_id, [RESOLVED_LABEL], [PENDING_LABEL])
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - Label failures must not undo resolution.
             log.warning("Decision %s resolved label update failed (%s)", entry.ref, type(error).__name__)
             return
         self.store.remove(entry.msg_id, now=now)
@@ -424,7 +424,7 @@ class DecisionMailCoordinator:
                 except SendNotAttempted:
                     self.store.put(replace(entry, send_pending=False))
                     return
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - Preserve uncertain delivery on any sender failure.
                     log.warning("Decision %s send outcome is uncertain (%s)", entry.ref, type(error).__name__)
                     return
             entry = replace(
@@ -437,7 +437,7 @@ class DecisionMailCoordinator:
         if entry.pending_label:
             try:
                 self.transport.set_labels(entry.thread_id, [PENDING_LABEL], [])
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - Label failure must not retry a sent message.
                 log.warning("Decision %s pending label update failed (%s)", entry.ref, type(error).__name__)
                 return
             self.store.put(replace(entry, pending_label=False))
@@ -494,6 +494,6 @@ class DecisionMailRunner:
         while not self._stop.is_set():
             try:
                 self.coordinator.tick(should_stop=self._stop.is_set)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - Keep polling after provider errors.
                 log.error("Decision mail check failed (%s)", type(error).__name__)
             self._stop.wait(self.interval)

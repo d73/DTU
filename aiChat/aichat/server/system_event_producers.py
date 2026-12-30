@@ -22,7 +22,7 @@ def record_system_event(messages, key, **fields):
         return False
     try:
         append(key, **fields)
-    except Exception:
+    except Exception:  # noqa: BLE001 - Event recording must not interrupt the caller.
         log.warning("Could not append system event %s/%s", fields["category"], fields["action"])
         return False
     return True

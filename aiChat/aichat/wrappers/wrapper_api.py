@@ -158,7 +158,7 @@ def main():
     # Register with server
     try:
         registration = _register_instance(server_port, agent, args.label, args.name)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Report registration errors at the CLI boundary.
         print(f"  Registration failed ({exc}).")
         print("  Is the server running? Start it with: python scripts/run.py")
         sys.exit(1)
@@ -226,9 +226,9 @@ def main():
                         set_identity(replacement["name"], replacement["token"],
                                      replacement.get("identity_id", ""))
                         print(f"  Re-registered as: {replacement['name']}")
-                    except Exception:
+                    except Exception:  # noqa: BLE001, S110 - Keep polling after re-registration failure.
                         pass
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - Keep the polling loop alive.
                 pass
             time.sleep(5)
 
@@ -246,7 +246,7 @@ def main():
             my_name = get_name()
             info = status.get(my_name, {})
             return info.get("role", "") if isinstance(info, dict) else ""
-        except Exception:
+        except Exception:  # noqa: BLE001 - Allow startup without a role.
             return ""
 
     # Get online agents from server
@@ -261,7 +261,7 @@ def main():
             online = [n for n, info in status.items()
                       if isinstance(info, dict) and info.get("available")]
             return online
-        except Exception:
+        except Exception:  # noqa: BLE001 - Use an empty result if lookup fails.
             return []
 
     # Read recent messages from chat server
@@ -339,7 +339,7 @@ def main():
 
             send_message(response, channel=channel)
             print(f"  [{channel}] Responded ({len(response)} chars)")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Isolate trigger failures.
             print(f"  Error handling trigger: {exc}")
         finally:
             set_working(False)
@@ -361,7 +361,7 @@ def main():
                 entry = take_trigger(qf, get_identity_id())
                 if entry is not None:
                     handle_trigger(channel=entry.get("channel", "general"))
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - Keep watching after queue errors.
                 pass
 
             time.sleep(1)
@@ -373,7 +373,7 @@ def main():
                 n, t = _state["name"], _state["token"]
             if _retire_registration(server_port, n, t):
                 print(f"  Deregistered {n}")
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - Best effort deregistration on exit.
             pass
 
     print("  Wrapper stopped.")

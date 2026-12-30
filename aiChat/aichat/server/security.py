@@ -164,7 +164,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                     authorized = validator(request)
                     if isawaitable(authorized):
                         authorized = await authorized
-                except Exception:
+                except Exception:  # noqa: BLE001 - Fail closed on validator errors.
                     log.warning("Plugin service credential validator failed")
                     authorized = False
                 if authorized is not True:

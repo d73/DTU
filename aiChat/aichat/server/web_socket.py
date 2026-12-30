@@ -65,7 +65,7 @@ class WebSocketTransport:
         except WebSocketSendTimeout:
             self._get_clients().discard(client)
             await self._close_slow_websocket(client)
-        except Exception:
+        except Exception:  # noqa: BLE001 - Discard broken clients on any send failure.
             self._get_clients().discard(client)
         finally:
             self._writers.pop(client, None)

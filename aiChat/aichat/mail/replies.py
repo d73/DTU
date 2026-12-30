@@ -305,12 +305,12 @@ class ReplyHandler:
         # obscure a resolution that the browser's resolver already committed.
         try:
             self._confirm(entry, message, kind, channel=channel, choice=choice, choice_index=choice_index)
-        except Exception:
+        except Exception:  # noqa: BLE001 - Confirmation is best effort after a decision.
             log.warning("Decision mail confirmation failed for card %s", entry.msg_id)
         if kind in {"resolved", "resolved_with_note"} and entry.thread_id:
             try:
                 self.transport.set_labels(entry.thread_id, [DECISION_RESOLVED], [DECISION_PENDING])
-            except Exception:
+            except Exception:  # noqa: BLE001 - Keep the decision even if relabeling fails.
                 log.warning("Decision mail labels could not be updated for card %s", entry.msg_id)
 
     def handle_reply(self, entry: "DecisionMailEntry", message: "InboundMessage") -> bool:
