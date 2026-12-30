@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -16,6 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 
 PROJECT = Path(__file__).resolve().parents[2]
 HIDDEN = subprocess.CREATE_NO_WINDOW
+STARTUP_TIMEOUT = 35
 HTTP = build_opener(ProxyHandler({}))
 CONTROLLER = r"""
 param($Root, $Action, $Activations, [switch]$Quiet)
@@ -37,7 +39,7 @@ exit $LASTEXITCODE
 """
 
 
-def wait_for(predicate, description, timeout=35):
+def wait_for(predicate, description, timeout=STARTUP_TIMEOUT):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = predicate()
@@ -115,12 +117,39 @@ class LaunchFixture:
         assert len(owners) == 1, (endpoint, owners)
         return owners.pop()
 
-    def request_status(self):
+    def request_status(self, deadline):
+        url = self.origin + "/startup/status"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AssertionError(f"Timed out waiting for {url}")
         try:
-            with HTTP.open(self.origin + "/startup/status", timeout=0.5) as response:
-                return json.load(response)
-        except OSError:
-            return {}
+            with HTTP.open(url, timeout=remaining) as response:
+                status = json.load(response)
+        except HTTPError as exc:
+            raise AssertionError(f"GET {url} returned HTTP {exc.code}") from exc
+        except (OSError, HTTPException, ValueError) as exc:
+            # urllib wraps the socket error in URLError.reason.
+            if isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
+                raise ConnectionRefusedError(f"GET {url} refused: {exc}") from exc
+            raise AssertionError(f"GET {url} failed: {exc}") from exc
+        assert isinstance(status, dict) and status.get("service") == "aichat", f"Invalid status from {url}"
+        return status
+
+    def wait_ready(self, deadline, *, reload=False):
+        def ready():
+            try:
+                status = self.request_status(deadline)
+            except ConnectionRefusedError:
+                # A brand-new server may not have bound yet. Reload already had a listener.
+                if reload:
+                    raise
+                return None
+            if status.get("state") == "starting" or (reload and status.get("reconnecting")):
+                return None
+            assert status.get("state") == "ready", f"Unexpected startup state: {status.get('state')}"
+            return status
+
+        return wait_for(ready, f"Startup did not settle at {self.origin}", deadline - time.monotonic())
 
     @staticmethod
     def port_is_closed(port):
@@ -161,12 +190,13 @@ def test_launch(browser, scratch):
         print(f"Cold first paint: {(paint[0] - started):.3f}s. Same-tab ready: {(ready - started):.3f}s.")
         fixture.finish(cold)
         pid = fixture.listener_pid()
+        deadline = time.monotonic() + STARTUP_TIMEOUT
         with page.expect_websocket(lambda socket: "/startup/client" in socket.url):
             page.reload(wait_until="domcontentloaded")
         # The lease must outlive the server's disconnect grace, proving that
         # this tab reconnected rather than just waiting out the grace period.
         page.wait_for_timeout(3250)
-        status = fixture.request_status()
+        status = fixture.wait_ready(deadline, reload=True)
         assert status.get("tab") is True, "room reload lost the launcher tab lease"
         assert status["pid"] == pid
         fixture.finish(fixture.control())
@@ -228,8 +258,12 @@ def test_failure(browser, scratch):
 def test_quiet_and_foreign(scratch):
     fixture = LaunchFixture(scratch, "quiet")
     try:
-        fixture.finish(fixture.control(quiet=True))
-        wait_for(lambda: fixture.request_status().get("state") == "ready", "quiet server did not start")
+        # Start observing while the controller is still bringing up the listener.
+        quiet = fixture.control(quiet=True)
+        try:
+            fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT)
+        finally:
+            fixture.finish(quiet)
         assert not fixture.activation_urls()
     finally:
         fixture.stop()
@@ -292,7 +326,7 @@ def test_regex_repair(browser, scratch, wheels, *, quiet, success=True):
                 page.goto(fixture.activation_urls()[0])
                 expect(page.get_by_role("heading", name="Starting aiChat")).to_be_visible()
                 assert import_regex().returncode != 0
-                assert fixture.request_status().get("state") == "starting"
+                assert fixture.request_status(time.monotonic() + STARTUP_TIMEOUT).get("state") == "starting"
                 ready_to_check.touch()
                 if not success:
                     try:
@@ -320,7 +354,7 @@ def test_regex_repair(browser, scratch, wheels, *, quiet, success=True):
             finally:
                 page.close()
         assert import_regex().returncode == 0
-        wait_for(lambda: fixture.request_status().get("state") == "ready", "repaired server did not start")
+        fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT)
         print(f"Regex repair passed for {'quiet' if quiet else 'interactive'} startup.")
     finally:
         fixture.stop()
