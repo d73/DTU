@@ -17,6 +17,10 @@ def check_sessions(page, url):
     sockets = []
     frames = []
     requests = []
+    failed_scripts = []
+    page.on("requestfailed", lambda request: failed_scripts.append(
+        (urlsplit(request.url).path, request.failure)
+    ) if request.resource_type == "script" else None)
     page.on("pageerror", lambda error: errors.append(str(error)))
 
     def accept_dialog(dialog):
@@ -75,7 +79,9 @@ def check_sessions(page, url):
     try:
         expect(bar).to_be_visible()
     except AssertionError as error:
-        raise AssertionError(f"Sessions startup failed. Page errors: {errors}, requests: {requests}") from error
+        raise AssertionError(
+            f"Sessions startup failed. Page errors: {errors}, requests: {requests}, failed scripts: {failed_scripts}"
+        ) from error
     expect(bar.locator(".session-phase")).to_have_text("Read (1/2)")
     expect(bar.locator(".session-waiting")).to_have_text("Waiting for codex")
     assert requests == ["templates", "active-all", "active"], requests
