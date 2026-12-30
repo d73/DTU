@@ -106,6 +106,15 @@ class LaunchFixture:
     def activation_urls(self):
         return self.activations.read_text("ascii").splitlines() if self.activations.exists() else []
 
+    def listener_pid(self):
+        # Match the test listener as server_ctl.ps1 does, independent of HTTP startup load.
+        table = subprocess.check_output(["netstat.exe", "-ano", "-p", "tcp"], creationflags=HIDDEN)
+        endpoint = f"127.0.0.1:{self.web}".encode()
+        owners = {int(parts[-1]) for line in table.splitlines()
+                  if (parts := line.split())[1:3] == [endpoint, b"0.0.0.0:0"]}
+        assert len(owners) == 1, (endpoint, owners)
+        return owners.pop()
+
     def request_status(self):
         try:
             with HTTP.open(self.origin + "/startup/status", timeout=0.5) as response:
@@ -151,19 +160,21 @@ def test_launch(browser, scratch):
         page.wait_for_timeout(150)
         print(f"Cold first paint: {(paint[0] - started):.3f}s. Same-tab ready: {(ready - started):.3f}s.")
         fixture.finish(cold)
-        pid = fixture.request_status()["pid"]
+        pid = fixture.listener_pid()
         with page.expect_websocket(lambda socket: "/startup/client" in socket.url):
             page.reload(wait_until="domcontentloaded")
         # The lease must outlive the server's disconnect grace, proving that
         # this tab reconnected rather than just waiting out the grace period.
         page.wait_for_timeout(3250)
-        assert fixture.request_status().get("tab") is True, "room reload lost the launcher tab lease"
+        status = fixture.request_status()
+        assert status.get("tab") is True, "room reload lost the launcher tab lease"
+        assert status["pid"] == pid
         fixture.finish(fixture.control())
         for launch in (fixture.control(), fixture.control()):
             fixture.finish(launch)
         assert len(fixture.activation_urls()) == 1, fixture.activation_urls()
         assert fixture.activation_urls()[0].startswith(fixture.origin + "/startup#")
-        assert fixture.request_status()["pid"] == pid
+        assert fixture.listener_pid() == pid
         page.close()
         reopen = fixture.control()
         wait_for(lambda: len(fixture.activation_urls()) == 2, "closed tab was not reopened")
