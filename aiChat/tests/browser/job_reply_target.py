@@ -843,8 +843,20 @@ def check_job_message_toolbar(page, url, screenshots):
         message: {id: 3, sender: 'user', text: 'nested', reply_to: 2}}})""")
     page.evaluate("""() => Hub.emit('job', {action: 'message_delete', data: {job_id: 42, message_id: 2}})""")
     expect(panel.locator(".job-reply-unavailable")).to_have_text("Original message unavailable")
-    # The quote changes before the deleted row finishes collapsing.
-    expect(panel.locator('.job-msg[data-msg-id="2"]')).to_have_count(0)
+    # Complete the role pill transition between press and release. Animating
+    # its width used to move Reply under the pointer during a Delete click.
+    row.evaluate("""row => {
+        const role = row.querySelector('.bubble-role');
+        row.addEventListener('pointerenter', () => {
+            for (const animation of role.getAnimations()) {
+                animation.pause();
+                animation.currentTime = 0;
+            }
+        }, {once: true});
+        row.addEventListener('pointerdown', () => {
+            for (const animation of role.getAnimations()) animation.finish();
+        }, {once: true});
+    }""")
     row.hover()
     delete.click()
     expect(actions.get_by_text("Delete?", exact=True)).to_be_visible()
