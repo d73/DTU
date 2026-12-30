@@ -61,8 +61,8 @@ class LaunchFixture:
         self.activations = self.root / "activations.txt"
         self.helper = self.root / "record-activations.ps1"
         self.helper.write_text(CONTROLLER, encoding="ascii")
-        for name in ("aichat", "windows", "static", "config", "patterns", "session_templates"):
-            shutil.copytree(PROJECT / name, self.root / name, ignore=shutil.ignore_patterns("__pycache__"))
+        for folder in ("aichat", "windows", "static", "config", "patterns", "session_templates"):
+            shutil.copytree(PROJECT / folder, self.root / folder, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(PROJECT / "scripts", self.root / "scripts")
         (self.root / "tools").mkdir()
         shutil.copy2(PROJECT / "tools/requirements.txt", self.root / "tools")

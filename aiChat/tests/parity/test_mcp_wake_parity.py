@@ -363,7 +363,6 @@ class McpWakeParityTests(LocalServerTestCase):
         page = self.client.get(web)
         page.raise_for_status()
         token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)[1]
-        headers = {"X-Session-Token": token}
 
         def receive(socket, event_type, *, channel=None):
             deadline = time.monotonic() + 8
