@@ -46,7 +46,8 @@ def check(page, width):
     page.wait_for_timeout(350)
     assert before == positions(), (before, positions())
     page.keyboard.press("Escape")
-    last.hover()
+    # Playwright retries unstable hovers with scrollIntoView(block="end"), moving the viewport.
+    last.hover(scroll="none")
     expect(draft).to_have_value("Unsent draft")
     page.wait_for_timeout(300)
     assert before == positions(), (before, positions())
