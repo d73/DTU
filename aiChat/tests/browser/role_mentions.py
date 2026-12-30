@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import agent_pill_order
 from agent_pill_order import free_ports, post, server
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 
 
 def fixture_install(directory):
@@ -203,10 +203,15 @@ def check_browser(page, directory, screenshot, picker_only=False):
         if picker_only:
             return
 
-        def wakes(name, text):
-            queue = directory / "data" / "identity_triggers" / agents[name]["identity_id"]
-            return [entry for path in queue.glob("*.json")
-                    if text in (entry := json.loads(path.read_text(encoding="utf-8")))["text"]]
+        def wake_counts(text):
+            counts = {}
+            for name, agent in agents.items():
+                queue = data / "identity_triggers" / agent["identity_id"]
+                counts[name] = sum(
+                    text in json.loads(path.read_text(encoding="utf-8"))["text"]
+                    for path in queue.glob("*.json")
+                )
+            return counts
 
         def send_and_check(text, targets, retained=""):
             input_box = page.locator("#input")
@@ -214,11 +219,21 @@ def check_browser(page, directory, screenshot, picker_only=False):
             input_box.press("Enter")
             expect(input_box).to_have_value(retained)
             deadline = time.monotonic() + 4
-            while not all(wakes(name, text) for name in targets):
-                assert time.monotonic() < deadline, (text, targets)
-                page.wait_for_timeout(50)
-            assert {name for name in agents if wakes(name, text)} == targets
-            assert all(len(wakes(name, text)) == 1 for name in targets)
+            # Dispatch broadcasts first, then publishes the wakes on the server event loop.
+            # Cross that loop after the echo before inspecting the spool once.
+            try:
+                page.wait_for_function(
+                    "text => [...document.querySelectorAll('#messages .message')].some(row => row.dataset.rawText === text)",
+                    arg=text, timeout=4000,
+                )
+                remaining = (deadline - time.monotonic()) * 1000
+                assert remaining > 0, (text, wake_counts(text))
+                response = page.request.get(f"{url}/api/status", headers=headers, timeout=remaining)
+                assert response.ok, (text, response.status)
+            except PlaywrightTimeoutError as error:
+                raise AssertionError((text, targets, wake_counts(text))) from error
+            counts = wake_counts(text)
+            assert {name: n for name, n in counts.items() if n} == dict.fromkeys(targets, 1), (text, targets, counts)
 
         leaders_before = {"fischer", "rev-a", "orch-a", "sec-a", "ux-a"}
         send_and_check("@Architect exact title without a pill", {"fischer"})
