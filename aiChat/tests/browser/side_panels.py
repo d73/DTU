@@ -740,6 +740,9 @@ class FixtureServer(ThreadingHTTPServer):
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
+    # Reuse loopback connections across the chat shell's static module requests.
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *_):
         pass
 
