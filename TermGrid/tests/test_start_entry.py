@@ -24,7 +24,7 @@ class StartEntryTests(unittest.TestCase):
             missing = Path(directory) / "missing config.json"
             env = os.environ | {"TERMGRID_SETUP_PYTHONW": str(Path(sys.executable).with_name("pythonw.exe"))}
             result = subprocess.run(
-                [os.environ["ComSpec"], "/d", "/c", str(ROOT / "start.bat"), "--config", missing.name],
+                [os.environ["COMSPEC"], "/d", "/c", str(ROOT / "start.bat"), "--config", missing.name],
                 cwd=directory, env=env, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
             )
             self.assertNotEqual(result.returncode, 0)
@@ -90,7 +90,7 @@ class StartEntryTests(unittest.TestCase):
             if relative:
                 config_arg = str(Path(app.name) / "config/layouts" / config_name)
             result = subprocess.run(
-                [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat"),
+                [os.environ["COMSPEC"], "/d", "/c", str(app / "start.bat"),
                  *(["--config", config_arg] if config_arg else [])],
                 cwd=app.parent if relative else app, env=env, capture_output=True, timeout=10,
                 creationflags=subprocess.CREATE_NO_WINDOW,

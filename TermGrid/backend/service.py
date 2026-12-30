@@ -72,7 +72,7 @@ def report_team_switch(team, chat, port):
     import sys
 
     # In-app switches reuse the TermGrid process after the native launcher exits.
-    executable = os.path.join(os.environ["ProgramFiles"], "DLBD", "daemon.exe")
+    executable = os.path.join(os.environ["PROGRAMFILES"], "DLBD", "daemon.exe")
     try:
         subprocess.run([executable, "set-dtu", team, str(chat["pid"]), str(chat["port"]),
                         str(os.getpid()), str(port)], check=True, timeout=9, capture_output=True,
@@ -103,7 +103,7 @@ def stop_launcher_tree(child):
     # Popen holds the original launcher handle. Target its tree so the venv
     # redirector and server exit together, even when they have different PIDs.
     subprocess.run(
-        [Path(os.environ["SystemRoot"]) / "System32/taskkill.exe", "/T", "/F", "/PID", str(child.pid)],
+        [Path(os.environ["SYSTEMROOT"]) / "System32/taskkill.exe", "/T", "/F", "/PID", str(child.pid)],
         creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=5, check=False,
     )
     child.wait(timeout=5)

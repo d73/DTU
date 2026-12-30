@@ -65,7 +65,7 @@ class FreshSetupTests(unittest.TestCase):
                                       timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
 
             def batch(script, *options, check=True):
-                result = run(os.environ["ComSpec"], "/d", "/c", script, *options, check=False)
+                result = run(os.environ["COMSPEC"], "/d", "/c", script, *options, check=False)
                 if check:
                     self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
                 return result

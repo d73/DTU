@@ -44,7 +44,7 @@ class ControlScriptsTests(unittest.TestCase):
         env.pop('PYTHONDONTWRITEBYTECODE', None)
         env['TERMGRID_LAUNCH_CONFIG'] = 'stale-selection.jsonc'
         command = '"' + subprocess.list2cmdline([str(app / script), *args]) + '"'
-        return subprocess.run(f'"{os.environ["ComSpec"]}" /d /s /c {command}',
+        return subprocess.run(f'"{os.environ["COMSPEC"]}" /d /s /c {command}',
                               cwd=caller or app, env=env, capture_output=True,
                               creationflags=subprocess.CREATE_NO_WINDOW)
 
