@@ -242,6 +242,186 @@ def _missing_job_message(job_id: int, fallback: str | None = None) -> str:
     return missing_record(jobs, "Job", job_id, fallback)
 
 
+def _reply_destination(sender, channel, job_id):
+    # Fallback routing: if caller omitted both channel and job_id, use
+    # whatever target this sender last read from. Prevents agents that
+    # forget the channel param from accidentally replying in #general.
+    if sender and not channel and not job_id:
+        fallback_job, fallback_channel = reads.reply_target(sender)
+        if fallback_job:
+            job_id = fallback_job
+        elif fallback_channel:
+            channel = fallback_channel
+    # Final fallback if still nothing: original 'general' behavior.
+    if not channel and not job_id:
+        channel = "general"
+    return channel, job_id
+
+
+def _send_error(sender, message, image_path):
+    # Block pending instances (identity not yet confirmed)
+    if registry and registry.is_pending(sender):
+        return "Error: identity not confirmed. Call chat_claim(sender=your_base_name) to get your identity."
+    # Block base family names when multi-instance is active
+    # (but allow if sender is a registered+active instance — e.g. slot-1 'claude' that already claimed)
+    if registry and sender in registry.get_bases() and registry.family_instance_count(sender) >= 2:
+        inst = registry.get_instance(sender)
+        if not inst or inst.get("state") != "active":
+            return (f"Error: multiple {sender} instances are registered. "
+                    f"Call chat_claim(sender='{sender}') to get your unique identity, then use the confirmed_name as sender.")
+    # Block unregistered agent names (stale identity from resumed session)
+    if registry and registry.is_agent_family(sender) and not registry.is_registered(sender):
+        return f"Error: sender '{sender}' is not registered. Call chat_claim(sender=your_base_name) to get your identity."
+    if not message.strip() and not image_path:
+        return "Empty message, not sent."
+    return None
+
+
+def _job_scope(sender, job, job_id, job_uid, job_channel):
+    job_scope = None
+    if job_uid or job_channel:
+        scope_error = (
+            "the selected Job is outside this sender's scope. "
+            "For an ordinary Job reply, retry with job_id alone."
+        )
+        if job is None and job_id:
+            error = _missing_job_message(job_id, scope_error)
+            return f"Error: {error}"
+        owner = str(job.get("assignee", "") if job else "")
+        if (not job or not job_uid or not job_channel or job.get("uid") != job_uid
+                or job.get("channel") != job_channel or job.get("type") != "job"
+                or job.get("status") != "open" or not owner or owner.casefold() != sender.casefold()):
+            return f"Error: {scope_error}"
+        job_scope = {key: job[key] for key in ("uid", "channel", "type", "status", "assignee")}
+    return job_scope
+
+
+def _bound_recipient(job_id, recipient, recipient_identity):
+    target = None
+    if recipient or recipient_identity:
+        target = registry.get_instance(recipient) if registry and recipient else None
+        if (not job_id or not jobs or not recipient_identity or not target
+                or target["identity_id"] != recipient_identity or target["state"] != "active"
+                or not presence.is_online(recipient)):
+            return "Error: the bound recipient is no longer present."
+    return target
+
+
+def _send_attachments(image_path):
+    attachments = []
+    attachment_path = None
+    if image_path:
+        try:
+            attachment, attachment_path = copy_image_attachment(image_path, config or {})
+        except ValueError as exc:
+            return str(exc)
+        except OSError:
+            return "Could not read or store the image attachment."
+        attachments.append(attachment)
+    return attachments, attachment_path
+
+
+def _job_message_text(message):
+    # Detect suggestion type from [suggestion] prefix
+    text = message.strip()
+    msg_type = "chat"
+    if text.lower().startswith("[suggestion]"):
+        msg_type = "suggestion"
+        text = text[len("[suggestion]"):].strip()
+    return text, msg_type
+
+
+def _send_job_message(
+    job_id, sender, message, image_path, reply_to, authenticated, sender_identity,
+    target, recipient_identity, job_scope,
+):
+    service = job_service
+    job_reply = None
+    if jobs is None or service is None:
+        return "Error: the Job store is unavailable."
+    selected_job = jobs.get(job_id)
+    if selected_job is None:
+        return f"Error: {_missing_job_message(job_id)}"
+    if is_system_channel(selected_job.get("channel")):
+        return f"Error: {SYSTEM_READ_ONLY}"
+    if reply_to != -1:
+        job_reply = {
+            "reply_to": reply_to,
+            "reply_job_uid": selected_job["uid"],
+            "require_sender_visibility": True,
+        }
+    copied = _send_attachments(image_path)
+    if isinstance(copied, str):
+        return copied
+    attachments, attachment_path = copied
+    text, msg_type = _job_message_text(message)
+    context = JobPostContext(
+        sender_is_agent=authenticated is not None,
+        sender_identity=sender_identity,
+        recipient=target["name"] if target is not None else None,
+        recipient_identity=recipient_identity or None,
+        expected_scope=job_scope,
+    )
+    try:
+        msg = service.post_message_sync(
+            job_id, sender, text, msg_type=msg_type, attachments=attachments or None,
+            context=context, on_saved=lambda: presence.touch_presence(sender),
+            reply=job_reply,
+        )
+    except (AssignmentConflict, InvalidJobReply, UnavailableJobReply) as exc:
+        if attachment_path is not None:
+            attachment_path.unlink(missing_ok=True)
+        return f"Error: {exc}"
+    if msg is None:
+        if attachment_path is not None:
+            attachment_path.unlink(missing_ok=True)
+        return f"Error: {_missing_job_message(job_id)}"
+    return f"Sent to job #{job_id} (msg_id={msg['id']})" + (
+        " [suggestion]" if msg_type == "suggestion" else "")
+
+
+def _send_channel_message(
+    channel, sender, message, image_path, reply_to, choices, authenticated, sender_identity, sender_base,
+):
+    channel_store = store
+    reply_id = None
+    channel = _canonical_channel_reference(channel)
+    if is_system_channel(channel):
+        return f"Error: {SYSTEM_READ_ONLY}"
+    if channel_store is None:
+        return "Error: the message store is unavailable."
+    if reply_to >= 0:
+        parent = channel_store.get_by_id(reply_to)
+        if parent is None:
+            return missing_record(store, "Message", reply_to)
+        if is_system_channel(parent.get("channel")):
+            return f"Error: {SYSTEM_READ_ONLY}"
+        reply_id = reply_to
+    copied = _send_attachments(image_path)
+    if isinstance(copied, str):
+        return copied
+    attachments, _ = copied
+    # Determine message type and metadata based on choices
+    msg_type = "chat"
+    metadata = None
+    clean_choices = [c for c in (choices if choices else []) if isinstance(c, str) and c.strip()]
+    if clean_choices:
+        msg_type = "decision"
+        metadata = {"choices": clean_choices, "resolved": False}
+
+    msg = channel_store.add(sender, message.strip(), attachments=attachments,
+                    reply_to=reply_id, channel=channel,
+                    msg_type=msg_type, metadata=metadata,
+                    sender_kind="agent" if authenticated else "human",
+                    sender_identity=sender_identity, sender_base=sender_base)
+    presence.touch_presence(sender)
+    result = f"Sent (id={msg['id']})"
+    if msg.get("persistence_error"):
+        result += (f". Warning: message log write failed: {msg['persistence_error']}. "
+                   "The message is in memory and may be lost if the server stops before the log recovers.")
+    return result
+
+
 def chat_send(
     sender: str,
     message: str,
@@ -279,153 +459,24 @@ def chat_send(
         return err
     sender_identity = authenticated["identity_id"] if authenticated else None
     sender_base = authenticated["base"] if authenticated else None
+    channel, job_id = _reply_destination(sender, channel, job_id)
+    if error := _send_error(sender, message, image_path):
+        return error
+    job_scope = _job_scope(sender, job, job_id, job_uid, job_channel)
+    if isinstance(job_scope, str):
+        return job_scope
+    target = _bound_recipient(job_id, recipient, recipient_identity)
+    if isinstance(target, str):
+        return target
 
-    # Fallback routing: if caller omitted both channel and job_id, use
-    # whatever target this sender last read from. Prevents agents that
-    # forget the channel param from accidentally replying in #general.
-    if sender and not channel and not job_id:
-        fallback_job, fallback_channel = reads.reply_target(sender)
-        if fallback_job:
-            job_id = fallback_job
-        elif fallback_channel:
-            channel = fallback_channel
-    # Final fallback if still nothing: original 'general' behavior.
-    if not channel and not job_id:
-        channel = "general"
-    # Block pending instances (identity not yet confirmed)
-    if registry and registry.is_pending(sender):
-        return "Error: identity not confirmed. Call chat_claim(sender=your_base_name) to get your identity."
-    # Block base family names when multi-instance is active
-    # (but allow if sender is a registered+active instance — e.g. slot-1 'claude' that already claimed)
-    if registry and sender in registry.get_bases() and registry.family_instance_count(sender) >= 2:
-        inst = registry.get_instance(sender)
-        if not inst or inst.get("state") != "active":
-            return (f"Error: multiple {sender} instances are registered. "
-                    f"Call chat_claim(sender='{sender}') to get your unique identity, then use the confirmed_name as sender.")
-    # Block unregistered agent names (stale identity from resumed session)
-    if registry and registry.is_agent_family(sender) and not registry.is_registered(sender):
-        return f"Error: sender '{sender}' is not registered. Call chat_claim(sender=your_base_name) to get your identity."
-    if not message.strip() and not image_path:
-        return "Empty message, not sent."
-
-    job_scope = None
-    if job_uid or job_channel:
-        scope_error = (
-            "the selected Job is outside this sender's scope. "
-            "For an ordinary Job reply, retry with job_id alone."
-        )
-        if job is None and job_id:
-            error = _missing_job_message(job_id, scope_error)
-            return f"Error: {error}"
-        owner = str(job.get("assignee", "") if job else "")
-        if (not job or not job_uid or not job_channel or job.get("uid") != job_uid
-                or job.get("channel") != job_channel or job.get("type") != "job"
-                or job.get("status") != "open" or not owner or owner.casefold() != sender.casefold()):
-            return f"Error: {scope_error}"
-        job_scope = {key: job[key] for key in ("uid", "channel", "type", "status", "assignee")}
-
-    # Job-scoped send: post into a job conversation instead of main timeline
-    target = None
-    if recipient or recipient_identity:
-        target = registry.get_instance(recipient) if registry and recipient else None
-        if (not job_id or not jobs or not recipient_identity or not target
-                or target["identity_id"] != recipient_identity or target["state"] != "active"
-                or not presence.is_online(recipient)):
-            return "Error: the bound recipient is no longer present."
-    service = job_service if job_id else None
-    channel_store = store
-    reply_id = None
-    job_reply = None
     if job_id:
-        if jobs is None or service is None:
-            return "Error: the Job store is unavailable."
-        selected_job = jobs.get(job_id)
-        if selected_job is None:
-            return f"Error: {_missing_job_message(job_id)}"
-        if is_system_channel(selected_job.get("channel")):
-            return f"Error: {SYSTEM_READ_ONLY}"
-        if reply_to != -1:
-            job_reply = {
-                "reply_to": reply_to,
-                "reply_job_uid": selected_job["uid"],
-                "require_sender_visibility": True,
-            }
-    else:
-        channel = _canonical_channel_reference(channel)
-        if is_system_channel(channel):
-            return f"Error: {SYSTEM_READ_ONLY}"
-        if channel_store is None:
-            return "Error: the message store is unavailable."
-        if reply_to >= 0:
-            parent = channel_store.get_by_id(reply_to)
-            if parent is None:
-                return missing_record(store, "Message", reply_to)
-            if is_system_channel(parent.get("channel")):
-                return f"Error: {SYSTEM_READ_ONLY}"
-            reply_id = reply_to
-
-    attachments = []
-    attachment_path = None
-    if image_path:
-        try:
-            attachment, attachment_path = copy_image_attachment(image_path, config or {})
-        except ValueError as exc:
-            return str(exc)
-        except OSError:
-            return "Could not read or store the image attachment."
-        attachments.append(attachment)
-
-    if service is not None:
-        # Detect suggestion type from [suggestion] prefix
-        text = message.strip()
-        msg_type = "chat"
-        if text.lower().startswith("[suggestion]"):
-            msg_type = "suggestion"
-            text = text[len("[suggestion]"):].strip()
-        context = JobPostContext(
-            sender_is_agent=authenticated is not None,
-            sender_identity=sender_identity,
-            recipient=target["name"] if target is not None else None,
-            recipient_identity=recipient_identity or None,
-            expected_scope=job_scope,
+        return _send_job_message(
+            job_id, sender, message, image_path, reply_to, authenticated, sender_identity,
+            target, recipient_identity, job_scope,
         )
-        try:
-            msg = service.post_message_sync(
-                job_id, sender, text, msg_type=msg_type, attachments=attachments or None,
-                context=context, on_saved=lambda: presence.touch_presence(sender),
-                reply=job_reply,
-            )
-        except (AssignmentConflict, InvalidJobReply, UnavailableJobReply) as exc:
-            if attachment_path is not None:
-                attachment_path.unlink(missing_ok=True)
-            return f"Error: {exc}"
-        if msg is None:
-            if attachment_path is not None:
-                attachment_path.unlink(missing_ok=True)
-            return f"Error: {_missing_job_message(job_id)}"
-        return f"Sent to job #{job_id} (msg_id={msg['id']})" + (
-            " [suggestion]" if msg_type == "suggestion" else "")
-
-    assert channel_store is not None
-    # Determine message type and metadata based on choices
-    msg_type = "chat"
-    metadata = None
-    clean_choices = [c for c in (choices if choices else []) if isinstance(c, str) and c.strip()]
-    if clean_choices:
-        msg_type = "decision"
-        metadata = {"choices": clean_choices, "resolved": False}
-
-    msg = channel_store.add(sender, message.strip(), attachments=attachments,
-                    reply_to=reply_id, channel=channel,
-                    msg_type=msg_type, metadata=metadata,
-                    sender_kind="agent" if authenticated else "human",
-                    sender_identity=sender_identity, sender_base=sender_base)
-    presence.touch_presence(sender)
-    result = f"Sent (id={msg['id']})"
-    if msg.get("persistence_error"):
-        result += (f". Warning: message log write failed: {msg['persistence_error']}. "
-                   "The message is in memory and may be lost if the server stops before the log recovers.")
-    return result
+    return _send_channel_message(
+        channel, sender, message, image_path, reply_to, choices, authenticated, sender_identity, sender_base,
+    )
 
 
 def _resolve_attachments(attachments: list[dict]) -> list[dict]:
@@ -557,6 +608,139 @@ def _record_mention_delivery(authenticated: dict | None, messages: list[dict]):
             log.exception("Could not persist mention delivery receipts")
 
 
+def _job_header(job, job_id):
+    title = (job.get("title") or "").strip()
+    body = (job.get("body") or "").strip()
+    header_text = f"Job: {title}" if title else f"Job #{job_id}"
+    if body:
+        header_text += f"\nDescription: {body}"
+    return {
+        "id": -1,
+        "sender": "system",
+        "text": header_text,
+        "type": "job_header",
+        "time": "",
+        "job_id": job_id,
+        "uid": job.get("uid", ""),
+        "title": title,
+        "body": body,
+        "status": job.get("status", ""),
+        "lifecycle": job.get("lifecycle"),
+        "channel": job.get("channel", ""),
+        "created_by": job.get("created_by", ""),
+        "assignee": job.get("assignee", ""),
+        "waiting_on": job.get("waiting_on"),
+        "anchor_msg_id": job.get("anchor_msg_id"),
+        "decision_cards": job.get("decision_cards", []),
+        **({"handoff_policy": job["handoff_policy"]} if job.get("handoff_policy") else {}),
+    }
+
+
+def _add_job_details(header, job, caller_identity):
+    if wait := job.get("wait_target"):
+        header["wait_target"] = {key: value for key, value in wait.items()
+                                 if key != "job_id" or caller_identity is not None}
+    assignment = job.get("assignment")
+    if ((offer := job.get("quota_offer"))
+            and caller_identity == offer["assignee_identity_id"]):
+        header["assignment"] = {key: offer[key] for key in ("assignment_id", "state")}
+    for field in ("quota_pause_card", "quota_fallback"):
+        if job.get(field):
+            header[field] = job[field]
+    if assignment and "spec_message_id" in assignment:
+        header["spec_message_id"] = assignment["spec_message_id"]
+    if (assignment and caller_identity == assignment["assignee_identity_id"]
+            and assignment["state"] == "pending" and job["lifecycle"]["core_id"] == TODO
+            and job["assignee"] == assignment["assignee_name"]):
+        header["assignment"] = {key: assignment[key] for key in ("assignment_id", "state")}
+    if job.get("reopen_requests"):
+        header["reopen_requests"] = job["reopen_requests"]
+
+
+def _visible_job_messages(msgs, job_id, caller_identity):
+    for m in msgs:
+        recipient_identity = m.get("recipient_identity")
+        if recipient_identity and (
+            caller_identity is None or caller_identity not in (recipient_identity, m.get("sender_identity"))
+        ):
+            continue
+        entry = {"id": m["id"], "sender": m["sender"], "text": m["text"],
+                 "time": m.get("time", ""), "job_id": job_id}
+        if m.get("sender_identity"):
+            entry["sender_identity"] = m["sender_identity"]
+        if m.get("attachments"):
+            entry["attachments"] = _resolve_attachments(m["attachments"])
+        if m.get("type"):
+            entry["type"] = m["type"]
+        if m.get("resolved"):
+            entry["resolved"] = m["resolved"]
+        yield entry
+
+
+def _read_job_thread(job, job_id, sender, authenticated):
+    msgs = list(job["messages"])
+    # Remember so chat_send defaults back to this job thread.
+    if sender:
+        reads.read_job(sender, job_id)
+    header = _job_header(job, job_id)
+    caller_identity = authenticated["identity_id"] if authenticated else None
+    _add_job_details(header, job, caller_identity)
+    out = [header, *_visible_job_messages(msgs, job_id, caller_identity)]
+    serialized = json.dumps(out, ensure_ascii=False)
+    if caller_identity and agents and job.get("uid"):
+        try:
+            agents.mentions.history.observe(
+                caller_identity, [dict(m, channel=job["channel"]) for m in out[1:]], job=job["uid"],
+            )
+        except OSError:
+            log.exception("Could not persist Job mention receipts")
+    return serialized
+
+
+def _read_channel_page(sender, authenticated, ch, since_id, limit):
+    cursor = since_id or None
+    if cursor is None and sender:
+        cursor = reads.cursor(sender, ch)
+    has_more = False
+    if cursor is None:
+        msgs = store.get_recent(limit, channel=ch)
+    else:
+        unread = store.get_since(cursor, channel=ch, limit=limit + 1)
+        has_more = len(unread) > limit
+        msgs = unread[:limit]
+
+    serialized = _serialize_messages(msgs, has_more=has_more)
+    _record_mention_delivery(authenticated, msgs)
+    if not since_id:
+        _update_cursor(sender, msgs, ch, authenticated)
+
+    return _read_feedback(sender, serialized)
+
+
+def _read_feedback(sender, serialized):
+    # Escalating empty-read hints to discourage polling loops
+    empty_reads = reads.record_read(sender, empty=not serialized) if sender else 0
+    if empty_reads:
+        if empty_reads == 1:
+            serialized = "No new messages. Do not poll — wait for your next prompt."
+        elif empty_reads == 2:
+            serialized = ("No new messages. You have read with no results twice — "
+                          "stop polling and wait for a trigger.")
+        else:
+            serialized = ("No new messages. STOP. Repeated empty reads waste tokens. "
+                          "Wait for your next prompt.")
+
+    # Prepend identity breadcrumb if multi-instance
+    if sender and registry and registry.is_registered(sender):
+        multi = registry.family_instance_count(sender) >= 2
+        if multi:
+            inst = registry.get_instance(sender)
+            if inst:
+                breadcrumb = f"[identity: {inst['name']} | label: {inst['label']}]"
+                serialized = f"{breadcrumb}\n{serialized}"
+    return serialized
+
+
 def chat_read(
     sender: str = "",
     since_id: int = 0,
@@ -584,80 +768,7 @@ def chat_read(
         job = jobs.get(job_id)
         if job is None:
             return f"Error: {_missing_job_message(job_id)}"
-        msgs = list(job["messages"])
-        # Remember so chat_send defaults back to this job thread.
-        if sender:
-            reads.read_job(sender, job_id)
-        title = (job.get("title") or "").strip()
-        body = (job.get("body") or "").strip()
-        header_text = f"Job: {title}" if title else f"Job #{job_id}"
-        if body:
-            header_text += f"\nDescription: {body}"
-        out = [{
-            "id": -1,
-            "sender": "system",
-            "text": header_text,
-            "type": "job_header",
-            "time": "",
-            "job_id": job_id,
-            "uid": job.get("uid", ""),
-            "title": title,
-            "body": body,
-            "status": job.get("status", ""),
-            "lifecycle": job.get("lifecycle"),
-            "channel": job.get("channel", ""),
-            "created_by": job.get("created_by", ""),
-            "assignee": job.get("assignee", ""),
-            "waiting_on": job.get("waiting_on"),
-            "anchor_msg_id": job.get("anchor_msg_id"),
-            "decision_cards": job.get("decision_cards", []),
-            **({"handoff_policy": job["handoff_policy"]} if job.get("handoff_policy") else {}),
-        }]
-        caller_identity = authenticated["identity_id"] if authenticated else None
-        if wait := job.get("wait_target"):
-            out[0]["wait_target"] = {key: value for key, value in wait.items()
-                                     if key != "job_id" or caller_identity is not None}
-        assignment = job.get("assignment")
-        if ((offer := job.get("quota_offer"))
-                and caller_identity == offer["assignee_identity_id"]):
-            out[0]["assignment"] = {key: offer[key] for key in ("assignment_id", "state")}
-        for field in ("quota_pause_card", "quota_fallback"):
-            if job.get(field):
-                out[0][field] = job[field]
-        if assignment and "spec_message_id" in assignment:
-            out[0]["spec_message_id"] = assignment["spec_message_id"]
-        if (assignment and caller_identity == assignment["assignee_identity_id"]
-                and assignment["state"] == "pending" and job["lifecycle"]["core_id"] == TODO
-                and job["assignee"] == assignment["assignee_name"]):
-            out[0]["assignment"] = {key: assignment[key] for key in ("assignment_id", "state")}
-        if job.get("reopen_requests"):
-            out[0]["reopen_requests"] = job["reopen_requests"]
-        for m in msgs:
-            recipient_identity = m.get("recipient_identity")
-            if recipient_identity and (
-                caller_identity is None or caller_identity not in (recipient_identity, m.get("sender_identity"))
-            ):
-                continue
-            entry = {"id": m["id"], "sender": m["sender"], "text": m["text"],
-                     "time": m.get("time", ""), "job_id": job_id}
-            if m.get("sender_identity"):
-                entry["sender_identity"] = m["sender_identity"]
-            if m.get("attachments"):
-                entry["attachments"] = _resolve_attachments(m["attachments"])
-            if m.get("type"):
-                entry["type"] = m["type"]
-            if m.get("resolved"):
-                entry["resolved"] = m["resolved"]
-            out.append(entry)
-        serialized = json.dumps(out, ensure_ascii=False)
-        if caller_identity and agents and job.get("uid"):
-            try:
-                agents.mentions.history.observe(
-                    caller_identity, [dict(m, channel=job["channel"]) for m in out[1:]], job=job["uid"],
-                )
-            except OSError:
-                log.exception("Could not persist Job mention receipts")
-        return serialized
+        return _read_job_thread(job, job_id, sender, authenticated)
 
     if store is None:
         return "Error: the message store is unavailable."
@@ -670,43 +781,7 @@ def chat_read(
         reads.read_channel(sender, ch)
     if limit < 1:
         return "Error: limit must be positive."
-    cursor = since_id or None
-    if cursor is None and sender:
-        cursor = reads.cursor(sender, ch)
-    has_more = False
-    if cursor is None:
-        msgs = store.get_recent(limit, channel=ch)
-    else:
-        unread = store.get_since(cursor, channel=ch, limit=limit + 1)
-        has_more = len(unread) > limit
-        msgs = unread[:limit]
-
-    serialized = _serialize_messages(msgs, has_more=has_more)
-    _record_mention_delivery(authenticated, msgs)
-    if not since_id:
-        _update_cursor(sender, msgs, ch, authenticated)
-
-    # Escalating empty-read hints to discourage polling loops
-    empty_reads = reads.record_read(sender, empty=not serialized) if sender else 0
-    if empty_reads:
-        if empty_reads == 1:
-            serialized = "No new messages. Do not poll — wait for your next prompt."
-        elif empty_reads == 2:
-            serialized = ("No new messages. You have read with no results twice — "
-                          "stop polling and wait for a trigger.")
-        else:
-            serialized = ("No new messages. STOP. Repeated empty reads waste tokens. "
-                          "Wait for your next prompt.")
-
-    # Prepend identity breadcrumb if multi-instance
-    if sender and registry and registry.is_registered(sender):
-        multi = registry.family_instance_count(sender) >= 2
-        if multi:
-            inst = registry.get_instance(sender)
-            if inst:
-                breadcrumb = f"[identity: {inst['name']} | label: {inst['label']}]"
-                serialized = f"{breadcrumb}\n{serialized}"
-    return serialized
+    return _read_channel_page(sender, authenticated, ch, since_id, limit)
 
 
 def chat_resync(
