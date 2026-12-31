@@ -948,8 +948,25 @@ a.job-wait-badge:hover { text-decoration: underline; }
     pointer-events: auto;
 }
 
+/* Match the shared message hover selector even when the pointer is off the pill. */
+.job-msg.message .bubble-role:enabled:is(:focus-visible, :hover) {
+    opacity: 1;
+    color: var(--text);
+}
+
 .job-msg .bubble-role:focus-visible {
-    opacity: 0.7;
+    outline: 2px solid var(--accent-action);
+    outline-offset: 2px;
+}
+
+.job-msg.message .bubble-role:disabled,
+.job-msg.message:hover .bubble-role:disabled {
+    opacity: 1;
+    background: none;
+    color: var(--text);
+    outline: 1px dashed currentColor;
+    outline-offset: 1px;
+    cursor: default;
 }
 
 .job-msg:is(:hover, :focus-within) .job-msg-actions,

@@ -9,6 +9,55 @@ from playwright.sync_api import expect, sync_playwright
 from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 
 
+def check_role_pill(page, row, socket):
+    pill = row.locator(".bubble-role")
+    row.evaluate("""row => {
+        const sender = row.querySelector('.msg-sender').textContent;
+        _agentRoles[sender] = 'Reviewer';
+        _syncBubbleRolePills(sender);
+    }""")
+    expect(pill).to_have_text("Reviewer")
+
+    def color(value):
+        return pill.evaluate("""(pill, value) => {
+            const probe = document.createElement('span');
+            probe.style.color = value;
+            pill.append(probe);
+            const result = getComputedStyle(probe).color;
+            probe.remove();
+            return result;
+        }""", value)
+
+    for theme in ("dark", "light"):
+        socket.send(json.dumps({"type": "settings", "data": {
+            "theme_mode": theme, "configured_role_titles": ["Reviewer"],
+        }}))
+        expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        page.mouse.move(0, 0)
+        pill.evaluate("el => el.disabled = false")
+        expect(pill).to_have_css("opacity", "0.7")
+        row.locator(".chat-bubble").press("Tab")
+        expect(pill).to_be_focused()
+        expect(pill).to_have_css("opacity", "1")
+        expect(pill).to_have_css("color", color("var(--text)"))
+        expect(pill).to_have_css("outline", color("var(--accent-action)") + " solid 2px")
+
+        row.locator(".job-msg-text").hover()
+        # Wait for the opacity transition before checking that focus won over row hover.
+        pill.evaluate("el => Promise.allSettled(el.getAnimations().map(a => a.finished))")
+        expect(pill).to_be_focused()
+        expect(pill).to_have_css("opacity", "1")
+
+        pill.evaluate("el => el.blur()")
+        pill.hover()
+        expect(pill).to_have_css("opacity", "1")
+        expect(pill).to_have_css("color", color("var(--text)"))
+        expect(pill).to_have_css("background-color", color("color-mix(in srgb, var(--bubble-color) 25%, transparent)"))
+        pill.evaluate("el => el.disabled = true")
+        expect(pill).to_have_css("outline-style", "dashed")
+        expect(pill).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+
+
 def check(page, url):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -227,6 +276,8 @@ def check(page, url):
         composer.press("Alt+Enter")
     delayed.pop().fulfill(json={"ok": True})
     expect(composer).to_have_value("")
+    if page.viewport_size["width"] == 1100:
+        check_role_pill(page, row, sockets[-1])
     assert not errors, errors
 
 
