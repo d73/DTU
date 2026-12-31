@@ -34,6 +34,9 @@ _JOB_OBJECT_MSG_NEW_PROCESS = 6
 _TH32CS_SNAPPROCESS = 0x00000002
 _TH32CS_SNAPTHREAD = 0x00000004
 _THREAD_SUSPEND_RESUME = 0x0002
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_ERROR_ACCESS_DENIED = 5
+_ERROR_INVALID_PARAMETER = 87
 _ERROR_MORE_DATA = 234
 _ERROR_WAIT_TIMEOUT = 258
 _MAX_PATH = 260
@@ -128,6 +131,8 @@ def _win32_job_api():
     kernel32.QueryInformationJobObject.restype = wt.BOOL
     kernel32.AssignProcessToJobObject.argtypes = [wt.HANDLE, wt.HANDLE]
     kernel32.AssignProcessToJobObject.restype = wt.BOOL
+    kernel32.IsProcessInJob.argtypes = [wt.HANDLE, wt.HANDLE, ctypes.POINTER(wt.BOOL)]
+    kernel32.IsProcessInJob.restype = wt.BOOL
     kernel32.TerminateJobObject.argtypes = [wt.HANDLE, wt.UINT]
     kernel32.TerminateJobObject.restype = wt.BOOL
     kernel32.CreateIoCompletionPort.argtypes = [wt.HANDLE, wt.HANDLE, ctypes.c_void_p, wt.DWORD]
@@ -294,10 +299,23 @@ class _WindowsServerJob:
         if pid in handles or pid <= 0:
             return
         try:
-            handle = self._winapi.OpenProcess(self._winapi.SYNCHRONIZE, False, pid)
+            handle = self._winapi.OpenProcess(
+                _PROCESS_QUERY_LIMITED_INFORMATION | self._winapi.SYNCHRONIZE, False, pid,
+            )
         except OSError as error:
-            if error.winerror == 87:  # ERROR_INVALID_PARAMETER: PID already exited
+            # 87: PID already exited. 5: PID reused by a higher-privilege process outside this job.
+            if error.winerror in (_ERROR_INVALID_PARAMETER, _ERROR_ACCESS_DENIED):
                 return
+            raise
+        try:
+            in_job = self._wt.BOOL()
+            if not self._k32.IsProcessInJob(handle, self.job, self._ctypes.byref(in_job)):
+                raise self._ctypes.WinError(self._ctypes.get_last_error())
+            if not in_job.value:
+                self._winapi.CloseHandle(handle)
+                return
+        except BaseException:
+            self._winapi.CloseHandle(handle)
             raise
         stack.callback(self._winapi.CloseHandle, handle)
         handles[pid] = handle

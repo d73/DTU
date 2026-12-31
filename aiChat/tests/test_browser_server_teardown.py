@@ -278,3 +278,62 @@ def test_server_assign_failure_terminates_without_resuming(tmp_path):
     assert len(created_jobs) == 1
     assert created_jobs[0].job is None and created_jobs[0].port is None
 
+
+def test_server_teardown_skips_stale_reused_pids_outside_job(tmp_path):
+    """A stale NEW_PROCESS or _process_ids PID reused outside the job must never be waited on."""
+    import ctypes
+    from ctypes import wintypes as wt
+
+    agent_pill_order = _load_agent_pill_order()
+    fixture_root = tmp_path / "fixture"
+    _write_minimal_server(fixture_root)
+    directory = tmp_path / "work"
+    directory.mkdir()
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.PostQueuedCompletionStatus.argtypes = [wt.HANDLE, wt.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    k32.PostQueuedCompletionStatus.restype = wt.BOOL
+
+    created_jobs = []
+    seen_pids = []
+    pinned_pids = []
+    real_init = agent_pill_order._WindowsServerJob.__init__
+    real_pin = agent_pill_order._WindowsServerJob._pin_process
+    real_process_ids = agent_pill_order._WindowsServerJob._process_ids
+    outside_pid = os.getpid()
+
+    def track_init(self):
+        real_init(self)
+        created_jobs.append(self)
+
+    def track_pin(self, stack, handles, pid):
+        seen_pids.append(pid)
+        before = set(handles)
+        real_pin(self, stack, handles, pid)
+        pinned_pids.extend(set(handles) - before)
+
+    def process_ids_with_reused(self):
+        return [outside_pid, *real_process_ids(self)]
+
+    t0 = time.monotonic()
+    with (
+        patch.object(agent_pill_order._WindowsServerJob, "__init__", track_init),
+        patch.object(agent_pill_order._WindowsServerJob, "_pin_process", track_pin),
+        patch.object(agent_pill_order._WindowsServerJob, "_process_ids", process_ids_with_reused),
+        agent_pill_order.server(directory, agent_pill_order.free_ports(), root=fixture_root),
+    ):
+        assert len(created_jobs) == 1
+        assert k32.PostQueuedCompletionStatus(
+            created_jobs[0].port,
+            agent_pill_order._JOB_OBJECT_MSG_NEW_PROCESS,
+            1,
+            ctypes.c_void_p(outside_pid),
+        )
+        t0 = time.monotonic()
+
+    teardown_elapsed = time.monotonic() - t0
+    assert teardown_elapsed < 4.0, f"Teardown waited on an outside PID ({teardown_elapsed:.2f}s)"
+    assert seen_pids.count(outside_pid) >= 3, f"Expected outside PID from both _process_ids and NEW_PROCESS: {seen_pids}"
+    assert outside_pid not in pinned_pids
+    assert created_jobs[0].job is None and created_jobs[0].port is None
+
