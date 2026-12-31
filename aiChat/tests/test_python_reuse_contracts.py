@@ -106,19 +106,39 @@ class BackgroundLoopTests(unittest.TestCase):
         good.write_text("sample\n", encoding="utf-8")
         # Directory order is unspecified. Make the unreadable flag come first.
         directory = Mock()
-        directory.glob.return_value = [bad, good]
+        directory.glob.side_effect = lambda pattern: sorted(self.root.glob(pattern))
         check = app._make_background_check(directory, None, app.job_watchdog)
-        with patch.object(app.store, "add") as add, self.assertLogs(app.log, "WARNING") as logs:
-            self.assertTrue(check())
+        with patch.object(app.store, "add") as add:
+            with self.assertLogs(app.log, "WARNING") as logs:
+                self.assertTrue(check())
+                self.assertTrue(check())
             add.assert_called_once_with(
                 "system",
                 "Agent routing for sample interrupted — auto-recovered. "
                 "If agents aren't responding, try sending your message again.",
             )
-        self.assertTrue(bad.exists())
-        self.assertFalse(good.exists())
-        self.assertIn(bad.name, logs.output[0])
-        self.assertNotIn("private-content", str(logs.output))
+            self.assertTrue(bad.exists())
+            self.assertFalse(good.exists())
+            self.assertEqual(len(logs.output), 1)
+            self.assertIn(bad.name, logs.output[0])
+            self.assertNotIn("private-content", logs.output[0])
+
+            bad.write_text("restored", encoding="utf-8")
+            self.assertTrue(check())
+            self.assertFalse(bad.exists())
+            self.assertEqual(add.call_count, 2)
+            self.assertIn("restored interrupted", add.call_args.args[1])
+
+    def test_removed_recovery_flag_can_warn_again(self):
+        bad = self.root / "removed_recovered"
+        check = app._make_background_check(self.root, None, app.job_watchdog)
+        with self.assertLogs(app.log, "WARNING") as logs:
+            for _ in range(2):
+                bad.write_bytes(b"\xff")
+                self.assertTrue(check())
+                bad.unlink()
+                self.assertTrue(check())
+        self.assertEqual(len(logs.output), 2)
 
     def test_recovery_expiry_dispatch_and_shutdown_keep_their_order_and_cadence(self):
         flag = self.root / "sample_recovered"

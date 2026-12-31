@@ -156,6 +156,7 @@ class Application(AppContext):
         super().__init__()
         self._hats = AgentHats(self._hats_path)
         self._settings_file = StateFile()
+        self._warned_recovery_flags: set[str] = set()
         self.app.state.context = self
         self.app.exception_handler(OSError)(self.handle_file_error)
         # Room settings (persisted to config/settings.json)
@@ -918,6 +919,8 @@ class Application(AppContext):
             log.warning("Could not scan recovery flags (%s)", type(exc).__name__)
             return
 
+        warned = self._warned_recovery_flags
+        warned.intersection_update(flag.name for flag in flags)
         for flag in flags:
             try:
                 agent_name = flag.read_text("utf-8").strip()
@@ -928,7 +931,11 @@ class Application(AppContext):
                     "If agents aren't responding, try sending your message again."
                 )
             except Exception as exc:  # noqa: BLE001 - A failed notice must not stop polling.
-                log.warning("Could not process recovery flag %s (%s)", flag.name, type(exc).__name__)
+                if flag.name not in warned:
+                    log.warning("Could not process recovery flag %s (%s)", flag.name, type(exc).__name__)
+                    warned.add(flag.name)
+            else:
+                warned.discard(flag.name)
 
     def _make_background_check(self, data_dir: Path, idle: idle_shutdown.IdleShutdown | None, watchdog, *, system_boot=None):
         """Build one room maintenance pass with per-runner presence state."""
