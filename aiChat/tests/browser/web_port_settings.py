@@ -183,6 +183,30 @@ def check(browser, root, screenshots):
         expect(small_server.locator("#web-port-pending")).to_be_hidden()
         if screenshots:
             small_server.screenshot(path=screenshots / "job82-port-rollback-light.png")
+        # Deliver two rollback reads out of order while the operator edits the next port.
+        second.evaluate("""() => {
+            const original = window.fetch;
+            const reads = [];
+            window.fetch = (url, options) => url === '/api/settings'
+                ? new Promise(resolve => reads.push(resolve)) : original(url, options);
+            try {
+                Hub.emit('web_port_refresh');
+                Hub.emit('web_port_refresh');
+            } finally {
+                window.fetch = original;
+            }
+            if (reads.length !== 2) throw new Error('Expected one settings read per refresh');
+            window.finishRead = (index, state) => {
+                reads[index](Response.json({web_port: state}));
+            };
+        }""")
+        small_field.fill(str(next_port))
+        second.evaluate("state => finishRead(1, state)", {"active_port": active, "editable": True})
+        expect(small_server.get_by_role("alert")).to_be_hidden()
+        second.evaluate("state => finishRead(0, state)", {**fixture.state, "editable": False})
+        expect(small_field).to_be_editable()
+        expect(small_field).to_have_value(str(next_port))
+        expect(small_server.get_by_role("alert")).to_be_hidden()
         viewer.reload()
         view_server, view_field = open_port_settings(viewer)
         expect_running(view_field)

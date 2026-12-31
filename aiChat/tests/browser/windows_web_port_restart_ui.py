@@ -5,7 +5,9 @@ import os
 import socket
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 from side_panel_restore import mock_markdown
@@ -128,6 +130,71 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             self.prove_running(self.old)
             browser.close()
 
+    def fail_candidate(self):
+        launcher = self.root / "scripts/run.py"
+        launcher.write_text(
+            'import sys as _test_sys\n'
+            'if "--web-port-candidate" in _test_sys.argv:\n'
+            '    raise SystemExit("fixture candidate startup failure")\n'
+            + launcher.read_text("utf-8"), "utf-8",
+        )
+
+    def test_rollback_refreshes_early_tabs(self):
+        import win32event
+
+        self.stage(self.old, self.new)
+        self.fail_candidate()
+        # Hold the disposable controller after the old port is ready but before finish.
+        name = "rollback-" + uuid4().hex
+        ready = win32event.CreateEvent(None, True, False, name + "-ready")
+        release = win32event.CreateEvent(None, True, False, name + "-release")
+        script = self.root / "windows/server_ctl.ps1"
+        source = script.read_text("utf-8")
+        finish = """$null = Invoke-PortState @('finish', "$($Attempt.new_port)", $Result)"""
+        self.assertEqual(source.count(finish), 1)
+        gate = f"""[void][Threading.EventWaitHandle]::OpenExisting('{name}-ready').Set()
+    if (-not [Threading.EventWaitHandle]::OpenExisting('{name}-release').WaitOne(60000)) {{ throw 'Gate timeout' }}
+    """
+        script.write_text(source.replace(finish, gate + finish), "utf-8")
+
+        with sync_playwright() as playwright, ThreadPoolExecutor(max_workers=1) as pool:
+            browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
+
+            def open_tab(viewer=False):
+                page = browser.new_page()
+                mock_markdown(page)
+                if viewer:
+                    # Forwarded requests cannot act as the local operator.
+                    page.route("**/api/settings", lambda route: route.continue_(
+                        headers={**route.request.headers, "forwarded": "for=192.0.2.1"}))
+                page.goto(f"http://127.0.0.1:{self.old}/")
+                page.wait_for_function("ws?.readyState === WebSocket.OPEN && historyReceived")
+                page.evaluate("window.earlyTab = true")
+                return page, *open_port_settings(page)
+
+            restart = pool.submit(self.control, "restart", 1)
+            try:
+                self.assertEqual(win32event.WaitForSingleObject(ready, 60000), win32event.WAIT_OBJECT_0)
+                operator = open_tab()
+                viewer = open_tab(viewer=True)
+                for _, panel, field in (operator, viewer):
+                    expect(field).to_have_value(str(self.new))
+                    expect(field).to_have_js_property("readOnly", True)
+                    expect(panel.locator("#web-port-pending")).to_be_visible()
+            finally:
+                win32event.SetEvent(release)
+            restart.result()
+            fresh = open_tab()
+            for page, panel, field in (fresh, operator, viewer):
+                expect(field).to_have_value(str(self.old))
+                expect(field).to_have_js_property("readOnly", page is viewer[0])
+                expect(panel.locator("#web-port-pending")).to_be_hidden()
+                expect(panel.get_by_role("alert")).to_have_text(
+                    f"Port {self.new} couldn’t start. Still running on {self.old}. The pending change was cleared.",
+                )
+                self.assertTrue(page.evaluate("window.earlyTab"))
+            browser.close()
+
     def test_browser_stage_switch_and_rollback(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -188,13 +255,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             stage(first_field, self.other)
             expect(second_field).to_have_value(str(self.other))
             old_pid = read_runtime(self.data_dir)["pid"]
-            launcher = self.root / "scripts/run.py"
-            launcher.write_text(
-                'import sys as _test_sys\n'
-                'if "--web-port-candidate" in _test_sys.argv:\n'
-                '    raise SystemExit("fixture candidate startup failure")\n'
-                + launcher.read_text("utf-8"), "utf-8",
-            )
+            self.fail_candidate()
             # Exercise the staged tab past the deadline before running the real controller.
             # A successful port move also leaves this origin offline.
             first.clock.install()
@@ -230,6 +291,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
 if __name__ == "__main__":
     suite = unittest.TestSuite([BrowserPortRestart("test_unconfirmed_restart"),
                                 BrowserPortRestart("test_server_controls"),
+                                BrowserPortRestart("test_rollback_refreshes_early_tabs"),
                                 BrowserPortRestart("test_browser_stage_switch_and_rollback")])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     raise SystemExit(not result.wasSuccessful() or bool(result.skipped))

@@ -124,16 +124,27 @@
 
     function setup() {
         const headers = window.sessionHeaders();
-        const initialVersion = broadcastVersion;
-        fetch('/api/settings', { headers })
-            .then(response => response.ok ? response.json() : null)
-            .then(data => {
+        let latestRead = 0;
+
+        async function refresh() {
+            const read = ++latestRead;
+            const previousVersion = broadcastVersion;
+            try {
+                const response = await fetch('/api/settings', { headers });
+                if (!response.ok) return;
+                const data = await response.json();
+                if (read !== latestRead) return;
                 const actions = Array.isArray(data?.server_controls) ? data.server_controls : [];
                 for (const button of buttons) button.hidden = !actions.includes(button.dataset.serverAction);
                 controls.hidden = !controls.querySelector('button:not([hidden])');
-                applyResponse(data?.web_port, initialVersion);
-            })
-            .catch(() => {}); // The WebSocket can still provide the effective port for display.
+                applyResponse(data?.web_port, previousVersion);
+            } catch {
+                // The WebSocket can still provide the effective port for display.
+            }
+        }
+
+        Hub.on('web_port_refresh', refresh);
+        void refresh();
 
         async function control(button) {
             const action = button.dataset.serverAction;
@@ -194,6 +205,7 @@
             draft = false;
             invalid = false;
             inlineError = '';
+            latestRead++; // A pending read must not roll back this edit.
             saving = true;
             input.readOnly = true;
             undo.disabled = true;

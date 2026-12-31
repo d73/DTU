@@ -1,9 +1,11 @@
 """Server actions require a local operator and a supported launch."""
 import asyncio
 import inspect
+import os
 import re
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -29,6 +31,25 @@ class ServerControlTests(unittest.TestCase):
         self.headers = {"x-session-token": "operator"}
         self.client = TestClient(self.app, client=("127.0.0.1", 1234))
         self.path = "/api/settings/server"
+
+    def test_rollback_refresh_is_pid_scoped_and_consumed_once(self):
+        async def exercise(root):
+            broadcast = AsyncMock()
+            controls = ServerControls(self.server, root, managed=True, broadcast=broadcast)
+            marker = root / "logs/web-port-refresh"
+            marker.parent.mkdir()
+            marker.write_text(str(os.getpid() + 1), "ascii")
+            await controls._consume_port_refresh()
+            self.assertFalse(marker.exists())
+            broadcast.assert_not_awaited()
+            marker.write_text(str(os.getpid()), "ascii")
+            await controls._consume_port_refresh()
+            self.assertFalse(marker.exists())
+            await controls._consume_port_refresh()
+            broadcast.assert_awaited_once_with({"type": "web_port_refresh"})
+
+        with TemporaryDirectory() as folder:
+            asyncio.run(exercise(Path(folder)))
 
     def test_notice_watcher_shutdown_with_and_without_windows_task(self):
         async def exercise():

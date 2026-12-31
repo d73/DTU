@@ -418,9 +418,18 @@ function Restore-Attempt($Launch, $Attempt, [string]$Result) {
         }
     }
     if (-not $old -or $RulesFile) {
-        $null = Start-Server $Launch -Predecessor $Attempt
+        $old = Start-Server $Launch -Predecessor $Attempt
     }
     $null = Invoke-PortState @('finish', "$($Attempt.new_port)", $Result)
+    # Publish only after finish commits. A notification failure cannot undo recovery.
+    $refresh = Join-Path $root 'logs/web-port-refresh'
+    try {
+        [IO.File]::WriteAllText("$refresh.tmp", [string]$old.ProcessId)
+        [IO.File]::Delete($refresh)
+        [IO.File]::Move("$refresh.tmp", $refresh)
+    } catch {
+        Write-Warning 'Refresh open tabs to see the restored web port.'
+    }
     Write-Host "The port change was cleared. aiChat is ready on the previous port $($Attempt.old_port)."
 }
 

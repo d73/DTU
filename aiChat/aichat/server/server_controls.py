@@ -17,6 +17,7 @@ class ServerControls:
         self.controller = None
         self.broadcast = broadcast
         self.notice = root / "logs" / f"restart-notice-{os.getpid()}"
+        self.port_refresh = root / "logs" / "web-port-refresh"
         self.watcher: asyncio.Task[None] | None = None
 
     async def countdown(self):
@@ -37,11 +38,23 @@ class ServerControls:
             with suppress(asyncio.CancelledError):
                 await self.watcher
 
+    async def _consume_port_refresh(self):
+        # The controller publishes the verified listener PID after rollback commits.
+        try:
+            target = self.port_refresh.read_bytes()
+            self.port_refresh.unlink()
+        except OSError:
+            return
+        if target == str(os.getpid()).encode("ascii") and self.broadcast:
+            await self.broadcast({"type": "web_port_refresh"})
+
     async def _watch_controller(self):
         # The external controller owns its lock and rechecks process identity.
-        # The marker can only display a warning, never initiate a shutdown.
+        # Neither notice can initiate a shutdown.
         while True:
             await asyncio.sleep(0.25)
+            if self.port_refresh.is_file():
+                await self._consume_port_refresh()
             if not self.notice.is_file():
                 continue
             await self.countdown()
