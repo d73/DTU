@@ -195,11 +195,21 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
                 '    raise SystemExit("fixture candidate startup failure")\n'
                 + launcher.read_text("utf-8"), "utf-8",
             )
+            # Exercise the staged tab past the deadline before running the real controller.
+            # A successful port move also leaves this origin offline.
+            first.clock.install()
+            first.route("**/api/settings/server", lambda route: route.fulfill(
+                status=202, json={"accepted": True}), times=1)
             first.once("dialog", lambda dialog: dialog.accept())
-            with first.expect_response("**/api/settings/server", timeout=30000) as result:
-                first_panel.get_by_role("button", name="Restart", exact=True).click()
-            self.assertEqual(result.value.status, 202)
-            first.wait_for_event("load", timeout=60000)
+            first_panel.get_by_role("button", name="Restart", exact=True).click()
+            expect(first_panel.locator("#server-action-status a")).to_contain_text(str(self.other))
+            first.clock.fast_forward(86_000)
+            first.evaluate("window.WebPortSettings.checkRestart()")
+            expect(first.locator("#restart-unconfirmed")).to_be_hidden()
+
+            # The listener can serve HTML before the controller commits rollback.
+            # Use the original blocking restart to verify the final warning on both tabs.
+            self.control("restart", 1)
             self.prove_running(self.new)
             self.assertNotEqual(read_runtime(self.data_dir)["pid"], old_pid)
             self.assertEqual(self.settings(self.new)["error"], {
