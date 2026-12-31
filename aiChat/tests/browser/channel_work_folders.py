@@ -37,12 +37,21 @@ def check_open(page, url, mode, screenshots):
         sockets.append(socket)
         socket.on_message(lambda _: None)
 
+    open_reply = None
+
     def route_folders(route):
         if route.request.method == "GET":
             snapshots.append(True)
             route.fulfill(json={"channels": links, "double_click_ms": 500})
         elif route.request.url.endswith("/open"):
             opens.append(route)
+            # A request event can precede its route callback. Reply on the route
+            # that actually arrived, never the last previously handled one.
+            if open_reply is not None:
+                status, message = open_reply
+                if status == 409:
+                    links["termgrid"].update(revision="latest")
+                route.fulfill(status=status, json={"error": message})
         else:
             validations.append(route.request.post_data_json)
             route.fulfill(json={**validations[-1], "status": "local"})
@@ -139,22 +148,23 @@ def check_open(page, url, mode, screenshots):
     page.evaluate("refreshChannelWorkFolders()")
     expect(trigger).to_have_attribute("data-hint", folder_title(path))
 
-    with page.expect_request("**/api/channel-work-folders/open"):
-        trigger.dblclick()
     before = len(snapshots)
-    links["termgrid"].update(revision="latest")
-    with page.expect_response("**/api/channel-work-folders"):
-        opens[-1].fulfill(status=409, json={"error": "Channel changed. Reopen the local work folder."})
+    open_reply = (409, "Channel changed. Reopen the local work folder.")
+    with page.expect_response("**/api/channel-work-folders"), page.expect_request(
+        "**/api/channel-work-folders/open"
+    ) as request:
+        trigger.dblclick()
+    assert request.value.post_data_json == {"channel": "termgrid", "revision": "linked-again"}
     assert len(snapshots) == before + 1
     expect(dialog).to_have_count(0)
 
     for status, error in ((404, "Folder not found."),
                           (503, "Could not open the local work folder in Explorer.")):
         before = len(validations)
+        open_reply = (status, error)
         with page.expect_request("**/api/channel-work-folders/open") as request:
             trigger.dblclick()
         assert request.value.post_data_json == {"channel": "termgrid", "revision": "latest"}
-        opens[-1].fulfill(status=status, json={"error": error})
         alert = dialog.get_by_role("alert")
         expect(alert).to_have_text(error)
         expect(field).to_be_focused()
