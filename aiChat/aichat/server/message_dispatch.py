@@ -44,6 +44,7 @@ class MessageDispatcher:
         self._store_session_draft = store_session_draft
         self._logger = logger
         self._quota_pause = quota_pause
+        self._wake_batch = asyncio.Lock()
 
         # Only an explicit OK reply from the requested agent in the same channel
         # satisfies a ping scoped to this message ID.
@@ -187,7 +188,8 @@ class MessageDispatcher:
         await self._record_activity(msg, channel, msg_type, sender, sender_is_agent)
         if msg_type == "chat" and agent_status.STATUS_COMMAND.match(text):
             await self._broadcast(msg)
-            await self._handle_status_command(msg)
+            async with self._wake_batch:
+                await self._handle_status_command(msg)
             return
         store = self._get_store()
         if sender_is_agent and msg_type == "chat" and msg.get("reply_to") is not None:
@@ -198,7 +200,6 @@ class MessageDispatcher:
                 return
         # Strip @mentions before checking for /continue and durable mention delivery.
         stripped = re.sub(r"@[\w-]+\s*", "", text).strip().lower()
-        cmd_word = stripped.split()[0] if stripped else ""
         draft_match = _SESSION_DRAFT.search(text) if sender_is_agent else None
         is_hidden_session_request = msg_type == "session_request"
 
@@ -234,6 +235,20 @@ class MessageDispatcher:
         if draft_match:
             self._store_session_draft(text, channel, sender, draft_match.group(1))
 
+        # A write now yields the loop. Keep each message's target list together.
+        async with self._wake_batch:
+            await self._route_wakes(msg, stripped)
+
+    async def _route_wakes(self, msg, stripped):
+        store = self._get_store()
+        text = msg.get("text", "")
+        msg_type = msg.get("type", "chat")
+        sender = msg.get("sender", "")
+        channel = msg.get("channel", "general")
+        sender_kind = msg.get("sender_kind")
+        sender_identity = msg.get("sender_identity")
+        sender_is_agent = sender_kind == "agent"
+        cmd_word = stripped.split()[0] if stripped else ""
         router = self._get_router()
         registry = self._get_registry()
         agents = self._get_agents()
@@ -277,7 +292,7 @@ class MessageDispatcher:
 
         # Build a readable message string for the wake prompt
         chat_msg = f"{sender}: {text}" if text else ""
-        custom_prompt = text if is_hidden_session_request else ""
+        custom_prompt = text if msg_type == "session_request" else ""
 
         # Session turn guard: if a session is active on this channel and the sender
         # is an agent, only allow triggering the agent whose turn it is.

@@ -7,7 +7,7 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
-from threading import Event, Thread
+from threading import Condition, Event, Thread
 
 
 def role_label(role):
@@ -21,6 +21,8 @@ class RoleProbe:
         self.started = time.monotonic()
         self.received = "unknown"
         self.stack = Event()
+        self.completed = deque(maxlen=16)
+        self.changed = Condition()
         page.on("websocket", self.socket)
 
     def mark(self, stage):
@@ -41,7 +43,16 @@ class RoleProbe:
             self.received = role_label(role)
             self.mark("status frame")
 
+    def wait_for_dispatch(self, message_id, deadline):
+        with self.changed:
+            return self.changed.wait_for(lambda: message_id in self.completed, deadline - time.monotonic())
+
     def observe(self, line):
+        if match := re.fullmatch(r"PROBE dispatched ([0-9]+)", line.strip()):
+            with self.changed:
+                self.completed.append(match[1])
+                self.mark("dispatch completed")
+                self.changed.notify_all()
         if line.strip() in ("PROBE status entered", "PROBE status completed"):
             self.mark(line.strip())
         elif re.fullmatch(r"PROBE stack [a-zA-Z0-9_<>|,]{1,1200}", line.strip()):
@@ -82,9 +93,18 @@ def stack_on_request():
 def run():
     # Only the fixture copy is installed as scripts/run.py.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from aichat.server.message_dispatch import MessageDispatcher
     from aichat.server.run import cli
     from aichat.server.web_routes.runtime import RuntimeHandlers
 
+    original_dispatch = MessageDispatcher.dispatch
+
+    async def dispatch(self, msg):
+        await original_dispatch(self, msg)
+        if msg.get("sender_kind") == "human":
+            print("PROBE dispatched", msg["id"], flush=True)
+
+    MessageDispatcher.dispatch = dispatch
     original_status = RuntimeHandlers.get_status
 
     watcher = Thread(target=stack_on_request, daemon=True)

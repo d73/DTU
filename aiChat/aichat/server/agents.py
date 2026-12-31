@@ -1,11 +1,14 @@
 """Agent trigger — writes to queue files picked up by visible worker terminals."""
 
+import asyncio
 import json
 import logging
 import re
 import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 from aichat.common.atomic_io import atomic_write_text, quota_wake_lock
@@ -46,6 +49,8 @@ class AgentTrigger:
         self._job_invitation_lock = threading.Lock()
         self._job_invitation_wakes: set[tuple[str, int]] = set()
         self._identity_trigger_lock = threading.Lock()
+        # Keep async wakes FIFO even if a caller is cancelled during a disk write.
+        self._wake_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chat-wake")
 
     def _guarded_wake_path(self, identity_id, receipt_id):
         if not re.fullmatch(r"[0-9a-f]{32}", identity_id) or not re.fullmatch(r"[0-9a-f]{64}", receipt_id):
@@ -276,7 +281,8 @@ class AgentTrigger:
     async def trigger(self, agent_name: str, message: str = "", channel: str = "general",
                       job_id: int | None = None, **kwargs):
         """Queue a wake for the worker."""
-        self.trigger_sync(agent_name, message, channel, job_id, **kwargs)
+        write = partial(self.trigger_sync, agent_name, message, channel, job_id, **kwargs)
+        await asyncio.get_running_loop().run_in_executor(self._wake_worker, write)
 
     def trigger_sync(self, agent_name: str, message: str = "", channel: str = "general",
                      job_id: int | None = None, *, identity_id: str | None = None,

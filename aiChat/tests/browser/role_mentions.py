@@ -243,11 +243,11 @@ def check_browser(page, directory, screenshot, picker_only=False):
                 })""")
                 raise AssertionError((text, state)) from error
             deadline = time.monotonic() + 4
-            # Dispatch broadcasts first, then publishes the wakes on the server event loop.
-            # Cross that loop after the echo before inspecting the spool once.
+            # A responsive status endpoint no longer implies the wake worker finished.
             try:
-                page.wait_for_function(
-                    "text => [...document.querySelectorAll('#messages .message')].some(row => row.dataset.rawText === text)",
+                echo = page.wait_for_function(
+                    "text => [...document.querySelectorAll('#messages .message')]"
+                    ".find(row => row.dataset.rawText === text)?.dataset.id",
                     arg=text, timeout=4000,
                 )
                 probe.mark("echo")
@@ -256,6 +256,7 @@ def check_browser(page, directory, screenshot, picker_only=False):
                 response = page.request.get(f"{url}/api/status", headers=headers, timeout=remaining)
                 probe.mark("GET returned")
                 assert response.ok, response.status
+                assert probe.wait_for_dispatch(echo.json_value(), deadline), wake_counts(text)
             except PlaywrightError as error:
                 error.add_note(f"wakes={wake_counts(text)}")
                 raise
