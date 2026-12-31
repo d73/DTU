@@ -22,6 +22,8 @@ For the loopback suites, set AICHAT_RUN_PARITY to 1 and AICHAT_PARITY_TEMP to an
 
 All 405 diagnostics below are pre-existing. Pyright 1.1.414 produced identical messages at the same locations on b558066 and 7e2677a after normalizing the checkout directory. These are static findings. See [phase 7](REVIEW-seven-pass.md#7-hardening-and-verification) for the risk assessment and recommended changes.
 
+Keep the existing optional service states during startup. Resolve diagnostics by narrowing values at use sites and declaring the interfaces shared between Job mixins. Recheck Windows and POSIX branches separately.
+
 | File | Count | Lines |
 |---|---:|---|
 | [aichat/server/app.py](../aichat/server/app.py) | 115 | 200, 207, 208, 210, 211, 239, 242, 270, 284, 285, 499, 509, 720, 734, 735, 736, 738, 883, 1015, 1159, 1161, 1164, 1166, 1178, 1184, 1189, 1272, 1277, 1280, 1282, 1297, 1298, 1304, 1342, 1347, 1360, 1375, 1377, 1380, 1397, 1404, 1410, 1425, 1427, 1430, 1451, 1452, 1457, 1462, 1464, 1466, 1467, 1494, 1497, 1535, 1536, 1549, 1564, 1577, 1621, 1640, 1652, 1678, 1707, 1722, 1723, 1729, 1739, 1741, 1742, 1764, 1771, 1774, 1778, 1813, 1816, 1820, 1826, 1836, 1850, 1853, 1855, 1861, 1866, 1912, 1935, 1952, 1970, 1979, 1983, 1998, 2011, 2014, 2017, 2019, 2022, 2041, 2051, 2069, 2081, 2169, 2258, 2295, 2356, 2379, 2391, 2392, 2393, 2398 |
