@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 import traceback
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from functools import cache
 from http.client import HTTPException
 from pathlib import Path
@@ -16,6 +16,9 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
+import win32api
+import win32event
+import winerror
 from playwright.sync_api import expect, sync_playwright
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -69,23 +72,52 @@ def dynamic_ports():
     return range(start, start + count)
 
 
+def claim_pair(web):
+    # Object existence is the claim. Never wait for or take ownership of the
+    # mutex. NULL security attributes make the handle non-inheritable.
+    try:
+        handle = win32event.CreateMutex(None, False, rf"Global\aichat-test-launch-{web}")
+        status = win32api.GetLastError()
+    except win32api.error as error:
+        if error.winerror == winerror.ERROR_ACCESS_DENIED:
+            return None
+        raise
+    if status == winerror.ERROR_ALREADY_EXISTS:
+        handle.Close()
+        return None
+    return handle
+
+
+def available(web, mcp):
+    with socket.socket() as first, socket.socket() as second:
+        for listener in (first, second):
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            first.bind(("0.0.0.0", web))
+            second.bind(("127.0.0.1", mcp))
+        except OSError as error:
+            if error.winerror not in (10013, 10048):  # excluded or in use
+                raise
+            return False
+        return True
+
+
 def free_ports(candidates):
     dynamic = dynamic_ports()
     for web in candidates:
         mcp = web + 1
         if web in dynamic or mcp in dynamic:
             continue
-        with socket.socket() as first, socket.socket() as second:
-            for listener in (first, second):
-                listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            try:
-                first.bind(("0.0.0.0", web))
-                second.bind(("127.0.0.1", mcp))
-            except OSError as error:
-                if error.winerror not in (10013, 10048):  # excluded or in use
-                    raise
-                continue
-            return web, mcp
+        handle = claim_pair(web)
+        if handle is None:
+            continue
+        try:
+            if available(web, mcp):
+                return web, mcp, handle
+        except BaseException:
+            with cleanup(handle.Close):
+                raise
+        handle.Close()
     raise AssertionError("No available non-dynamic launch port pair")
 
 
@@ -133,7 +165,7 @@ class LaunchFixture:
             )
             startup.write_text(source, "utf-8")
         shutil.copytree(sys.prefix, self.root / ".venv", ignore=shutil.ignore_patterns("__pycache__"))
-        self.web, self.mcp = free_ports(self.candidates)
+        self.claim = None
         self.ports_fixed = False
         self.env = {
             key: value for key, value in os.environ.items() if not key.startswith("AICHAT_") and key != "PYTHONPATH"
@@ -147,11 +179,28 @@ class LaunchFixture:
     def origin(self):
         return f"http://127.0.0.1:{self.web}"
 
+    def select_ports(self):
+        self.web, self.mcp, self.claim = free_ports(self.candidates)
+
+    def release_ports(self):
+        if self.claim is not None:
+            self.claim.Close()
+            self.claim = None
+            self.ports_fixed = False
+
+    @contextmanager
+    def claimed_ports(self, *, stop=False):
+        self.select_ports()
+        with cleanup(self.stop if stop else self.release_ports):
+            yield
+
     def fix_ports(self):
         # Recheck at first dispatch, then preserve the same endpoints for
         # every concurrent start, warm activation, reload and stop.
         if not self.ports_fixed:
-            self.web, self.mcp = free_ports(self.candidates)
+            if not available(self.web, self.mcp):
+                self.release_ports()
+                self.select_ports()
             self.env.update(AICHAT_PORT=str(self.web), AICHAT_MCP_HTTP_PORT=str(self.mcp))
             self.ports_fixed = True
 
@@ -265,6 +314,11 @@ class LaunchFixture:
             return True
 
     def stop(self):
+        with cleanup(self.release_ports):
+            if self.claim is not None:
+                self.stop_server()
+
+    def stop_server(self):
         process = self.control("stop")
         process.communicate(timeout=45)
         wait_for(lambda: self.port_is_closed(self.web), "fixture web listener stayed open")
@@ -285,7 +339,7 @@ def test_launch(browser, scratch):
         }
     """)
     started = time.monotonic()
-    with cleanup(fixture.stop), fixture.observe("cold start"):
+    with fixture.claimed_ports(stop=True), fixture.observe("cold start"):
         cold = fixture.control()
         wait_for(fixture.activation_urls, "no cold browser activation")
         page.goto(fixture.activation_urls()[0], wait_until="commit")
@@ -326,7 +380,7 @@ def test_launch(browser, scratch):
 def test_failure(browser, scratch):
     fixture = LaunchFixture(scratch, "failure", fail=True)
     page = browser.new_page(reduced_motion="reduce")
-    with cleanup(fixture.stop), cleanup(page.close), fixture.observe("startup failure"):
+    with fixture.claimed_ports(stop=True), cleanup(page.close), fixture.observe("startup failure"):
         launch = fixture.control()
         wait_for(fixture.activation_urls, "no failure browser activation")
         page.goto(fixture.activation_urls()[0], wait_until="domcontentloaded")
@@ -358,10 +412,80 @@ def test_failure(browser, scratch):
         wait_for(lambda: fixture.port_is_closed(fixture.mcp), "failed startup left the MCP listener")
 
 
+def test_claim_errors():
+    denied = win32api.error(winerror.ERROR_ACCESS_DENIED, "CreateMutex", "denied")
+    with patch.object(win32event, "CreateMutex", side_effect=denied):
+        assert claim_pair(20000) is None
+    unexpected = win32api.error(winerror.ERROR_INVALID_HANDLE, "CreateMutex", "invalid handle")
+    with patch.object(win32event, "CreateMutex", side_effect=unexpected):
+        try:
+            claim_pair(20000)
+        except win32api.error as error:
+            assert error is unexpected
+        else:
+            raise AssertionError("unexpected mutex error ignored")
+
+
+def test_concurrent_ports():
+    # Keep the first selector alive without binding. Use the high end of the
+    # same range so the test does not ordinarily contend with real launches.
+    script = """
+import sys
+import win32api
+from windows_fast_launch import LaunchFixture, free_ports
+pair = free_ports(reversed(LaunchFixture.candidates))
+print(*pair[:2], flush=True)
+# The venv redirector may own Popen's PID. Kill the actual holder.
+if sys.stdin.read(1):
+    win32api.TerminateProcess(win32api.GetCurrentProcess(), 1)
+"""
+    with subprocess.Popen(
+        [sys.executable, "-B", "-c", script], cwd=Path(__file__).parent, creationflags=HIDDEN,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    ) as holder, cleanup(holder.kill):
+        web, mcp = map(int, holder.stdout.readline().split())
+        assert holder.poll() is None
+        second = free_ports(range(web, 19999, -4))
+        assert {web, mcp}.isdisjoint(second[:2]), (web, mcp, second[:2])
+        other_web, _, claim = second
+        with cleanup(claim.Close):
+            assert claim_pair(other_web) is None
+        holder.communicate("x", timeout=5)
+        assert holder.returncode == 1
+        # Neither a normal close nor a killed process leaves a stale claim.
+        for released in (web, other_web):
+            reused = free_ports([released])
+            with cleanup(reused[2].Close):
+                assert reused[:2] == (released, released + 1)
+
+
+def test_claim_inheritance(scratch):
+    fixture = LaunchFixture(scratch, "inheritance")
+    # Exercise the real hidden control() spawn with a small server that
+    # stays alive even after the fixture releases its claim.
+    fixture.helper.write_text(r"""
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, [int]$env:AICHAT_PORT)
+$listener.Start()
+Write-Output 'listening'
+$listener.AcceptTcpClient().Close()
+""", "ascii")
+    with ExitStack() as stack:
+        with fixture.claimed_ports():
+            child = stack.enter_context(fixture.control())
+            stack.enter_context(cleanup(child.kill))
+            assert child.stdout.readline().strip() == "listening"
+            assert not os.get_handle_inheritable(int(fixture.claim))
+            assert claim_pair(fixture.web) is None
+        handle = claim_pair(fixture.web)
+        assert handle is not None
+        with cleanup(handle.Close):
+            assert child.poll() is None
+
+
 def test_late_listener(scratch):
     fixture = LaunchFixture(scratch, "late-listener")
-    fixture.fix_ports()
-    with socket.socket() as listener:
+    with fixture.claimed_ports(), socket.socket() as listener:
+        fixture.fix_ports()
         listener.bind(("127.0.0.1", fixture.web))
         listener.listen()
         try:
@@ -391,6 +515,7 @@ def test_readiness_failure():
             patch.object(LaunchFixture, "__init__", return_value=None),
             patch.object(LaunchFixture, "web", 0, create=True),
             patch.object(LaunchFixture, "mcp", 0, create=True),
+            patch.object(LaunchFixture, "select_ports"),
             patch.object(LaunchFixture, "control", return_value=child),
             patch.object(LaunchFixture, "wait_ready", side_effect=original),
             patch.object(subprocess, "check_output", side_effect=OSError("lookup unavailable")),
@@ -410,7 +535,7 @@ def test_readiness_failure():
 
 def test_quiet_and_foreign(scratch):
     fixture = LaunchFixture(scratch, "quiet")
-    with cleanup(fixture.stop), fixture.observe("quiet readiness"):
+    with fixture.claimed_ports(stop=True), fixture.observe("quiet readiness"):
         # Occupy both picks before dispatch and keep them through readiness.
         with socket.socket() as web, socket.socket() as mcp:
             web.bind(("0.0.0.0", fixture.web))
@@ -421,8 +546,8 @@ def test_quiet_and_foreign(scratch):
                 assert fixture.mcp != mcp.getsockname()[1]
                 fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT)
         assert not fixture.activation_urls()
-    with closing(socket.socket()) as listener:
-        fixture = LaunchFixture(scratch, "foreign")
+    fixture = LaunchFixture(scratch, "foreign")
+    with fixture.claimed_ports(), closing(socket.socket()) as listener:
         fixture.fix_ports()  # Deliberately test a foreign owner of the configured port.
         listener.bind(("127.0.0.1", fixture.web))
         listener.listen()
@@ -464,7 +589,7 @@ def test_regex_repair(browser, scratch, wheels, *, quiet, success=True):
         )
 
     assert python.is_file() and import_regex().returncode != 0
-    with cleanup(fixture.stop), fixture.observe(name):
+    with fixture.claimed_ports(stop=True), fixture.observe(name):
         if quiet:
             fixture.fix_ports()
             child = subprocess.Popen(
@@ -517,6 +642,9 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
         with cleanup(browser.close):
+            test_claim_errors()
+            test_concurrent_ports()
+            test_claim_inheritance(scratch)
             test_readiness_failure()
             test_late_listener(scratch)
             test_launch(browser, scratch)

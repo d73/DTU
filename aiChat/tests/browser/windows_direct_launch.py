@@ -140,10 +140,10 @@ class DirectFixture(common.LaunchFixture):
         self.interactive.callback(child.close)
         return child
 
-    def stop(self):
+    def stop_server(self):
         # The successful cold launch owns the server. Stop it gracefully first.
         with common.cleanup(self.interactive.close):
-            super().stop()
+            super().stop_server()
 
     def finish(self, process, *, success=True):
         if not isinstance(process, InteractiveLaunch):
@@ -208,7 +208,7 @@ def measure_launch(browser, fixture):
         }
     """)
     started = now_ms()
-    with common.cleanup(fixture.stop), common.cleanup(page.close), fixture.observe("direct benchmark"):
+    with common.cleanup(fixture.stop_server), common.cleanup(page.close), fixture.observe("direct benchmark"):
         child = fixture.control()
 
         def activation_or_error():
@@ -252,11 +252,12 @@ def benchmark(browser, scratch, runs, *, warm_document):
     fixture = DirectFixture(scratch, "benchmark")
     browser_state = "prewarmed loopback renderer" if warm_document else "fresh browser before first navigation"
     samples = []
-    for index in range(runs):
-        sample = measure_launch(browser, fixture)
-        samples.append(sample)
-        print(f"Cold server {index + 1} (ms from batch start): "
-              + ", ".join(f"{name.removesuffix('_ms')}={value:.1f}" for name, value in sample.items()))
+    with fixture.claimed_ports():
+        for index in range(runs):
+            sample = measure_launch(browser, fixture)
+            samples.append(sample)
+            print(f"Cold server {index + 1} (ms from batch start): "
+                  + ", ".join(f"{name.removesuffix('_ms')}={value:.1f}" for name, value in sample.items()))
     maximum = max(sample["first_paint_ms"] for sample in samples)
     output = scratch / "startup-timing.json"
     output.write_text(json.dumps({
