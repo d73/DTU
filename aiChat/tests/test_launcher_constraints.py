@@ -1,7 +1,13 @@
-"""Windows setup and CI must install with the same runtime constraints."""
+"""Launchers, repair and CI must install with the same runtime constraints."""
 
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from aichat.server import run
 
 from tools import build_release
 
@@ -34,9 +40,43 @@ class LauncherConstraintsTests(unittest.TestCase):
         self.assertTrue((ROOT / "tools/constraints.txt").is_file())
         self.assertFalse((ROOT / "tests/constraints.txt").exists())
 
+    def test_unix_bootstrap_and_repair_share_constraints(self):
+        scripts = sorted((ROOT / "macos-linux").glob("*.sh"))
+        self.assertTrue(scripts)
+        for script in scripts:
+            commands = [
+                line.split() for line in script.read_text("utf-8").splitlines()
+                if line.strip().startswith(".venv/bin/python -m pip install ")
+            ]
+            with self.subTest(script=script.name):
+                self.assertIn(script.relative_to(ROOT).as_posix(), build_release.DISTRIBUTION)
+                self.assertEqual(len(commands), 2)
+            for index, args in enumerate(commands):
+                with self.subTest(script=script.name, install=index):
+                    self.assertEqual(args[args.index("-r") + 1], "tools/requirements.txt")
+                    self.assertIn("-c", args)
+                    self.assertEqual(args[args.index("-c") + 1], "tools/constraints.txt")
+                    self.check_release_inputs(args)
+
+    def test_interactive_repair_uses_shipped_constraints(self):
+        self.assertIn("aichat/server/run.py", build_release.DISTRIBUTION)
+        results = [subprocess.CompletedProcess([], code, stdout=b"") for code in (1, 0, 0)]
+        with tempfile.TemporaryDirectory() as scratch, patch(
+            "aichat.common.subprocess_helpers.run_hidden", side_effect=results
+        ) as invoke:
+            run.check_interactive_dependencies(Path(scratch))
+        probe, repair, recheck = invoke.call_args_list
+        self.assertEqual(probe.args, recheck.args)
+        args = repair.args[0]
+        self.assertEqual(args, [
+            sys.executable, "-m", "pip", "install", "--no-input", "--quiet",
+            "-r", str(ROOT / "tools/requirements.txt"), "-c", str(ROOT / "tools/constraints.txt"),
+        ])
+        self.check_release_inputs(args)
+
     def check_release_inputs(self, args):
         for index, arg in enumerate(args):
             if arg in ("-r", "-c"):
-                target = args[index + 1]
+                target = (ROOT / args[index + 1]).relative_to(ROOT).as_posix()
                 self.assertTrue(target in build_release.DISTRIBUTION, f"Not shipped: {target}")
                 self.assertTrue((ROOT / target).is_file(), target)
