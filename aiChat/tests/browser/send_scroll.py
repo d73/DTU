@@ -1,35 +1,33 @@
 """Verify the full outgoing bubble is visible after its live echo."""
 
 import os
-import re
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
+from _support.assets import watch_assets
 from playwright.sync_api import expect, sync_playwright
+from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 
 
-class FixtureServer(ThreadingHTTPServer):
-    # The page loads more than the default five queued connections on Windows.
-    request_queue_size = 64
+class SendServer(FixtureServer):
+    connections = 0
 
-
-class QuietHandler(SimpleHTTPRequestHandler):
-    def log_message(self, *_):
-        pass
+    def get_request(self):
+        request = super().get_request()
+        self.connections += 1
+        return request
 
 
 def check(page, url):
+    watch_assets(page)
     errors = []
     page.add_init_script("window.__SESSION_TOKEN__ = 'fixture-token'")
 
     page.on("pageerror", lambda error: errors.append(str(error)))
 
-    page.route_web_socket(re.compile(r"/ws\?"), lambda _: None)
-    page.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
-        body="window.marked = {setOptions() {}, parse: text => text};",
-    ))
+    # Keep API requests off the static server. Its 404 responses close sockets.
+    mock_chat_routes(page, lambda _: None)
     page.goto(url, wait_until="domcontentloaded")
     page.evaluate("""() => {
         handleServerEvent({ type: 'settings', data: {} });
@@ -66,7 +64,7 @@ def check(page, url):
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    server = SendServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
@@ -80,6 +78,8 @@ def main():
     finally:
         server.shutdown()
         server.server_close()
+    # Allow twice Chromium's usual six connections for this loopback origin.
+    assert server.connections <= 12, f"Send page opened {server.connections} TCP connections"
     print("PASS: outgoing message fully visible")
 
 
