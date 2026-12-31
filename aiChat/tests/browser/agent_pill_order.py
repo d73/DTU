@@ -429,7 +429,7 @@ def free_ports():
 
 
 @contextmanager
-def server(directory, ports, *, root=None, access_log=None):
+def server(directory, ports, *, root=None, access_log=None, probe=None):
     root = ROOT if root is None else root
     # Only reselect before the first dispatch. Changing origin at restart
     # would invalidate browser storage and reconnection tests.
@@ -455,7 +455,8 @@ def server(directory, ports, *, root=None, access_log=None):
             sys.executable, usage.__file__, str(directory.resolve()), str(root / "scripts/run.py"), "--port", str(web),
             "--mcp-http-port", str(http),
             "--data-dir", str(directory / "data"), "--upload-dir", str(directory / "uploads"),
-        ], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        ], cwd=root, env=env, stdin=subprocess.PIPE if probe else None,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                 encoding="utf-8", errors="replace", creationflags=creationflags) as process:
             if job is not None:
                 try:
@@ -471,6 +472,8 @@ def server(directory, ports, *, root=None, access_log=None):
             def drain():
                 for line in process.stdout:
                     output.append(line)
+                    if probe:
+                        probe.observe(line)
                     if access_log is not None:
                         match = re.search(r'"GET (/static/[^? ]+\.js)(?:\?[^ ]*)? HTTP/[^"]+" (\d{3})', line)
                         if match:
@@ -500,6 +503,8 @@ def server(directory, ports, *, root=None, access_log=None):
                 if job is not None:
                     exc.add_note(windows_ports.owner_report(web, http))
                 primary_error = exc
+                if probe:
+                    probe.report(process, exc)
                 raise
             finally:
                 teardown_deadline = time.monotonic() + 8

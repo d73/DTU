@@ -11,8 +11,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import agent_pill_order
+from _support import role_probe
 from agent_pill_order import free_ports, post, server
 from aichat.jobs.wake_queue import read_spooled_trigger
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
@@ -30,6 +32,7 @@ def fixture_install(directory):
         'workers = ["Builder", "QA"]\n',
         encoding="utf-8",
     )
+    copy2(role_probe.__file__, install / "scripts/run.py")
     return install
 
 
@@ -66,7 +69,8 @@ def check_browser(page, directory, screenshot, picker_only=False):
     data = directory / "data"
     data.mkdir()
     (data / "roles.json").write_text(json.dumps(saved_roles), encoding="utf-8")
-    with profile(directory), patch.object(agent_pill_order, "ROOT", install), server(directory, free_ports()) as url:
+    probe = role_probe.RoleProbe(page)
+    with profile(directory), patch.object(agent_pill_order, "ROOT", install), server(directory, free_ports(), probe=probe) as url:
         agents = {
             name: post(url, "/api/register", {"base": "codex", "name": name, "role": role})
             for name, role in (
@@ -216,6 +220,7 @@ def check_browser(page, directory, screenshot, picker_only=False):
             return counts
 
         def send_and_check(text, targets, retained=""):
+            probe.mark("send")
             input_box = page.locator("#input")
             input_box.fill(text)
             # The initial socket can reconnect during the picker interactions.
@@ -245,12 +250,15 @@ def check_browser(page, directory, screenshot, picker_only=False):
                     "text => [...document.querySelectorAll('#messages .message')].some(row => row.dataset.rawText === text)",
                     arg=text, timeout=4000,
                 )
+                probe.mark("echo")
                 remaining = (deadline - time.monotonic()) * 1000
                 assert remaining > 0, (text, wake_counts(text))
                 response = page.request.get(f"{url}/api/status", headers=headers, timeout=remaining)
-                assert response.ok, (text, response.status)
-            except PlaywrightTimeoutError as error:
-                raise AssertionError((text, targets, wake_counts(text))) from error
+                probe.mark("GET returned")
+                assert response.ok, response.status
+            except PlaywrightError as error:
+                error.add_note(f"wakes={wake_counts(text)}")
+                raise
             counts = wake_counts(text)
             assert {name: n for name, n in counts.items() if n} == dict.fromkeys(targets, 1), (text, targets, counts)
 
@@ -263,9 +271,11 @@ def check_browser(page, directory, screenshot, picker_only=False):
         send_and_check("@observer ungrouped role", {"watch-a"})
 
         def set_role(name, role):
+            probe.mark("role POST")
             response = page.request.post(f"{url}/api/roles/{name}", data={"role": role},
                                          headers=headers)
             assert response.ok
+            probe.mark("role POST returned")
 
         draft.fill("@QA check eligibility")
         expect(page.locator("#send")).to_be_disabled()
