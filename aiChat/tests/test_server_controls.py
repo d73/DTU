@@ -1,5 +1,7 @@
 """Server actions require a local operator and a supported launch."""
 import asyncio
+import inspect
+import re
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -76,6 +78,21 @@ class ServerControlTests(unittest.TestCase):
         launch.assert_not_called()
         self.assertFalse(self.server.should_exit)
         self.assertFalse(controls.busy)
+
+    def test_browser_restart_budget_matches_controller(self):
+        root = Path(__file__).resolve().parents[1]
+        controller = (root / "windows/server_ctl.ps1").read_text("utf-8")
+        browser = (root / "static/web-port-settings.js").read_text("utf-8")
+        exit_wait = controller.split("function Wait-GracefulExit ", 1)[1].split("\n}", 1)[0]
+        startup = controller.split("function Start-Server(", 1)[1].split("\n}", 1)[0]
+        [exit_ms] = re.findall(r"\$parent\.WaitForExit\((\d+)\)", exit_wait)
+        [ready] = re.findall(r"\$deadline = \(Get-Date\)\.AddSeconds\((\d+)\)", startup)
+        source = inspect.getsource(ServerControls.countdown)
+        [countdown] = re.findall(r"deadline = loop\.time\(\) \+ (\d+)\s*$", source, re.MULTILINE)
+        budget = re.search(r"restartBudgetMs = \((\d+) - (\d+) \+ (\d+)\) \* 1000;", browser)
+        self.assertIsNotNone(budget, "Check browser restart budget against the controller and countdown")
+        exit_s, elapsed_s, ready_s = map(int, budget.groups())
+        self.assertEqual((exit_s * 1000, elapsed_s, ready_s), (int(exit_ms), int(countdown), int(ready)))
 
     def test_restart_warns_after_handoff_and_before_exit(self):
         frames = []
