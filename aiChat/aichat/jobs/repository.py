@@ -182,6 +182,15 @@ class JobRepository(Waiting, MessagePins, GuardHistory):
         except OSError as exc:
             raise OSError(exc.errno, f"Could not save jobs: {exc}", str(self._path.resolve())) from exc
 
+    def restore_imported_timestamp(self, job_id, updated_at):
+        """Restore the archived timestamp after adding the Job's messages."""
+        with self._lock:
+            for job in self._jobs:
+                if job["id"] == job_id:
+                    job["updated_at"] = updated_at
+                    self._save()
+                    break
+
     def archive_for_id(self, job_id):
         with self._lock:
             return archived_id(self._path.parent / "archive", "jobs", job_id)

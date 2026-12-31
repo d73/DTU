@@ -10,6 +10,7 @@ import uuid
 import zipfile
 import zlib
 from collections.abc import Callable
+from functools import partial
 from lzma import LZMAError
 
 from aichat.common.channel_names import is_system_channel, normalize_channel_name
@@ -230,55 +231,12 @@ def import_archive(zip_bytes: bytes, store, jobs_store, rules_store,
 def _do_import(zip_bytes, store, jobs_store, rules_store,
                summary_store, channel_list, max_channels, can_restore_jobs, browser_authorized):
     warnings = []
-
-    # Read all recognized members before merging. A late CRC failure must
-    # not leave an earlier section committed without an import report.
-    names = ("manifest.json", "jobs.json", "messages.jsonl", "rules.json", "summaries.json")
     try:
-        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-            total_size = sum(info.file_size for info in zf.infolist())
-            if total_size > MAX_IMPORT_SIZE:
-                return {"ok": False, "error": (
-                    f"archive too large ({total_size // 1024 // 1024}MB, "
-                    f"limit {MAX_IMPORT_SIZE // 1024 // 1024}MB)"
-                )}
-            available = set(zf.namelist())
-            sections = {name: zf.read(name) for name in names if name in available}
-    except (zipfile.BadZipFile, RuntimeError, EOFError, OSError, ValueError, zlib.error, LZMAError):
-        return {"ok": False, "error": "invalid zip archive"}
-
-    # Read manifest
-    if "manifest.json" not in sections:
-        return {"ok": False, "error": "missing manifest.json"}
-
-    try:
-        manifest = json.loads(sections.pop("manifest.json"))
-    except (ValueError, RecursionError):
-        return {"ok": False, "error": "corrupt manifest.json"}
-
-    if not isinstance(manifest, dict) or type(manifest.get("schema_version", 0)) is not int:
-        return {"ok": False, "error": "invalid manifest.json"}
-    if manifest.get("schema_version", 0) > SCHEMA_VERSION:
-        return {"ok": False, "error": f"unsupported archive schema_version: {manifest.get('schema_version')}. Update aiChat to import this archive."}
-
-    imported_jobs = []
-    if "jobs.json" in sections:
-        try:
-            imported_jobs = json.loads(sections.pop("jobs.json"))
-        except (ValueError, RecursionError):
-            warnings.append("jobs.json was malformed; skipped")
-        if not isinstance(imported_jobs, list):
-            return {"ok": False, "error": "jobs.json must contain an array of Job records"}
-
-    # Admit the entire archive before any mutation, including channel creation
-    # and UID deduplication. A successful check admits this serialized import.
-    if imported_jobs:
-        if can_restore_jobs is None or not can_restore_jobs():
-            raise ArchiveImportDenied("Local operator session required to restore Jobs.")
-        if not all(_valid_job(job) for job in imported_jobs):
-            return {"ok": False, "error": "jobs.json must contain an array of Job records"}
-    elif not browser_authorized:
-        raise ArchiveImportDenied("Browser session required to import an archive without Jobs")
+        sections = _read_sections(zip_bytes)
+        manifest = _read_manifest(sections)
+        imported_jobs = _admit_jobs(sections, warnings, can_restore_jobs, browser_authorized)
+    except _InvalidArchive as exc:
+        return {"ok": False, "error": str(exc)}
 
     archive_info = {
         "archive_id": manifest.get("archive_id", ""),
@@ -297,57 +255,142 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
 
     # Collect existing UIDs for dedup
     message_ids_by_uid = {_ensure_uid(m): m["id"] for m in store.get_recent(count=999_999_999)}
-
-    existing_job_ids = {}
-    if jobs_store:
-        for j in jobs_store.list_all():
-            existing_job_ids[_ensure_uid(j)] = j["id"]
-
-    existing_rule_uids = set()
-    if rules_store:
-        for r in rules_store.list_all():
-            existing_rule_uids.add(_ensure_uid(r))
-
-    # Helper: resolve channel
-    def resolve_channel(ch: object) -> str | None:
-        if is_system_channel(ch):
-            report["channels"]["remapped"].append({"from": ch, "to": "general", "reason": "system_read_only"})
-            return None
-        if not ch:
-            return "general"
-        if isinstance(ch, str) and ch in channel_list:
-            return ch
-        name = normalize_channel_name(ch)
-        if name is not None:
-            if name in channel_list:
-                return name
-            if sum(not is_system_channel(existing) for existing in channel_list) < max_channels:
-                channel_list.append(name)
-                report["channels"]["created"].append(name)
-                return name
-        report["channels"]["remapped"].append({"from": ch, "to": "general", "reason": "invalid_or_full"})
-        return None
-
+    existing_job_ids = {_ensure_uid(j): j["id"] for j in jobs_store.list_all()} if jobs_store else {}
+    existing_rule_uids = {_ensure_uid(r) for r in rules_store.list_all()} if rules_store else set()
+    resolve_channel = partial(_resolve_channel, channel_list, max_channels, report["channels"])
     source_job_ids = {
         job["id"] for job in imported_jobs if jobs_store and type(job.get("id")) is int
     }
 
-    # --- Import messages (preserve archive uid, timestamp, time, reply links) ---
+    # A later store failure does not roll back earlier sections.
+    results = report["sections"]
+    results["messages"], imported_ids = _import_messages(
+        sections, store, resolve_channel, message_ids_by_uid, source_job_ids,
+    )
+    results["jobs"] = _import_jobs(
+        imported_jobs, jobs_store, store, resolve_channel, message_ids_by_uid, existing_job_ids, imported_ids,
+    )
+    results["rules"] = _import_rules(sections, rules_store, existing_rule_uids, warnings)
+    results["summaries"] = _import_summaries(sections, summary_store, resolve_channel, warnings)
+    return report
+
+
+class _InvalidArchive(Exception):
+    """An input error that can be reported before the first mutation."""
+
+
+def _read_sections(zip_bytes):
+    # Read all recognized members before merging. A late CRC failure must
+    # not leave an earlier section committed without an import report.
+    names = ("manifest.json", "jobs.json", "messages.jsonl", "rules.json", "summaries.json")
+    try:
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+            total_size = sum(info.file_size for info in zf.infolist())
+            if total_size > MAX_IMPORT_SIZE:
+                raise _InvalidArchive(
+                    f"archive too large ({total_size // 1024 // 1024}MB, "
+                    f"limit {MAX_IMPORT_SIZE // 1024 // 1024}MB)"
+                )
+            available = set(zf.namelist())
+            return {name: zf.read(name) for name in names if name in available}
+    except (zipfile.BadZipFile, RuntimeError, EOFError, OSError, ValueError, zlib.error, LZMAError):
+        raise _InvalidArchive("invalid zip archive") from None
+
+
+def _read_manifest(sections):
+    if "manifest.json" not in sections:
+        raise _InvalidArchive("missing manifest.json")
+    try:
+        manifest = json.loads(sections.pop("manifest.json"))
+    except (ValueError, RecursionError):
+        raise _InvalidArchive("corrupt manifest.json") from None
+    if not isinstance(manifest, dict) or type(manifest.get("schema_version", 0)) is not int:
+        raise _InvalidArchive("invalid manifest.json")
+    if manifest.get("schema_version", 0) > SCHEMA_VERSION:
+        raise _InvalidArchive(
+            f"unsupported archive schema_version: {manifest.get('schema_version')}. Update aiChat to import this archive."
+        )
+    return manifest
+
+
+def _admit_jobs(sections, warnings, can_restore_jobs, browser_authorized):
+    imported_jobs = []
+    if "jobs.json" in sections:
+        try:
+            imported_jobs = json.loads(sections.pop("jobs.json"))
+        except (ValueError, RecursionError):
+            warnings.append("jobs.json was malformed; skipped")
+        if not isinstance(imported_jobs, list):
+            raise _InvalidArchive("jobs.json must contain an array of Job records")
+
+    # Admit the entire archive before any mutation, including channel creation
+    # and UID deduplication. A successful check admits this serialized import.
+    if imported_jobs:
+        if can_restore_jobs is None or not can_restore_jobs():
+            raise ArchiveImportDenied("Local operator session required to restore Jobs.")
+        if not all(_valid_job(job) for job in imported_jobs):
+            raise _InvalidArchive("jobs.json must contain an array of Job records")
+    elif not browser_authorized:
+        raise ArchiveImportDenied("Browser session required to import an archive without Jobs")
+    return imported_jobs
+
+
+def _resolve_channel(channel_list, max_channels, channels, ch: object) -> str | None:
+    if is_system_channel(ch):
+        channels["remapped"].append({"from": ch, "to": "general", "reason": "system_read_only"})
+        return None
+    if not ch:
+        return "general"
+    if isinstance(ch, str) and ch in channel_list:
+        return ch
+    name = normalize_channel_name(ch)
+    if name is not None:
+        if name in channel_list:
+            return name
+        if sum(not is_system_channel(existing) for existing in channel_list) < max_channels:
+            channel_list.append(name)
+            channels["created"].append(name)
+            return name
+    channels["remapped"].append({"from": ch, "to": "general", "reason": "invalid_or_full"})
+    return None
+
+
+def _message_metadata(msg, source_job_ids):
+    metadata = msg.get("metadata")
+    if msg.get("type") == "job_created" and isinstance(metadata, dict):
+        job_id = metadata.get("job_id")
+        if type(job_id) is not int or job_id not in source_job_ids:
+            # Numeric IDs are local to the archive and require a Job to map them to.
+            metadata = {key: value for key, value in metadata.items() if key != "job_id"}
+    source_uid = None
+    if msg.get("type") == "job_proposal" and isinstance(metadata, dict):
+        # An archived source ID is valid only after resolving its UID.
+        metadata.pop("source_msg_id", None)
+        source_uid = metadata.get("source_msg_uid")
+    return metadata, source_uid
+
+
+def _message_records(raw):
+    for line in raw.strip().split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except (ValueError, RecursionError):
+            msg = None
+        yield msg
+
+
+def _import_messages(sections, store, resolve_channel, message_ids_by_uid, source_job_ids):
     msg_report = {"created": 0, "duplicates": 0, "conflicts": 0, "skipped": 0}
     # Two-pass: first import all messages, then rebuild reply_to links
-    imported_uid_to_local_id = {}  # archive uid → new local id
+    imported_ids = set()
     pending_replies = []  # (new_local_id, reply_to_uid)
     pending_sources = []
     if "messages.jsonl" in sections:
         raw = sections.pop("messages.jsonl").decode("utf-8", errors="replace")
-        for line in raw.strip().split("\n"):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except (ValueError, RecursionError):
-                msg = None
+        for msg in _message_records(raw):
             if not _valid_message(msg):
                 msg_report["skipped"] += 1
                 continue
@@ -359,18 +402,8 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
                 msg_report["duplicates"] += 1
                 continue
             channel = resolve_channel(msg.get("channel", "general")) or "general"
-            metadata = msg.get("metadata")
-            if msg.get("type") == "job_created" and isinstance(metadata, dict):
-                job_id = metadata.get("job_id")
-                if type(job_id) is not int or job_id not in source_job_ids:
-                    # Numeric IDs are local to the archive and require a Job to map them to.
-                    metadata = {key: value for key, value in metadata.items() if key != "job_id"}
-            source_uid = None
-            if msg.get("type") == "job_proposal" and isinstance(metadata, dict):
-                # An archived source ID is valid only after resolving its UID.
-                metadata.pop("source_msg_id", None)
-                source_uid = metadata.get("source_msg_uid")
-            new_msg = store.add(
+            metadata, source_uid = _message_metadata(msg, source_job_ids)
+            new_msg = store.add_imported_message(
                 sender=msg.get("sender", "unknown"),
                 text=msg.get("text", ""),
                 msg_type=msg.get("type", "chat"),
@@ -380,12 +413,11 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
                 uid=msg_uid,
                 timestamp=msg.get("timestamp"),
                 time_str=_archive_time(msg),
-                _bulk=True,
                 sender_kind=msg.get("sender_kind"),
                 sender_identity=msg.get("sender_identity"),
                 sender_base=msg.get("sender_base"),
             )
-            imported_uid_to_local_id[msg_uid] = new_msg["id"]
+            imported_ids.add(new_msg["id"])
             # Track reply links for second pass
             reply_to_uid = msg.get("reply_to_uid")
             if reply_to_uid:
@@ -397,30 +429,73 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
         # Flush bulk-added messages and rebuild reply links (single rewrite)
         if msg_report["created"] > 0:
             if pending_replies or pending_sources:
-                with store._lock:
-                    for local_id, reply_uid in pending_replies:
-                        target_id = message_ids_by_uid.get(reply_uid)
-                        if target_id is not None:
-                            position, msg = store._message_row(local_id)
-                            if msg is not None:
-                                msg["reply_to"] = target_id
-                                store._save_message(position, msg)
-                    for local_id, source_uid in pending_sources:
-                        source_id = message_ids_by_uid.get(source_uid)
-                        if source_id is None:
-                            continue
-                        position, msg = store._message_row(local_id)
-                        _, source = store._message_row(source_id)
-                        if msg and source and msg["channel"] == source["channel"]:
-                            msg["metadata"]["source_msg_id"] = source_id
-                            store._save_message(position, msg)
-            # Single rewrite covers both bulk messages and reply patches
+                store.restore_import_links(pending_replies, pending_sources, message_ids_by_uid)
             store.flush_bulk()
-    report["sections"]["messages"] = msg_report
+    return msg_report, imported_ids
 
-    # --- Import jobs (Issue #3: preserve status, timestamps, job message identity) ---
+
+def _create_job(job, job_uid, channel, jobs_store, store, message_ids_by_uid):
+    history = []
+    for key in ("imported_lifecycle_events", "lifecycle_events"):
+        records = job.get(key, [])
+        if isinstance(records, list):
+            history.extend(record for record in records if isinstance(record, dict))
+    anchor_uid = job.get("anchor_message_uid")
+    anchor_id = message_ids_by_uid.get(anchor_uid) if isinstance(anchor_uid, str) else None
+    source_uid = job.get("source_message_uid")
+    source_id = message_ids_by_uid.get(source_uid) if isinstance(source_uid, str) else None
+    if source_id is not None:
+        source = store.get_by_id(source_id)
+        if not source or source.get("channel", "general") != channel:
+            source_id = None
+    try:
+        return jobs_store.create(
+            title=job.get("title", "Imported job"),
+            job_type=job.get("type", "job"),
+            channel=channel,
+            created_by=job.get("created_by", "import"),
+            body=job.get("body"),
+            assignee=job.get("assignee"),
+            uid=job_uid,
+            status=job.get("status"),
+            created_at=job.get("created_at"),
+            updated_at=job.get("updated_at"),
+            anchor_msg_id=anchor_id,
+            source_msg_id=source_id,
+            proposal_writer=job.get("proposal_writer"),
+            proposal_author=job.get("proposal_author"),
+            proposal_author_identity=job.get("proposal_author_identity"),
+            archived_lifecycle=job.get("lifecycle"),
+            archived_lifecycle_events=history,
+        )
+    except ValueError:
+        return None
+
+
+def _restore_job_messages(job, job_id, jobs_store):
+    for jm in job.get("messages", []):
+        jm_uid = _job_message_uid(jm)
+        jobs_store.add_message(
+            job_id=job_id,
+            sender=jm.get("sender", "unknown"),
+            text=jm.get("text", ""),
+            attachments=jm.get("attachments"),
+            msg_type=jm.get("type", "chat"),
+            uid=jm_uid,
+            timestamp=jm.get("timestamp"),
+            time_str=_archive_time(jm),
+            sender_identity=jm.get("sender_identity"),
+            recipient_identity=jm.get("recipient_identity"),
+            archived_resolution=jm.get("resolved"),
+            archived_metadata=jm.get("metadata"),
+        )
+    if job.get("updated_at") is not None:
+        jobs_store.restore_imported_timestamp(job_id, job["updated_at"])
+
+
+def _import_jobs(imported_jobs, jobs_store, store, resolve_channel, message_ids_by_uid, existing_job_ids, imported_ids):
     job_report = {"created": 0, "updated": 0, "messages_created": 0, "duplicates": 0, "conflicts": 0}
-    _job_id_remap = {}  # old numeric job_id → new local job_id
+    job_id_remap = {}  # old numeric job_id → new local job_id
     if imported_jobs and jobs_store:
         # New Jobs get the next local rank in their status. Create the lowest
         # archived ranks first to restore their order without reordering local Jobs.
@@ -429,121 +504,49 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
             old_id = job.get("id")
             if job_uid in existing_job_ids:
                 if type(old_id) is int:
-                    _job_id_remap[old_id] = existing_job_ids[job_uid]
+                    job_id_remap[old_id] = existing_job_ids[job_uid]
                 job_report["duplicates"] += 1
                 continue
             channel = resolve_channel(job.get("channel", "general")) or "general"
-            history = []
-            for key in ("imported_lifecycle_events", "lifecycle_events"):
-                records = job.get(key, [])
-                if isinstance(records, list):
-                    history.extend(record for record in records if isinstance(record, dict))
-            anchor_uid = job.get("anchor_message_uid")
-            anchor_id = message_ids_by_uid.get(anchor_uid) if isinstance(anchor_uid, str) else None
-            source_uid = job.get("source_message_uid")
-            source_id = message_ids_by_uid.get(source_uid) if isinstance(source_uid, str) else None
-            if source_id is not None:
-                source = store.get_by_id(source_id)
-                if not source or source.get("channel", "general") != channel:
-                    source_id = None
-            try:
-                new_job = jobs_store.create(
-                    title=job.get("title", "Imported job"),
-                    job_type=job.get("type", "job"),
-                    channel=channel,
-                    created_by=job.get("created_by", "import"),
-                    body=job.get("body"),
-                    assignee=job.get("assignee"),
-                    uid=job_uid,
-                    status=job.get("status"),
-                    created_at=job.get("created_at"),
-                    updated_at=job.get("updated_at"),
-                    anchor_msg_id=anchor_id,
-                    source_msg_id=source_id,
-                    proposal_writer=job.get("proposal_writer"),
-                    proposal_author=job.get("proposal_author"),
-                    proposal_author_identity=job.get("proposal_author_identity"),
-                    archived_lifecycle=job.get("lifecycle"),
-                    archived_lifecycle_events=history,
-                )
-            except ValueError:
+            new_job = _create_job(job, job_uid, channel, jobs_store, store, message_ids_by_uid)
+            if new_job is None:
                 job_report["conflicts"] += 1
                 continue
             if new_job["uid"] != job_uid:
                 # Another local Job already owns the validated source anchor.
                 if type(old_id) is int:
-                    _job_id_remap[old_id] = new_job["id"]
+                    job_id_remap[old_id] = new_job["id"]
                 existing_job_ids[job_uid] = new_job["id"]
                 job_report["duplicates"] += 1
                 continue
-            # Import job messages with preserved identity
-            for jm in job.get("messages", []):
-                jm_uid = _job_message_uid(jm)
-                jobs_store.add_message(
-                    job_id=new_job["id"],
-                    sender=jm.get("sender", "unknown"),
-                    text=jm.get("text", ""),
-                    attachments=jm.get("attachments"),
-                    msg_type=jm.get("type", "chat"),
-                    uid=jm_uid,
-                    timestamp=jm.get("timestamp"),
-                    time_str=_archive_time(jm),
-                    sender_identity=jm.get("sender_identity"),
-                    recipient_identity=jm.get("recipient_identity"),
-                    archived_resolution=jm.get("resolved"),
-                    archived_metadata=jm.get("metadata"),
-                )
-                job_report["messages_created"] += 1
-            # Restore original updated_at (add_message bumps it to now)
-            if job.get("updated_at") is not None:
-                with jobs_store._lock:
-                    for j in jobs_store._jobs:
-                        if j["id"] == new_job["id"]:
-                            j["updated_at"] = job["updated_at"]
-                            jobs_store._save()
-                            break
+            _restore_job_messages(job, new_job["id"], jobs_store)
+            job_report["messages_created"] += len(job.get("messages", []))
             # Track old→new ID mapping for breadcrumb remap
             if type(old_id) is int:
-                _job_id_remap[old_id] = new_job["id"]
+                job_id_remap[old_id] = new_job["id"]
             existing_job_ids[job_uid] = new_job["id"]
             job_report["created"] += 1
-        # Only touch imported messages, not pre-existing local ones.
-        if _job_id_remap and imported_uid_to_local_id:
-            imported_local_ids = set(imported_uid_to_local_id.values())
-            with store._lock:
-                for local_id in imported_local_ids:
-                    position, msg = store._message_row(local_id)
-                    if msg is None or not isinstance(msg.get("metadata"), dict):
-                        continue
-                    meta = msg["metadata"]
-                    if msg.get("type") == "job_created":
-                        old_jid = meta.get("job_id")
-                        if type(old_jid) is int and old_jid in _job_id_remap:
-                            meta["job_id"] = _job_id_remap[old_jid]
-                            store._save_message(position, msg)
-                    elif msg.get("type") == "job_proposal":
-                        job_uid = meta.get("job_uid")
-                        mapped = existing_job_ids.get(job_uid) if isinstance(job_uid, str) else None
-                        current_job = jobs_store.get(mapped) if mapped is not None else None
-                        if current_job:
-                            meta["job_id"] = current_job["id"]
-                            meta["job_uid"] = current_job["uid"]
-                            store._save_message(position, msg)
-                store._rewrite()
-    report["sections"]["jobs"] = job_report
+        if job_id_remap and imported_ids:
+            store.remap_imported_jobs(imported_ids, job_id_remap, existing_job_ids, jobs_store.get)
+    return job_report
 
-    # --- Import rules ---
+
+def _optional_records(sections, name, warnings):
+    try:
+        records = json.loads(sections.pop(name))
+    except (ValueError, RecursionError):
+        warnings.append(f"{name} was malformed; skipped")
+        return []
+    if not isinstance(records, list):
+        warnings.append(f"{name} was not a list; skipped")
+        return []
+    return records
+
+
+def _import_rules(sections, rules_store, existing_rule_uids, warnings):
     rule_report = {"created": 0, "duplicates": 0, "conflicts": 0}
     if "rules.json" in sections and rules_store:
-        try:
-            imported_rules = json.loads(sections.pop("rules.json"))
-        except (ValueError, RecursionError):
-            imported_rules = []
-            warnings.append("rules.json was malformed; skipped")
-        if not isinstance(imported_rules, list):
-            warnings.append("rules.json was not a list; skipped")
-            imported_rules = []
-        for rule in imported_rules:
+        for rule in _optional_records(sections, "rules.json", warnings):
             try:
                 if not isinstance(rule, dict) or any(
                     not isinstance(rule.get(field, ""), str) for field in ("uid", "text", "author", "reason")
@@ -559,20 +562,13 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
                 continue
             existing_rule_uids.add(rule_uid)
             rule_report["created"] += 1
-    report["sections"]["rules"] = rule_report
+    return rule_report
 
-    # --- Import summaries (Issue #4: resolve channels properly) ---
+
+def _import_summaries(sections, summary_store, resolve_channel, warnings):
     summary_report = {"created": 0, "updated": 0, "skipped": 0}
     if "summaries.json" in sections and summary_store:
-        try:
-            imported_summaries = json.loads(sections.pop("summaries.json"))
-        except (ValueError, RecursionError):
-            imported_summaries = []
-            warnings.append("summaries.json was malformed; skipped")
-        if not isinstance(imported_summaries, list):
-            warnings.append("summaries.json was not a list; skipped")
-            imported_summaries = []
-        for summary in imported_summaries:
+        for summary in _optional_records(sections, "summaries.json", warnings):
             if (not isinstance(summary, dict)
                     or not valid_summary_text(summary.get("text"))
                     or not isinstance(summary.get("author", "import"), str)
@@ -596,6 +592,4 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
                 summary.get("uid"), summary.get("updated_at"),
             )
             summary_report[outcome] += 1
-    report["sections"]["summaries"] = summary_report
-
-    return report
+    return summary_report

@@ -255,6 +255,53 @@ class MessageStore:
             return {**msg, "persistence_error": persistence_error}
         return msg
 
+    def add_imported_message(self, **fields):
+        """Index a message without publishing it. The importer calls flush_bulk after linking."""
+        return self.add(_bulk=True, **fields)
+
+    def restore_import_links(self, pending_replies, pending_sources, message_ids_by_uid):
+        """Patch replies and same-channel proposal sources before the bulk flush."""
+        with self._lock:
+            for local_id, reply_uid in pending_replies:
+                target_id = message_ids_by_uid.get(reply_uid)
+                if target_id is not None:
+                    position, msg = self._message_row(local_id)
+                    if msg is not None:
+                        msg["reply_to"] = target_id
+                        self._save_message(position, msg)
+            for local_id, source_uid in pending_sources:
+                source_id = message_ids_by_uid.get(source_uid)
+                if source_id is None:
+                    continue
+                position, msg = self._message_row(local_id)
+                _, source = self._message_row(source_id)
+                if msg and source and msg["channel"] == source["channel"]:
+                    msg["metadata"]["source_msg_id"] = source_id
+                    self._save_message(position, msg)
+
+    def remap_imported_jobs(self, imported_local_ids, job_id_remap, existing_job_ids, get_job):
+        """Rewrite Job references only on messages added by this import."""
+        with self._lock:
+            for local_id in imported_local_ids:
+                position, msg = self._message_row(local_id)
+                if msg is None or not isinstance(msg.get("metadata"), dict):
+                    continue
+                meta = msg["metadata"]
+                if msg.get("type") == "job_created":
+                    old_jid = meta.get("job_id")
+                    if type(old_jid) is int and old_jid in job_id_remap:
+                        meta["job_id"] = job_id_remap[old_jid]
+                        self._save_message(position, msg)
+                elif msg.get("type") == "job_proposal":
+                    job_uid = meta.get("job_uid")
+                    mapped = existing_job_ids.get(job_uid) if isinstance(job_uid, str) else None
+                    current_job = get_job(mapped) if mapped is not None else None
+                    if current_job:
+                        meta["job_id"] = current_job["id"]
+                        meta["job_uid"] = current_job["uid"]
+                        self._save_message(position, msg)
+            self._rewrite()
+
     def flush_bulk(self):
         """Flush newly indexed messages to the JSONL log after bulk adds."""
         with self._lock:
