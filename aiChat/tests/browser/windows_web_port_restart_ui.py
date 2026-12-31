@@ -139,6 +139,25 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             + launcher.read_text("utf-8"), "utf-8",
         )
 
+    def test_rollback_notifies_surviving_listener(self):
+        self.stage(self.old, self.new)
+        previous = read_runtime(self.data_dir)["pid"]
+        # Redirect this fixture's marker so the running watcher cannot consume it first.
+        script = self.root / "windows/server_ctl.ps1"
+        source = script.read_text("utf-8")
+        marker = "logs/web-port-refresh"
+        self.assertEqual(source.count(marker), 1)
+        script.write_text(source.replace(marker, "logs/fixture-refresh"), "utf-8")
+        with socket.socket() as obstruction:
+            obstruction.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            obstruction.bind(("127.0.0.1", self.new))
+            obstruction.listen()
+            self.control("restart", 1)
+        self.prove_running(self.old)
+        self.assertEqual(read_runtime(self.data_dir)["pid"], previous)
+        self.assertEqual(self.settings(self.old)["error"]["code"], "port_in_use")
+        self.assertEqual((self.root / "logs/fixture-refresh").read_bytes(), str(previous).encode("ascii"))
+
     def test_rollback_refreshes_early_tabs(self):
         import win32event
 
@@ -291,6 +310,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
 if __name__ == "__main__":
     suite = unittest.TestSuite([BrowserPortRestart("test_unconfirmed_restart"),
                                 BrowserPortRestart("test_server_controls"),
+                                BrowserPortRestart("test_rollback_notifies_surviving_listener"),
                                 BrowserPortRestart("test_rollback_refreshes_early_tabs"),
                                 BrowserPortRestart("test_browser_stage_switch_and_rollback")])
     result = unittest.TextTestRunner(verbosity=2).run(suite)

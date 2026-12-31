@@ -424,7 +424,7 @@ function Restore-Attempt($Launch, $Attempt, [string]$Result) {
     # Publish only after finish commits. A notification failure cannot undo recovery.
     $refresh = Join-Path $root 'logs/web-port-refresh'
     try {
-        [IO.File]::WriteAllText("$refresh.tmp", [string]$old.ProcessId)
+        [IO.File]::WriteAllText("$refresh.tmp", [int]$old.ProcessId)
         [IO.File]::Delete($refresh)
         [IO.File]::Move("$refresh.tmp", $refresh)
     } catch {
