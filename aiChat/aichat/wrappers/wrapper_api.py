@@ -88,19 +88,7 @@ def _format_transcript(chat_msgs, *, my_name, online, my_role, system_prompt):
     return messages
 
 
-def main():
-    from aichat.common.config_loader import (
-        apply_cli_overrides,
-        configured_port,
-        load_config,
-    )
-    from aichat.wrappers.wrapper import _register_instance, _retire_registration
-
-    # Apply AICHAT_* overrides (from CLI flags or env) BEFORE loading
-    # config so the API wrapper connects to the same data_dir/ports as a
-    # server launched with matching flags.
-    apply_cli_overrides()
-    config = load_config(ROOT)
+def _parse_args(config):
     agent_names = list(config.get("agents", {}).keys())
     api_agents = [n for n in agent_names if config["agents"][n].get("type") == "api"]
 
@@ -123,15 +111,10 @@ def main():
     parser.add_argument("--port",          default=None, help="Override server.port (int)")
     parser.add_argument("--mcp-http-port", default=None, help="Override mcp.http_port (int)")
     parser.add_argument("--upload-dir",    default=None, help="Override images.upload_dir (path)")
-    args = parser.parse_args()
+    return parser.parse_args()
 
-    agent = args.agent
-    agent_cfg = config["agents"][agent]
-    server_port = configured_port(config)
-    data_dir = ROOT / config.get("server", {}).get("data_dir", "./data")
-    data_dir.mkdir(parents=True, exist_ok=True)
 
-    # Model API config
+def _model_settings(agent, agent_cfg):
     base_url = agent_cfg.get("base_url", "").rstrip("/")
     if not base_url:
         print(f"  Error: [agents.{agent}] must have base_url (e.g. http://localhost:8189/v1)")
@@ -154,6 +137,229 @@ def main():
         f"You are {agent_cfg.get('label', agent)}, a helpful AI assistant participating "
         "in a developer chat room. Keep responses concise and relevant. "
         "You can see recent messages for context.")
+    return base_url, model, api_key, temperature, context_messages, system_prompt
+
+
+class _Registration:
+    """Identity can change on the heartbeat thread while a trigger is in flight."""
+
+    def __init__(self, name, token, identity_id):
+        self._lock = threading.Lock()
+        self._state = {
+            "name": name, "token": token,
+            "identity_id": identity_id, "working": False,
+        }
+
+    def get_name(self):
+        with self._lock:
+            return self._state["name"]
+
+    def get_token(self):
+        with self._lock:
+            return self._state["token"]
+
+    def get_identity_id(self):
+        with self._lock:
+            return self._state["identity_id"]
+
+    def set_identity(self, new_name=None, new_token=None, new_identity_id=None):
+        with self._lock:
+            if new_name:
+                self._state["name"] = new_name
+            if new_token:
+                self._state["token"] = new_token
+            if new_identity_id is not None:
+                self._state["identity_id"] = new_identity_id
+
+    def set_working(self, val):
+        with self._lock:
+            self._state["working"] = val
+
+    def is_working(self):
+        with self._lock:
+            return self._state["working"]
+
+    def credentials(self):
+        with self._lock:
+            return self._state["name"], self._state["token"]
+
+
+def _heartbeat(identity, server_port, args, register):
+    while True:
+        try:
+            n = identity.get_name()
+            t = identity.get_token()
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{server_port}/api/heartbeat/{n}",
+                method="POST",
+                data=json.dumps({"active": identity.is_working()}).encode(),
+                headers=_auth_headers(t, include_json=True),
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                resp_data = json.loads(resp.read())
+            server_name = resp_data.get("name", n)
+            if server_name != n:
+                identity.set_identity(new_name=server_name)
+                print(f"  Identity updated: {n} -> {server_name}")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409:
+                try:
+                    replacement = register(server_port, args.agent, args.label, identity.get_name() if args.name else None)
+                    identity.set_identity(replacement["name"], replacement["token"],
+                                 replacement.get("identity_id", ""))
+                    print(f"  Re-registered as: {replacement['name']}")
+                except Exception:  # noqa: BLE001, S110 - Keep polling after re-registration failure.
+                    pass
+        except Exception:  # noqa: BLE001, S110 - Keep the polling loop alive.
+            pass
+        time.sleep(5)
+
+
+def _status(server_port, identity):
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{server_port}/api/status",
+        headers=_auth_headers(identity.get_token()),
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        return json.loads(resp.read())
+
+
+def _role(server_port, identity):
+    try:
+        status = _status(server_port, identity)
+        my_name = identity.get_name()
+        info = status.get(my_name, {})
+        return info.get("role", "") if isinstance(info, dict) else ""
+    except Exception:  # noqa: BLE001 - Allow startup without a role.
+        return ""
+
+
+def _online_agents(server_port, identity):
+    try:
+        status = _status(server_port, identity)
+        online = [n for n, info in status.items()
+                  if isinstance(info, dict) and info.get("available")]
+        return online
+    except Exception:  # noqa: BLE001 - Use an empty result if lookup fails.
+        return []
+
+
+def _read_messages(server_port, identity, channel="general", limit=20, *, since_id=0):
+    params = f"limit={limit}&channel={channel}"
+    if since_id:
+        params = f"since_id={since_id}&{params}"
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{server_port}/api/messages?{params}",
+        headers=_auth_headers(identity.get_token()),
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read())
+
+
+def _send_message(server_port, identity, text, channel):
+    body = json.dumps({"text": text, "channel": channel}).encode()
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{server_port}/api/send",
+        method="POST",
+        data=body,
+        headers=_auth_headers(identity.get_token(), include_json=True),
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read())
+
+
+def _call_model(messages, *, base_url, model, temperature, api_key):
+    url = f"{base_url}/chat/completions"
+    payload = {"messages": messages}
+    if model:
+        payload["model"] = model
+    if temperature is not None:
+        payload["temperature"] = temperature
+    body = json.dumps(payload).encode()
+
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    req = urllib.request.Request(url, method="POST", data=body, headers=headers)
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        data = json.loads(resp.read())
+    return data["choices"][0]["message"]["content"]
+
+
+def _handle_trigger(identity, server_port, channel, context_messages, system_prompt, call_model):
+    my_name = identity.get_name()
+    identity.set_working(True)
+    try:
+        chat_msgs = _read_messages(server_port, identity, channel, context_messages)
+        if not chat_msgs:
+            return
+
+        messages = _format_transcript(
+            chat_msgs,
+            my_name=identity.get_name(),
+            online=_online_agents(server_port, identity),
+            my_role=_role(server_port, identity),
+            system_prompt=system_prompt,
+        )
+        print(f"  [{channel}] Calling model with {len(messages)} messages...")
+
+        response = call_model(messages)
+        response = response.strip()
+        if not response:
+            return
+
+        # Strip self-prefix if the model echoes its own name
+        prefixes = [f"{my_name}: ", f"{my_name}:"]
+        for prefix in prefixes:
+            if response.startswith(prefix):
+                response = response[len(prefix):]
+                break
+
+        _send_message(server_port, identity, response, channel)
+        print(f"  [{channel}] Responded ({len(response)} chars)")
+    except Exception as exc:  # noqa: BLE001 - Isolate trigger failures.
+        print(f"  Error handling trigger: {exc}")
+    finally:
+        identity.set_working(False)
+
+
+def _watch_queue(identity, data_dir, handle_trigger):
+    while True:
+        try:
+            # Update queue file path in case of rename
+            current_name = identity.get_name()
+            qf = data_dir / f"{current_name}_queue.jsonl"
+
+            entry = take_trigger(qf, identity.get_identity_id())
+            if entry is not None:
+                handle_trigger(channel=entry.get("channel", "general"))
+        except Exception:  # noqa: BLE001, S110 - Keep watching after queue errors.
+            pass
+
+        time.sleep(1)
+
+
+def main():
+    from aichat.common.config_loader import (
+        apply_cli_overrides,
+        configured_port,
+        load_config,
+    )
+    from aichat.wrappers.wrapper import _register_instance, _retire_registration
+
+    # Apply AICHAT_* overrides (from CLI flags or env) BEFORE loading
+    # config so the API wrapper connects to the same data_dir/ports as a
+    # server launched with matching flags.
+    apply_cli_overrides()
+    config = load_config(ROOT)
+    args = _parse_args(config)
+    agent = args.agent
+    agent_cfg = config["agents"][agent]
+    server_port = configured_port(config)
+    data_dir = ROOT / config.get("server", {}).get("data_dir", "./data")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    base_url, model, api_key, temperature, context_messages, system_prompt = _model_settings(agent, agent_cfg)
 
     # Register with server
     try:
@@ -166,183 +372,16 @@ def main():
     name = registration["name"]
     token = registration["token"]
     print(f"  Registered as: {name} (slot.{registration['base']}.{registration['slot']})")
+    identity = _Registration(name, token, registration.get("identity_id", ""))
+    threading.Thread(
+        target=lambda: _heartbeat(identity, server_port, args, _register_instance), daemon=True,
+    ).start()
 
-    # Thread-safe identity state (can change via heartbeat rename)
-    _lock = threading.Lock()
-    _state = {"name": name, "token": token, "working": False,
-              "identity_id": registration.get("identity_id", "")}
-
-    def get_name():
-        with _lock:
-            return _state["name"]
-
-    def get_token():
-        with _lock:
-            return _state["token"]
-
-    def get_identity_id():
-        with _lock:
-            return _state["identity_id"]
-
-    def set_identity(new_name=None, new_token=None, new_identity_id=None):
-        with _lock:
-            if new_name:
-                _state["name"] = new_name
-            if new_token:
-                _state["token"] = new_token
-            if new_identity_id is not None:
-                _state["identity_id"] = new_identity_id
-
-    def set_working(val):
-        with _lock:
-            _state["working"] = val
-
-    def is_working():
-        with _lock:
-            return _state["working"]
-
-    # Heartbeat thread — same pattern as wrapper.py
-    def _heartbeat():
-        while True:
-            try:
-                n = get_name()
-                t = get_token()
-                req = urllib.request.Request(
-                    f"http://127.0.0.1:{server_port}/api/heartbeat/{n}",
-                    method="POST",
-                    data=json.dumps({"active": is_working()}).encode(),
-                    headers=_auth_headers(t, include_json=True),
-                )
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    resp_data = json.loads(resp.read())
-                server_name = resp_data.get("name", n)
-                if server_name != n:
-                    set_identity(new_name=server_name)
-                    print(f"  Identity updated: {n} -> {server_name}")
-            except urllib.error.HTTPError as exc:
-                if exc.code == 409:
-                    try:
-                        replacement = _register_instance(server_port, agent, args.label, get_name() if args.name else None)
-                        set_identity(replacement["name"], replacement["token"],
-                                     replacement.get("identity_id", ""))
-                        print(f"  Re-registered as: {replacement['name']}")
-                    except Exception:  # noqa: BLE001, S110 - Keep polling after re-registration failure.
-                        pass
-            except Exception:  # noqa: BLE001, S110 - Keep the polling loop alive.
-                pass
-            time.sleep(5)
-
-    threading.Thread(target=_heartbeat, daemon=True).start()
-
-    # Get this agent's role from server status
-    def get_my_role():
-        try:
-            req = urllib.request.Request(
-                f"http://127.0.0.1:{server_port}/api/status",
-                headers=_auth_headers(get_token()),
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                status = json.loads(resp.read())
-            my_name = get_name()
-            info = status.get(my_name, {})
-            return info.get("role", "") if isinstance(info, dict) else ""
-        except Exception:  # noqa: BLE001 - Allow startup without a role.
-            return ""
-
-    # Get online agents from server
-    def get_online_agents():
-        try:
-            req = urllib.request.Request(
-                f"http://127.0.0.1:{server_port}/api/status",
-                headers=_auth_headers(get_token()),
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                status = json.loads(resp.read())
-            online = [n for n, info in status.items()
-                      if isinstance(info, dict) and info.get("available")]
-            return online
-        except Exception:  # noqa: BLE001 - Use an empty result if lookup fails.
-            return []
-
-    # Read recent messages from chat server
-    def read_messages(channel="general", since_id=0, limit=20):
-        params = f"limit={limit}&channel={channel}"
-        if since_id:
-            params = f"since_id={since_id}&{params}"
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{server_port}/api/messages?{params}",
-            headers=_auth_headers(get_token()),
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return json.loads(resp.read())
-
-    # Send message back to chat
-    def send_message(text, channel="general"):
-        body = json.dumps({"text": text, "channel": channel}).encode()
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{server_port}/api/send",
-            method="POST",
-            data=body,
-            headers=_auth_headers(get_token(), include_json=True),
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return json.loads(resp.read())
-
-    # Call OpenAI-compatible chat completions API
     def call_model(messages):
-        url = f"{base_url}/chat/completions"
-        payload = {"messages": messages}
-        if model:
-            payload["model"] = model
-        if temperature is not None:
-            payload["temperature"] = temperature
-        body = json.dumps(payload).encode()
+        return _call_model(messages, base_url=base_url, model=model, temperature=temperature, api_key=api_key)
 
-        headers = {"Content-Type": "application/json"}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-
-        req = urllib.request.Request(url, method="POST", data=body, headers=headers)
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.loads(resp.read())
-        return data["choices"][0]["message"]["content"]
-
-    # Handle a trigger — read context, call model, respond
-    def handle_trigger(channel="general"):
-        my_name = get_name()
-        set_working(True)
-        try:
-            chat_msgs = read_messages(channel=channel, limit=context_messages)
-            if not chat_msgs:
-                return
-
-            messages = _format_transcript(
-                chat_msgs,
-                my_name=get_name(),
-                online=get_online_agents(),
-                my_role=get_my_role(),
-                system_prompt=system_prompt,
-            )
-            print(f"  [{channel}] Calling model with {len(messages)} messages...")
-
-            response = call_model(messages)
-            response = response.strip()
-            if not response:
-                return
-
-            # Strip self-prefix if the model echoes its own name
-            prefixes = [f"{my_name}: ", f"{my_name}:"]
-            for prefix in prefixes:
-                if response.startswith(prefix):
-                    response = response[len(prefix):]
-                    break
-
-            send_message(response, channel=channel)
-            print(f"  [{channel}] Responded ({len(response)} chars)")
-        except Exception as exc:  # noqa: BLE001 - Isolate trigger failures.
-            print(f"  Error handling trigger: {exc}")
-        finally:
-            set_working(False)
+    def handle_trigger(channel):
+        _handle_trigger(identity, server_port, channel, context_messages, system_prompt, call_model)
 
     print(f"\n  === {agent_cfg.get('label', agent)} API Wrapper ===")
     print(f"  Model endpoint: {base_url}/chat/completions")
@@ -352,25 +391,12 @@ def main():
     print("  Ctrl+C to stop\n")
 
     try:
-        while True:
-            try:
-                # Update queue file path in case of rename
-                current_name = get_name()
-                qf = data_dir / f"{current_name}_queue.jsonl"
-
-                entry = take_trigger(qf, get_identity_id())
-                if entry is not None:
-                    handle_trigger(channel=entry.get("channel", "general"))
-            except Exception:  # noqa: BLE001, S110 - Keep watching after queue errors.
-                pass
-
-            time.sleep(1)
+        _watch_queue(identity, data_dir, handle_trigger)
     except KeyboardInterrupt:
         print("\n  Shutting down...")
     finally:
         try:
-            with _lock:
-                n, t = _state["name"], _state["token"]
+            n, t = identity.credentials()
             if _retire_registration(server_port, n, t):
                 print(f"  Deregistered {n}")
         except Exception:  # noqa: BLE001, S110 - Best effort deregistration on exit.
