@@ -232,6 +232,96 @@ class LaunchFixture:
         wait_for(lambda: self.port_is_closed(self.mcp), "fixture MCP listener stayed open")
 
 
+def controller_result(process):
+    code = process.poll()
+    if code is None:
+        return "running output=pending"
+    try:
+        output, _ = process.communicate(timeout=0.5)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return f"exit={code} output=unavailable"
+    categories = {
+        "Reusing aiChat on port ": "reused",
+        "An aiChat start or control operation is already in progress.": "busy",
+        "The local aiChat server could not be started.": "startup-failed",
+        "Another service is using the configured port.": "port-in-use",
+    }
+    category = next((label for marker, label in categories.items() if marker in output), "other")
+    return f"exit={code} output={category}"
+
+
+def reopen_status(fixture, generation):
+    try:
+        status = fixture.request_status(time.monotonic() + 1)
+    except (AssertionError, OSError, HTTPException):
+        return "status=unavailable"
+
+    def flag(name):
+        value = status.get(name)
+        return value if isinstance(value, bool) else "unknown"
+
+    pid = status.get("pid")
+    state = status.get("state")
+    return (
+        f"pid={pid if type(pid) is int else 'unknown'} "
+        f"state={state if state in ('starting', 'ready', 'failed') else 'unknown'} "
+        f"tab={flag('tab')} reconnecting={flag('reconnecting')} "
+        f"generation_match={status.get('generation') == generation}"
+    )
+
+
+def wait_for_reopen(fixture, process, generation):
+    started = time.monotonic()
+    count = None
+
+    def activated():
+        nonlocal count
+        count = len(fixture.activation_urls())
+        return count == 2
+
+    try:
+        wait_for(activated, "closed tab was not reopened")
+    except AssertionError as error:
+        error.add_note(f"activations={count} elapsed={time.monotonic() - started:.3f}s")
+        # Never attach controller output, activation URLs or raw status to the failure.
+        error.add_note(controller_result(process))
+        error.add_note(reopen_status(fixture, generation))
+        raise
+
+
+def test_reopen_diagnostics():
+    fixture = Mock()
+    fixture.activation_urls.return_value = ["private"]
+    fixture.request_status.return_value = {"pid": 42, "state": "ready", "tab": True, "reconnecting": False, "generation": "private"}
+    process = Mock()
+    process.communicate.return_value = ("Reusing aiChat on port 1234. private", None)
+
+    def missing(predicate, description):
+        assert not predicate()
+        raise AssertionError(description)
+
+    for code, expected, snapshot in (
+        (0, "exit=0 output=reused", "pid=42 state=ready tab=True reconnecting=False generation_match=True"),
+        (None, "running output=pending", "generation_match=True"),
+        (1, "exit=1 output=other", "status=unavailable"),
+    ):
+        process.poll.return_value = code
+        if code == 1:
+            fixture.request_status.side_effect = AssertionError("private")
+            process.communicate.return_value = ("private", None)
+        with patch(__name__ + ".wait_for", missing):
+            try:
+                wait_for_reopen(fixture, process, "private")
+            except AssertionError as error:
+                assert str(error) == "closed tab was not reopened"
+                notes = " ".join(error.__notes__)
+                assert "activations=1 elapsed=" in notes and expected in notes and snapshot in notes
+                assert "private" not in notes
+            else:
+                raise AssertionError("missing activation passed")
+    assert process.communicate.call_count == 2
+
+
 def test_launch(browser, scratch):
     fixture = LaunchFixture(scratch, "success")
     page = browser.new_page()
@@ -276,7 +366,7 @@ def test_launch(browser, scratch):
         page.close()
         fixture.phase = "reopen"
         reopen = fixture.control()
-        wait_for(lambda: len(fixture.activation_urls()) == 2, "closed tab was not reopened")
+        wait_for_reopen(fixture, reopen, status["generation"])
         next_page = browser.new_page()
         next_page.goto(fixture.activation_urls()[1])
         next_page.wait_for_url(fixture.origin + "/")
@@ -595,6 +685,7 @@ if __name__ == "__main__":
             test_concurrent_ports()
             test_claim_inheritance(scratch)
             test_readiness_failure()
+            test_reopen_diagnostics()
             test_late_listener(scratch)
             test_launch(browser, scratch)
             test_failure(browser, scratch)
