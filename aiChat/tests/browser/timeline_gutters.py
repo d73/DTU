@@ -125,6 +125,10 @@ def verify(page, url, width, screenshots, before):
             scrollTop: pane.scrollTop, scrollHeight: pane.scrollHeight,
             clientHeight: pane.clientHeight, autoScroll: window.autoScroll,
         });
+        // Fix a reproduced test race. Once Inbox restoration settles, the gutter
+        // check's jump to the top disables follow. The hosted trigger is unproven.
+        scrollToBottom(true);
+        pane.dispatchEvent(new Event('scroll'));
         const before = snapshot();
         const late = messages.slice(-2);
         for (const msg of messages.slice(0, -2)) appendMessage(msg, {history: true});
