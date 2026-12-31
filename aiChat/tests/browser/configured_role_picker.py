@@ -15,6 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 from role_mentions import fixture_install
 
 sys.path.insert(0, str(agent_pill_order.ROOT))
+from aichat.server.store import MessageStore
 from aichat.wrappers.wrapper import _register_instance
 
 TITLES = ["Architect", "Builder", "Designer", "Orchestrator", "QA", "Reviewer", "Support", "Warden"]
@@ -34,14 +35,14 @@ def check_picker(page, directory, setting, screenshot_dir):
     ports = free_ports()
     with patch.object(agent_pill_order, "ROOT", install), server(directory, ports) as url:
         legacy = post(url, "/api/register", {"base": "codex", "name": "legacy"})
-        post(url, "/api/send", {"text": "Role picker fixture"}, {"Authorization": f"Bearer {legacy['token']}"})
+        sent = post(url, "/api/send", {"text": "Role picker fixture"}, {"Authorization": f"Bearer {legacy['token']}"})
         page.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
             content_type="text/javascript", body="window.marked = {setOptions() {}, parse: text => text};",
         ))
         page.goto(url)
         page.wait_for_function("() => ws?.readyState === WebSocket.OPEN && historyReceived")
         pill = page.locator("#status-legacy")
-        message = page.locator("#messages .message[data-sender=legacy]")
+        message = page.locator(f"#messages .message[data-sender=legacy][data-id='{sent['id']}']")
         bubble = message.locator(".bubble-role")
         status_picker = page.locator(".pill-popover")
         bubble_picker = page.locator(".bubble-role-picker")
@@ -134,18 +135,24 @@ def check_picker(page, directory, setting, screenshot_dir):
 def check_equivalent_leader_title(page, directory):
     install = fixture_install(directory)
     (install / "config.local.toml").write_text('[role_groups]\nleaders = ["Boss"]\n', encoding="utf-8")
-    (directory / "data").mkdir()
+    data = directory / "data"
+    data.mkdir()
+    # Presence rows share the sender with chat messages in restored history.
+    presence = MessageStore(data / "messages.jsonl").add(
+        "boss", "boss disconnected", msg_type="leave", channel="general",
+    )
     with patch.object(agent_pill_order, "ROOT", install), server(directory, free_ports()) as url:
         leader = post(url, "/api/register", {"base": "codex", "name": "boss", "role": "Boß"})
-        post(url, "/api/send", {"text": "Boss fixture"}, {"Authorization": f"Bearer {leader['token']}"})
+        sent = post(url, "/api/send", {"text": "Boss fixture"}, {"Authorization": f"Bearer {leader['token']}"})
         page.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
             content_type="text/javascript", body="window.marked = {setOptions() {}, parse: text => text};",
         ))
         page.goto(url)
         page.wait_for_function("() => ws?.readyState === WebSocket.OPEN && historyReceived")
         headers = {"X-Session-Token": page.evaluate("window.__SESSION_TOKEN__")}
-        registry = directory / "data" / "registry.json"
-        message = page.locator("#messages .message[data-sender=boss]")
+        registry = data / "registry.json"
+        expect(page.locator(f"#messages .join-msg[data-id='{presence['id']}'][data-sender=boss]")).to_have_count(1)
+        message = page.locator(f"#messages .message[data-sender=boss][data-id='{sent['id']}']")
         bubble = message.locator(".bubble-role")
         for trigger, picker in (
             (page.locator("#status-boss"), page.locator(".pill-popover")),

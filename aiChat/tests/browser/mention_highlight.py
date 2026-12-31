@@ -8,7 +8,7 @@ from collections import deque
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Lock, Thread
 from urllib.parse import urlsplit
 
 from agent_pill_order import free_ports, server
@@ -269,8 +269,22 @@ def check_non_operator_writes(page, attempts):
                 raise AssertionError("No authorization error for settings update")
 
 
+class ScriptAccessLog:
+    def __init__(self):
+        self._entries = deque(maxlen=512)
+        self._lock = Lock()
+
+    def append(self, entry):
+        with self._lock:
+            self._entries.append(entry)
+
+    def snapshot(self):
+        with self._lock:
+            return list(self._entries)
+
+
 def live_room(directory, logs):
-    access_log = deque(maxlen=512)
+    access_log = ScriptAccessLog()
     logs.append(access_log)
     return server(directory, free_ports(), access_log=access_log)
 
@@ -281,12 +295,13 @@ def check_live_room(check, browser, root):
         with TemporaryDirectory(prefix="job206-", dir=root) as folder:
             check(browser, Path(folder), logs)
     except Exception:
-        for index, log in enumerate(logs, 1):
+        for index, access_log in enumerate(logs, 1):
+            log = access_log.snapshot()
             headers = [status for path, status in log if path == "/static/session-headers.js"]
             # The next blocking script gives a comparison count across page loads.
             receipts = sum(path == "/static/mention-receipts.js" for path, _ in log)
             print(f"Room {index} session-headers.js statuses: {headers}, "
-                  f"mention-receipts.js requests: {receipts}, script tail: {list(log)[-12:]}", flush=True)
+                  f"mention-receipts.js requests: {receipts}, script tail: {log[-12:]}", flush=True)
         raise
 
 
