@@ -102,8 +102,9 @@ def available(web, mcp):
         return True
 
 
-def free_ports(candidates):
-    dynamic = dynamic_ports()
+def free_ports(candidates, *, dynamic=None):
+    if dynamic is None:
+        dynamic = dynamic_ports()
     for web in candidates:
         mcp = web + 1
         if web in dynamic or mcp in dynamic:
@@ -429,21 +430,28 @@ def test_claim_errors():
 def test_concurrent_ports():
     # Keep the first selector alive without binding. Use the high end of the
     # same range so the test does not ordinarily contend with real launches.
+    # Share the machine-wide snapshot instead of running a second PowerShell.
+    dynamic = dynamic_ports()
     script = """
 import sys
 import win32api
 from windows_fast_launch import LaunchFixture, free_ports
-pair = free_ports(reversed(LaunchFixture.candidates))
+pair = free_ports(reversed(LaunchFixture.candidates), dynamic=range(*map(int, sys.argv[1:])))
 print(*pair[:2], flush=True)
 # The venv redirector may own Popen's PID. Kill the actual holder.
 if sys.stdin.read(1):
     win32api.TerminateProcess(win32api.GetCurrentProcess(), 1)
 """
     with subprocess.Popen(
-        [sys.executable, "-B", "-c", script], cwd=Path(__file__).parent, creationflags=HIDDEN,
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        [sys.executable, "-B", "-c", script, str(dynamic.start), str(dynamic.stop)],
+        cwd=Path(__file__).parent, creationflags=HIDDEN,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
     ) as holder, cleanup(holder.kill):
-        web, mcp = map(int, holder.stdout.readline().split())
+        line = holder.stdout.readline()
+        if not line:
+            _, stderr = holder.communicate(timeout=5)
+            raise AssertionError(f"Port selector exited before reporting ports: {holder.returncode}, {stderr}")
+        web, mcp = map(int, line.split())
         assert holder.poll() is None
         second = free_ports(range(web, 19999, -4))
         assert {web, mcp}.isdisjoint(second[:2]), (web, mcp, second[:2])
