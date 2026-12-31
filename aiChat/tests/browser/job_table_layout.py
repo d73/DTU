@@ -4,10 +4,10 @@ import argparse
 from functools import partial
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 
-from job_scroll import FixtureServer, QuietHandler
 from playwright.sync_api import expect, sync_playwright
-from side_panels import mock_chat_routes
+from side_panels import FixtureServer, QuietHandler, mock_chat_routes
 
 LONG_PATH = r"C:\Users\Example\Documents\Github\Temp\Scratch\worker\aichat-job-detail-table-regression-fixture"
 SPEC = f"""| Field | Value |
@@ -20,9 +20,34 @@ SPEC = f"""| Field | Value |
 """
 
 
+class TableServer(FixtureServer):
+    connections = 0
+
+    def get_request(self):
+        # The single accept loop runs once per TCP connection, before dispatch.
+        request = super().get_request()
+        self.connections += 1
+        return request
+
+
 def check(page, url, screenshots, before):
     errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def failed_request(request):
+        if request.resource_type == "script":
+            print("Failed script", urlsplit(request.url).path, request.failure, flush=True)
+
+    def script_response(response):
+        if response.status >= 400 and response.request.resource_type == "script":
+            print("Failed script", urlsplit(response.url).path, response.status, flush=True)
+
+    def page_error(error):
+        errors.append(str(error))
+        print(error.stack or str(error), flush=True)
+
+    page.on("requestfailed", failed_request)
+    page.on("response", script_response)
+    page.on("pageerror", page_error)
 
     def connect(socket):
         socket.on_message(lambda _: None)
@@ -104,7 +129,7 @@ def main():
     root = Path(__file__).resolve().parents[2]
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
-    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    server = TableServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
@@ -115,6 +140,8 @@ def main():
     finally:
         server.shutdown()
         server.server_close()
+    # Allow twice Chromium's usual six connections for one loopback origin.
+    assert server.connections <= 12, f"Table page opened {server.connections} TCP connections"
 
 
 if __name__ == "__main__":
