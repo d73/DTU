@@ -1,5 +1,6 @@
 """Messaging, WebSocket, history, and attachment routes."""
 
+import json
 import mimetypes
 import re as _re
 import time
@@ -26,6 +27,18 @@ from aichat.server.store import MessageStore
 from aichat.server.summaries import SummaryStore
 
 
+def _saved_channels(settings_path, fallback):
+    """A failed notification may follow a successful settings write."""
+    if settings_path:
+        try:
+            saved = json.loads(settings_path().read_text(encoding="utf-8")).get("channels")
+            if isinstance(saved, list) and all(isinstance(name, str) for name in saved):
+                return saved
+        except (OSError, ValueError, AttributeError, RecursionError):
+            pass
+    return fallback
+
+
 def build_router(
     websocket_endpoint: Callable[[WebSocket], Awaitable[None]],
     *,
@@ -40,6 +53,7 @@ def build_router(
     archive_imported: Callable[[bool], Awaitable[None]],
     operator_for: Callable[[Request], bool],
     broadcast_clear: Callable[[str], Awaitable[None]],
+    settings_path: Callable[[], Path] | None = None,
 ) -> APIRouter:
     """Bind routes to lookups that read the current configured services."""
     async def upload_image(file: UploadFile = File(...), display_name: str | None = Form(None)):  # noqa: B008 - FastAPI reads the upload field from this signature.
@@ -120,22 +134,32 @@ def build_router(
         room_settings = get_room_settings()
         channel_list = list(room_settings.get("channels", ["general"]))
         max_ch = room_settings.get("max_channels", 8)
+        stores = get_archive_stores()
+        progress = _archive.ImportProgress()
         try:
             report = _archive.import_archive(
-                content, *get_archive_stores(), channel_list, max_channels=max_ch,
+                content, *stores, channel_list, max_channels=max_ch, progress=progress,
                 can_restore_jobs=lambda: operator_for(request),
             )
         except _archive.ArchiveImportDenied as exc:
             return error_response(str(exc), 403)
+        if report.get("partial"):
+            return JSONResponse(report, status_code=500)
         if not report.get("ok"):
             error = report.get("error", "import failed")
             status = 409 if "already running" in error else 400
             return JSONResponse({"error": error}, status_code=status)
         # Update channel list if new channels were created
         channels_changed = bool(report["channels"]["created"])
+        original_channels = room_settings.get("channels", ["general"])
         if channels_changed:
             room_settings["channels"] = channel_list
-        await archive_imported(channels_changed)
+        try:
+            await archive_imported(channels_changed)
+        except (OSError, UnicodeError):
+            saved = _saved_channels(settings_path, original_channels)
+            progress.section = "settings" if set(channel_list).difference(saved) else "reload"
+            return JSONResponse(progress.failure(stores, saved), status_code=500)
         return JSONResponse(report)
 
 

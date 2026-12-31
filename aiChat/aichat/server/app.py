@@ -249,6 +249,7 @@ class Application(AppContext):
             get_room_settings=lambda: self.room_settings,
             resolve_agent_token=lambda token: self.registry.resolve_token(token) if self.registry else None,
             missing_message=self._missing_message,
+            settings_path=self._settings_path,
             archive_imported=self._on_archive_imported,
             operator_for=self._away_operator,
             broadcast_clear=self.broadcast_clear,

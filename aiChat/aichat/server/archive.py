@@ -5,6 +5,7 @@ import io
 import json
 import math
 import re
+import sqlite3
 import time
 import uuid
 import zipfile
@@ -207,11 +208,56 @@ def build_export(store, jobs_store, rules_store, summary_store,
 # Import
 # ---------------------------------------------------------------------------
 
+class ImportProgress:
+    """Track this import's candidates. On failure verify durable records, never runtime counts."""
+
+    def __init__(self):
+        self.section = "messages"
+        self.messages = set()
+        self.jobs = set()
+        self.rules = set()
+        self.summaries = {}
+
+    def failure(self, stores, saved_channels):
+        committed = {}
+        channels = set()
+        sections = (
+            (self.messages, ("messages", "links")),
+            (self.jobs, ("jobs",)),
+            (self.rules, ("rules",)),
+            (self.summaries, ("summaries",)),
+        )
+        for store, (candidates, fields) in zip(stores, sections, strict=True):
+            committed.update(dict.fromkeys(fields, 0))
+            if not candidates:
+                continue
+            try:
+                counts, referenced = store.persisted_import_counts(candidates)
+            except FileNotFoundError:
+                # The first write may have failed before a store file was created.
+                continue
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                committed.update(dict.fromkeys(fields))
+            else:
+                committed.update(counts)
+                channels.update(referenced)
+        label = {"jobs": "Jobs", "links": "reply links", "settings": "room settings"}.get(self.section, self.section)
+        return {
+            "ok": False,
+            "partial": True,
+            "error": ("Import saved, but the room could not refresh." if self.section == "reload"
+                      else f"Import stopped while saving {label}."),
+            "failed_section": self.section,
+            "committed": committed,
+            "missing_channels": sorted(channels.difference(saved_channels)),
+        }
+
+
 def import_archive(zip_bytes: bytes, store, jobs_store, rules_store,
                    summary_store, channel_list: list[str],
                    max_channels: int = 8, *,
                    can_restore_jobs: Callable[[], bool] | None = None,
-                   browser_authorized: bool = True) -> dict:
+                   browser_authorized: bool = True, progress: ImportProgress | None = None) -> dict:
     """Import a zip archive, merging into current stores.
 
     Returns a report dict with counts and warnings.
@@ -221,15 +267,21 @@ def import_archive(zip_bytes: bytes, store, jobs_store, rules_store,
         return {"ok": False, "error": "import already running"}
 
     try:
+        progress = progress or ImportProgress()
+        saved_channels = tuple(channel_list)
         return _do_import(zip_bytes, store, jobs_store, rules_store,
                           summary_store, channel_list, max_channels,
-                          can_restore_jobs, browser_authorized)
+                          can_restore_jobs, browser_authorized, progress)
+    except ArchiveImportDenied:
+        raise
+    except (OSError, UnicodeError, sqlite3.Error):
+        return progress.failure((store, jobs_store, rules_store, summary_store), saved_channels)
     finally:
         _import_lock.release()
 
 
 def _do_import(zip_bytes, store, jobs_store, rules_store,
-               summary_store, channel_list, max_channels, can_restore_jobs, browser_authorized):
+               summary_store, channel_list, max_channels, can_restore_jobs, browser_authorized, progress):
     warnings = []
     try:
         sections = _read_sections(zip_bytes)
@@ -265,13 +317,16 @@ def _do_import(zip_bytes, store, jobs_store, rules_store,
     # A later store failure does not roll back earlier sections.
     results = report["sections"]
     results["messages"], imported_ids = _import_messages(
-        sections, store, resolve_channel, message_ids_by_uid, source_job_ids,
+        sections, store, resolve_channel, message_ids_by_uid, source_job_ids, progress,
     )
+    progress.section = "jobs"
     results["jobs"] = _import_jobs(
-        imported_jobs, jobs_store, store, resolve_channel, message_ids_by_uid, existing_job_ids, imported_ids,
+        imported_jobs, jobs_store, store, resolve_channel, message_ids_by_uid, existing_job_ids, imported_ids, progress,
     )
-    results["rules"] = _import_rules(sections, rules_store, existing_rule_uids, warnings)
-    results["summaries"] = _import_summaries(sections, summary_store, resolve_channel, warnings)
+    progress.section = "rules"
+    results["rules"] = _import_rules(sections, rules_store, existing_rule_uids, warnings, progress)
+    progress.section = "summaries"
+    results["summaries"] = _import_summaries(sections, summary_store, resolve_channel, warnings, progress)
     return report
 
 
@@ -382,7 +437,7 @@ def _message_records(raw):
         yield msg
 
 
-def _import_messages(sections, store, resolve_channel, message_ids_by_uid, source_job_ids):
+def _import_messages(sections, store, resolve_channel, message_ids_by_uid, source_job_ids, progress):
     msg_report = {"created": 0, "duplicates": 0, "conflicts": 0, "skipped": 0}
     # Two-pass: first import all messages, then rebuild reply_to links
     imported_ids = set()
@@ -403,6 +458,7 @@ def _import_messages(sections, store, resolve_channel, message_ids_by_uid, sourc
                 continue
             channel = resolve_channel(msg.get("channel", "general")) or "general"
             metadata, source_uid = _message_metadata(msg, source_job_ids)
+            progress.messages.add(msg_uid)
             new_msg = store.add_imported_message(
                 sender=msg.get("sender", "unknown"),
                 text=msg.get("text", ""),
@@ -429,7 +485,9 @@ def _import_messages(sections, store, resolve_channel, message_ids_by_uid, sourc
         # Flush bulk-added messages and rebuild reply links (single rewrite)
         if msg_report["created"] > 0:
             if pending_replies or pending_sources:
+                progress.section = "links"
                 store.restore_import_links(pending_replies, pending_sources, message_ids_by_uid)
+            progress.section = "messages"
             store.flush_bulk()
     return msg_report, imported_ids
 
@@ -493,7 +551,7 @@ def _restore_job_messages(job, job_id, jobs_store):
         jobs_store.restore_imported_timestamp(job_id, job["updated_at"])
 
 
-def _import_jobs(imported_jobs, jobs_store, store, resolve_channel, message_ids_by_uid, existing_job_ids, imported_ids):
+def _import_jobs(imported_jobs, jobs_store, store, resolve_channel, message_ids_by_uid, existing_job_ids, imported_ids, progress):
     job_report = {"created": 0, "updated": 0, "messages_created": 0, "duplicates": 0, "conflicts": 0}
     job_id_remap = {}  # old numeric job_id → new local job_id
     if imported_jobs and jobs_store:
@@ -508,6 +566,7 @@ def _import_jobs(imported_jobs, jobs_store, store, resolve_channel, message_ids_
                 job_report["duplicates"] += 1
                 continue
             channel = resolve_channel(job.get("channel", "general")) or "general"
+            progress.jobs.add(job_uid)
             new_job = _create_job(job, job_uid, channel, jobs_store, store, message_ids_by_uid)
             if new_job is None:
                 job_report["conflicts"] += 1
@@ -543,7 +602,7 @@ def _optional_records(sections, name, warnings):
     return records
 
 
-def _import_rules(sections, rules_store, existing_rule_uids, warnings):
+def _import_rules(sections, rules_store, existing_rule_uids, warnings, progress):
     rule_report = {"created": 0, "duplicates": 0, "conflicts": 0}
     if "rules.json" in sections and rules_store:
         for rule in _optional_records(sections, "rules.json", warnings):
@@ -553,7 +612,11 @@ def _import_rules(sections, rules_store, existing_rule_uids, warnings):
                 ):
                     raise ValueError("Invalid rule fields")
                 rule_uid = _ensure_uid(rule)
-                if rule_uid in existing_rule_uids or not rules_store.restore_rule(rule_uid, rule):
+                if rule_uid in existing_rule_uids:
+                    rule_report["duplicates"] += 1
+                    continue
+                progress.rules.add(rule_uid)
+                if not rules_store.restore_rule(rule_uid, rule):
                     rule_report["duplicates"] += 1
                     continue
             except (ValueError, TypeError):
@@ -565,7 +628,7 @@ def _import_rules(sections, rules_store, existing_rule_uids, warnings):
     return rule_report
 
 
-def _import_summaries(sections, summary_store, resolve_channel, warnings):
+def _import_summaries(sections, summary_store, resolve_channel, warnings, progress):
     summary_report = {"created": 0, "updated": 0, "skipped": 0}
     if "summaries.json" in sections and summary_store:
         for summary in _optional_records(sections, "summaries.json", warnings):
@@ -589,7 +652,7 @@ def _import_summaries(sections, summary_store, resolve_channel, warnings):
                 continue
             outcome = summary_store.merge_archive(
                 channel, summary["text"], summary.get("author", "import"),
-                summary.get("uid"), summary.get("updated_at"),
+                summary.get("uid"), summary.get("updated_at"), attempted=progress.summaries,
             )
             summary_report[outcome] += 1
     return summary_report

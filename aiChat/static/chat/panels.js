@@ -344,10 +344,36 @@ async function exportHistory() {
     }
 }
 
+function showImportReport(report, data) {
+    report.querySelector('.import-failure p').textContent = data.error;
+    for (const cell of report.querySelectorAll('[data-count]')) {
+        cell.textContent = data.committed[cell.dataset.count] ?? 'Unknown';
+    }
+    const channels = data.missing_channels;
+    const repair = report.querySelector('.import-repair');
+    repair.hidden = !channels.length;
+    if (channels.length) {
+        const multiple = channels.length > 1;
+        repair.querySelector('strong').textContent = multiple ? 'Missing channels' : 'Missing channel';
+        const names = document.createElement('span');
+        names.className = 'import-channel';
+        names.textContent = channels.map(name => '#' + name).join(', ');
+        const prefix = data.committed.messages ? 'The messages were saved, but ' : '';
+        repair.querySelector('.import-missing').replaceChildren(
+            prefix, names, multiple ? ' are missing from room settings.' : ' is missing from room settings.',
+        );
+        repair.querySelector('.import-name').textContent = multiple ? 'each name separately' : channels[0];
+    }
+    report.hidden = false;
+    report.scrollIntoView({block: 'nearest'});
+}
+
 async function importHistory(input) {
     const file = input.files[0];
     if (!file) return;
     input.value = ''; // Reset so same file can be picked again
+    const report = document.getElementById('import-history-report');
+    report.hidden = true;
     const btn = document.getElementById('import-history-btn');
     const originalTitle = btn.dataset.hint;
     btn.dataset.hint = 'Importing history…';
@@ -363,6 +389,10 @@ async function importHistory(input) {
         });
         const data = await resp.json();
         if (!resp.ok || !data.ok) {
+            if (data.partial) {
+                showImportReport(report, data);
+                return;
+            }
             showToast(data.error || 'Import failed', 'error');
             return;
         }

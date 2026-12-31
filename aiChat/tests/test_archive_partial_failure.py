@@ -4,11 +4,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-
 import test_archive_feature as fixtures
 from aichat.server import app
 from fastapi.testclient import TestClient
-
 
 PARTIAL = {
     "ok": False,
@@ -55,6 +53,7 @@ def test_first_job_write_failure_reports_committed_messages_and_reply():
     finally:
         case.doCleanups()
 
+
 def test_import_panel_shows_partial_counts_and_clears_on_next_import():
     playwright = pytest.importorskip("playwright.sync_api")
     static = Path(__file__).resolve().parents[1] / "static"
@@ -91,3 +90,100 @@ def test_import_panel_shows_partial_counts_and_clears_on_next_import():
         assert not alert.is_visible()
         assert page.locator("#import-history-btn").is_enabled()
         browser.close()
+
+
+@pytest.fixture
+def target():
+    case = fixtures.ImportExportApiTests()
+    try:
+        case.setUp()
+        yield case
+    finally:
+        case.doCleanups()
+
+
+def post_failure(case, files):
+    response = case.client.post("/api/import", headers=case.browser, files=files)
+    assert response.status_code == 500
+    assert "private-path" not in response.text
+    return response.json()
+
+
+def test_failed_flush_excludes_memory_only_messages(target):
+    files = target.archive_file()
+    with patch.object(target.store, "flush_bulk", side_effect=OSError("private-path")):
+        report = post_failure(target, files)
+    assert target.store.get_recent()
+    assert not fixtures.make_stores(target.root / "appdata")[0].get_recent()
+    assert report["failed_section"] == "messages"
+    assert report["committed"] == dict.fromkeys(PARTIAL["committed"], 0)
+    assert report["missing_channels"] == []
+
+
+def test_unreadable_log_does_not_claim_zero(target):
+    files = target.archive_file()
+    with (
+        patch.object(target.jobs, "_write_text", side_effect=OSError("private-path")),
+        patch.object(target.store, "persisted_import_counts", side_effect=PermissionError("private-path")),
+    ):
+        report = post_failure(target, files)
+    assert report["committed"] == dict(PARTIAL["committed"], messages=None, links=None)
+
+
+def test_job_exists_even_when_its_first_thread_write_fails(target):
+    files = target.archive_file()
+    with patch.object(target.jobs, "add_message", side_effect=OSError("private-path")):
+        report = post_failure(target, files)
+    assert report["committed"] == dict(PARTIAL["committed"], jobs=1)
+    assert len(fixtures.make_stores(target.root / "appdata")[1].list_all()) == 1
+
+
+def test_rule_failure_excludes_existing_messages_and_counts_saved_job(target):
+    files = target.archive_file()
+    target.store.add("other", "existing", uid="msg-root", channel="general")
+    with patch.object(target.rules, "_save", side_effect=[None, OSError("private-path")]):
+        # The first rule only appears to succeed. A runtime count would be wrong.
+        report = post_failure(target, files)
+    assert report["failed_section"] == "rules"
+    assert report["committed"] == dict(PARTIAL["committed"], messages=1, jobs=1)
+    assert report["missing_channels"] == ["planning"]
+
+
+def test_summary_failure_only_counts_durable_updates(target):
+    files = target.archive_file()
+    target.summaries.write("general", "Old", "author", updated_at=1.0)
+    save = target.summaries._file.save
+
+    def fail_second(rows):
+        if "planning" in rows:
+            raise OSError("private-path")
+        save(rows)
+
+    with patch.object(target.summaries._file, "save", side_effect=fail_second):
+        report = post_failure(target, files)
+    assert report["failed_section"] == "summaries"
+    assert report["committed"] == dict(PARTIAL["committed"], jobs=1, rules=2, summaries=1)
+    assert len(target.summaries.get_all()) == 2
+    assert len(fixtures.make_stores(target.root / "appdata")[3].get_all()) == 1
+
+
+def test_settings_failure_reports_all_durable_sections(target):
+    files = target.archive_file()
+    target.settings_save.side_effect = OSError("private-path")
+    report = post_failure(target, files)
+    assert report["failed_section"] == "settings"
+    assert report["committed"] == dict(PARTIAL["committed"], jobs=1, rules=2, summaries=2)
+    assert report["missing_channels"] == ["planning"]
+    target.reload.assert_not_awaited()
+
+
+def test_failed_reload_does_not_report_a_saved_channel_as_missing(target):
+    files = target.archive_file()
+    settings = target.root / "appdata" / "config" / "settings.json"
+    settings.parent.mkdir(exist_ok=True)
+    target.settings_save.side_effect = lambda: settings.write_text('{"channels":["general","planning"]}')
+    target.reload.side_effect = OSError("private-path")
+    report = post_failure(target, files)
+    assert report["failed_section"] == "reload"
+    assert report["missing_channels"] == []
+    assert report["committed"] == dict(PARTIAL["committed"], jobs=1, rules=2, summaries=2)

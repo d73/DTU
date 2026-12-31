@@ -1,5 +1,6 @@
 """Rules store — shared working style for agents. Agents propose, humans approve."""
 
+import json
 import threading
 import time
 import uuid
@@ -234,6 +235,14 @@ class RuleStore:
         result = self._insert(text, author, reason, initial_status, roles)
         assert result is not None
         return result
+
+    def persisted_import_counts(self, uids):
+        with self._lock:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+        rows = data["rules"] if isinstance(data, dict) else data
+        if not isinstance(rows, list):
+            raise TypeError("Expected a rule list")
+        return {"rules": sum(row.get("uid") in uids for row in rows)}, set()
 
     def restore_rule(self, uid: str, rule: dict) -> bool:
         """Restore identity, audience and status in the same write as the record."""

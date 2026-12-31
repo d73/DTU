@@ -182,6 +182,15 @@ class JobRepository(Waiting, MessagePins, GuardHistory):
         except OSError as exc:
             raise OSError(exc.errno, f"Could not save jobs: {exc}", str(self._path.resolve())) from exc
 
+    def persisted_import_counts(self, uids):
+        """A Job can survive even if a later write to its thread fails."""
+        with self._lock:
+            rows = json.loads(self._path.read_text(encoding="utf-8"))
+        if not isinstance(rows, list):
+            raise TypeError("Expected a Job list")
+        saved = [row for row in rows if row.get("uid") in uids]
+        return {"jobs": len(saved)}, {row["channel"] for row in saved}
+
     def restore_imported_timestamp(self, job_id, updated_at):
         """Restore the archived timestamp after adding the Job's messages."""
         with self._lock:

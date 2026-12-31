@@ -36,6 +36,13 @@ class _SummaryFile:
             repair_corrupt_json(self._path, "invalid summary records", summaries)
         return summaries
 
+    def read_for_verification(self):
+        # load() can repair a corrupt file. Failure reporting must never do so.
+        data = json.loads(self._path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise TypeError("Expected channel summaries")
+        return data
+
     def save(self, summaries: dict[str, dict]) -> None:
         atomic_write_text(
             self._path,
@@ -77,8 +84,15 @@ class SummaryStore:
         with self._lock:
             return self._write_locked(channel, text, author, message_id, uid, updated_at)
 
+    def persisted_import_counts(self, attempted):
+        """Match exact versions, including updates. Do not count skipped or concurrent writes."""
+        with self._lock:
+            saved = self._file.read_for_verification()
+        channels = {ch for ch, versions in attempted.items() if saved.get(ch) in versions}
+        return {"summaries": len(channels)}, channels
+
     def merge_archive(self, channel: str, text: str, author: str,
-                      uid: str | None, updated_at: float | None) -> str:
+                      uid: str | None, updated_at: float | None, *, attempted=None) -> str:
         """Compare and replace under one lock so a newer live write wins."""
         if not valid_summary_text(text):
             return "skipped"
@@ -88,10 +102,10 @@ class SummaryStore:
                 previous = existing.get("updated_at", 0)
                 if not isinstance(previous, (int, float)) or (updated_at or 0) <= previous:
                     return "skipped"
-            self._write_locked(channel, text, author, 0, uid, updated_at)
+            self._write_locked(channel, text, author, 0, uid, updated_at, attempted=attempted)
             return "updated" if existing else "created"
 
-    def _write_locked(self, channel, text, author, message_id, uid, updated_at):
+    def _write_locked(self, channel, text, author, message_id, uid, updated_at, *, attempted=None):
         entry = {
             "uid": uid or str(uuid.uuid4()),
             "text": text.strip(),
@@ -99,6 +113,8 @@ class SummaryStore:
             "updated_at": updated_at if updated_at is not None else time.time(),
             "message_id": message_id,
         }
+        if attempted is not None:
+            attempted.setdefault(channel, []).append(entry)
         self._summaries[channel] = entry
         self._file.save(self._summaries)
         return dict(entry)

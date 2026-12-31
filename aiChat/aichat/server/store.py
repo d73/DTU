@@ -255,6 +255,21 @@ class MessageStore:
             return {**msg, "persistence_error": persistence_error}
         return msg
 
+    def persisted_import_counts(self, uids):
+        """Read only the JSONL log. The runtime index can contain unflushed rows."""
+        messages = links = 0
+        channels = set()
+        with self._lock, self._path.open(encoding="utf-8") as stream:
+            for line in stream:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if row.get("uid") in uids:
+                    messages += 1
+                    links += row.get("reply_to") is not None
+                    channels.add(row["channel"])
+        return {"messages": messages, "links": links}, channels
+
     def add_imported_message(self, **fields):
         """Index a message without publishing it. The importer calls flush_bulk after linking."""
         return self.add(_bulk=True, **fields)
