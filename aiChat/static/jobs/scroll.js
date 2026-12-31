@@ -6,6 +6,7 @@ export function createJobScroll() {
     const jobScrollPositions = new Map();
     let visibleJobScroll = null;
     let scrollInputFrame = null;
+    let recentGrowth = null;
     let jobUnreadCount = 0;
 
     function readJobScroll(viewport) {
@@ -63,7 +64,8 @@ export function createJobScroll() {
         scrollInputFrame = null;
     }
 
-    function noteScrollIntent() {
+    function noteScrollIntent(event) {
+        if (!event.isTrusted) return;
         clearScrollIntent();
         // Native input can move the viewport on the next frame, after a resize has been queued.
         scrollInputFrame = requestAnimationFrame(() => {
@@ -76,14 +78,33 @@ export function createJobScroll() {
             && viewport.scrollHeight - viewport.clientHeight === position.maxTop;
     }
 
+    function preGrowthBottom(viewport, maxTop) {
+        if (viewport.clientHeight !== visibleJobScroll.height) return null;
+        if (maxTop > visibleJobScroll.maxTop) return visibleJobScroll.maxTop;
+        if (maxTop === visibleJobScroll.maxTop && recentGrowth?.position === visibleJobScroll) {
+            return recentGrowth.oldMax;
+        }
+        return null;
+    }
+
     function readJobScrollInput(viewport) {
         if (!visibleJobScroll || !viewport.clientHeight) return;
         const maxTop = viewport.scrollHeight - viewport.clientHeight;
         if (viewport.scrollTop === Math.min(visibleJobScroll.top, maxTop)) return;
         // A layout change can move the viewport before either observer or scroll listener runs.
         if (scrollInputFrame === null && !sameScrollExtent(viewport, visibleJobScroll)) return;
-        visibleJobScroll = readJobScroll(viewport);
+        // A compositor scroll can land on the old bottom while an image grows.
+        // Only trusted input moving down to that exact pixel carries follow forward.
+        const oldMax = scrollInputFrame === null ? null : preGrowthBottom(viewport, maxTop);
+        const movedDown = viewport.scrollTop > visibleJobScroll.top;
         clearScrollIntent();
+        if (movedDown && viewport.scrollTop === oldMax) {
+            applyJobScroll(viewport, { pinned: true });
+            return;
+        }
+        visibleJobScroll = readJobScroll(viewport);
+        // Even a small reflow must not turn a near miss into a pin via the usual 32px rule.
+        if (oldMax !== null && viewport.scrollTop <= oldMax) visibleJobScroll.pinned = false;
         renderJobJump(viewport);
     }
 
@@ -132,29 +153,39 @@ export function createJobScroll() {
         });
         viewport.addEventListener('scroll', () => readJobScrollInput(viewport));
         viewport.addEventListener('wheel', event => {
-            if (event.deltaY && !event.ctrlKey) noteScrollIntent();
+            if (event.deltaY && !event.ctrlKey) noteScrollIntent(event);
         }, { passive: true });
         viewport.addEventListener('touchmove', noteScrollIntent, { passive: true });
         viewport.addEventListener('pointerdown', event => {
             const left = viewport.getBoundingClientRect().left + viewport.clientLeft;
             if (event.button === 0 && (event.clientX < left || event.clientX >= left + viewport.clientWidth)) {
-                noteScrollIntent();
+                noteScrollIntent(event);
             }
         });
         viewport.addEventListener('pointermove', event => {
-            if (event.pointerType === 'mouse' && (event.buttons & 1)) noteScrollIntent();
+            if (event.pointerType === 'mouse' && (event.buttons & 1)) noteScrollIntent(event);
         });
         viewport.addEventListener('keydown', event => {
             if (SCROLL_KEYS.has(event.key) && !event.defaultPrevented
                 && !event.target.closest('button, input, textarea, select, [contenteditable]')) {
-                noteScrollIntent();
+                noteScrollIntent(event);
             }
         });
         // Images can resize the content, while the composer and panel resize the viewport.
         const observer = new ResizeObserver(() => {
             if (visibleJobScroll && viewport.clientHeight) {
+                const before = visibleJobScroll;
                 readJobScrollInput(viewport);
                 applyJobScroll(viewport, visibleJobScroll);
+                // ResizeObserver may run first. Keep the old bottom for this position
+                // only, through the next frame's scroll delivery. A new position invalidates it.
+                if (visibleJobScroll.height === before.height && visibleJobScroll.maxTop > before.maxTop) {
+                    const growth = { position: visibleJobScroll, oldMax: before.maxTop };
+                    recentGrowth = growth;
+                    requestAnimationFrame(() => {
+                        if (recentGrowth === growth) recentGrowth = null;
+                    });
+                }
             }
         });
         observer.observe(viewport);

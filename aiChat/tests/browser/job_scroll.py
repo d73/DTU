@@ -451,6 +451,33 @@ def check(page, url):
     trace.evaluate("t => t.stop()")
     trace.dispose()
 
+    # Reuse the decoded image to control reflow independently of the network.
+    # Reveal it during a native scroll, before the Job listener reads the new extent.
+    for short_by in (1, 0):
+        cold.evaluate("img => { img.style.display = 'none'; }")
+        set_anchor(20, -8)
+        assert set_remaining(300) == 300
+        viewport.hover()
+        landing = viewport.evaluate_handle("""el => {
+            const probe = {};
+            el.addEventListener('scroll', event => {
+                const oldMax = el.scrollHeight - el.clientHeight;
+                const top = el.scrollTop;
+                el.querySelector('img[src="/uploads/reloaded.svg"]').style.display = '';
+                const newMax = el.scrollHeight - el.clientHeight;
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    probe.result = [event.isTrusted, oldMax, top, newMax, el.scrollTop];
+                }));
+            }, {capture: true, once: true});
+            return probe;
+        }""")
+        page.mouse.wheel(0, 300 - short_by)
+        page.wait_for_function("probe => probe.result", arg=landing)
+        trusted, old_max, top, new_max, settled = landing.evaluate("probe => probe.result")
+        landing.dispose()
+        assert trusted and top == old_max - short_by and new_max > old_max, (old_max, top, new_max)
+        assert settled == (top if short_by else new_max), (short_by, old_max, top, new_max, settled)
+
     threads[41].append(live)
     emit("update", {"id": 41, "title": "Long", "status": "archived"})
     open_job(44, 301)

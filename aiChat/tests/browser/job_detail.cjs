@@ -6,6 +6,7 @@ test('Job scroll keeps a reading anchor after content grows and forgets removed 
     const observers = [];
     const listeners = {};
     let nextFrame = 0;
+    const frames = new Map();
     let messageTop = 140;
     const viewport = {
         clientHeight: 100,
@@ -22,8 +23,11 @@ test('Job scroll keeps a reading anchor after content grows and forgets removed 
         children: [message],
         querySelector: selector => selector.includes('[data-msg-id="20"]') ? message : null,
     };
-    global.requestAnimationFrame = () => ++nextFrame;
-    global.cancelAnimationFrame = () => {};
+    global.requestAnimationFrame = callback => {
+        frames.set(++nextFrame, callback);
+        return nextFrame;
+    };
+    global.cancelAnimationFrame = id => frames.delete(id);
     global.CSS = { escape: String };
     const badge = { textContent: '' };
     const jumpButton = {
@@ -83,11 +87,31 @@ test('Job scroll keeps a reading anchor after content grows and forgets removed 
     assert.equal(viewport.scrollTop, 0);
 
     scroll.apply(viewport, { top: 228, pinned: false });
-    listeners.wheel({ deltaY: 10 });
+    listeners.wheel({ deltaY: 10, isTrusted: true });
     messageTop += 80;
     viewport.scrollHeight += 80;
     viewport.scrollTop += 10;
     observers[0]();
     assert.equal(viewport.scrollTop, 238);
     assert.equal(scroll.current.offset, 62);
+
+    function growThenScroll({ trusted = true, expired = false, short = 0, growth = 80 } = {}) {
+        scroll.apply(viewport, { top: 100, pinned: false });
+        const oldMax = viewport.scrollHeight - viewport.clientHeight;
+        viewport.scrollHeight += growth;
+        observers[0]();
+        if (expired) {
+            for (const callback of [...frames.values()]) callback();
+            frames.clear();
+        }
+        listeners.wheel({ deltaY: 500, isTrusted: trusted });
+        viewport.scrollTop = oldMax - short;
+        listeners.scroll();
+        return scroll.current.pinned;
+    }
+
+    assert.equal(growThenScroll(), true, 'resize delivered before the native scroll');
+    assert.equal(growThenScroll({ short: 1, growth: 10 }), false, 'one pixel short during a small resize');
+    assert.equal(growThenScroll({ expired: true }), false, 'old bottom expired');
+    assert.equal(growThenScroll({ trusted: false }), false, 'synthetic wheel');
 });
