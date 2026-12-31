@@ -102,6 +102,7 @@ class MentionRecoveryTests(unittest.TestCase):
         self.worker = self.registry.register("codex", requested_name="worker")
         self.other = self.registry.register("codex", requested_name="other")
         self.trigger = AgentTrigger(self.registry, str(self.root))
+        self.addCleanup(self.trigger.shutdown)
         self.queue = self.root / "worker_queue.jsonl"
         self.identity = self.worker["identity_id"]
         self.enterContext(patch.multiple(

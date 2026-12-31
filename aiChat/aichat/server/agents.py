@@ -278,6 +278,10 @@ class AgentTrigger:
             for name, info in instances.items()
         }
 
+    def shutdown(self) -> None:
+        """Finish submitted writes, including any whose async waiter was cancelled."""
+        self._wake_worker.shutdown(wait=True)
+
     async def trigger(self, agent_name: str, message: str = "", channel: str = "general",
                       job_id: int | None = None, **kwargs):
         """Queue a wake for the worker."""

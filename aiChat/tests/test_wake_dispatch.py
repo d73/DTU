@@ -5,6 +5,7 @@ import threading
 from unittest.mock import AsyncMock, Mock, patch
 
 from aichat.server import agents, mcp_bridge
+from aichat.server.app import Application
 from aichat.server.message_dispatch import MessageDispatcher
 from aichat.server.web_routes.runtime import RuntimeHandlers
 from fastapi import FastAPI
@@ -83,6 +84,50 @@ async def check_dispatch(tmp_path):
             assert not events
         finally:
             release.set()
+            await dispatcher.shutdown_wakes()
             await asyncio.gather(*tasks)
     assert events == [(operation, name, number) for number in (1, 2)
                       for name in ("one", "two") for operation in ("write", "track")]
+
+
+def test_shutdown_joins_worker_after_cancelled_waiter(tmp_path):
+    asyncio.run(check_shutdown(tmp_path))
+
+
+async def check_shutdown(tmp_path):
+    loop = asyncio.get_running_loop()
+    room = Application()
+    room.agents = agents.AgentTrigger(None, tmp_path)
+    entered = asyncio.Event()
+    release = threading.Event()
+    workers = []
+    spool = agents._spool_trigger
+
+    def held_write(queue, entry):
+        workers.append(threading.current_thread())
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(5)
+        spool(queue, entry)
+
+    executor = room.agents._wake_worker
+    shutdown = executor.shutdown
+
+    def drain(*, wait):
+        assert wait
+        release.set()
+        shutdown(wait=wait)
+
+    try:
+        with patch.object(agents, "_spool_trigger", held_write), patch.object(executor, "shutdown", drain):
+            async with room.app.router.lifespan_context(room.app):
+                task = asyncio.create_task(room.agents.trigger("worker"))
+                await asyncio.wait_for(entered.wait(), 3)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                assert task.cancelled()
+            assert release.is_set(), "shutdown did not drain the worker"
+            assert not workers[0].is_alive()
+            assert len(list((tmp_path / "worker_queue.d").glob("*.json"))) == 1
+    finally:
+        release.set()
+        shutdown(wait=True)

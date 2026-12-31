@@ -51,6 +51,13 @@ class MessageDispatcher:
         self.pending_pings: dict[int, tuple[str, set[str]]] = {}
         self._ping_tasks: set[asyncio.Task] = set()
 
+    async def shutdown_wakes(self) -> None:
+        # Let active and already queued batches submit their remaining targets first.
+        async with self._wake_batch:
+            agents = self._get_agents()
+            if agents is not None:
+                await asyncio.to_thread(agents.shutdown)
+
     async def handle_browser_command(self, text: str, channel: str) -> bool:
         """Handle browser-only slash commands before storing a chat message."""
         if not text.startswith("/"):

@@ -222,6 +222,7 @@ class Application(AppContext):
             ),
             logger=log,
         )
+        self.app.on_event("shutdown")(self.message_dispatcher.shutdown_wakes)
         self._on_store_message = self.message_dispatcher.on_store_message
         self._handle_new_message = self.message_dispatcher.dispatch
         self.job_write_handlers = job_routes.JobWriteHandlers(
