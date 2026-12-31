@@ -175,9 +175,15 @@ def check(page, url):
     page.wait_for_function("document.getElementById('timeline').style.scrollBehavior === ''")
     main_jump = page.locator("#scroll-anchor")
     for extra in (1, 0, -1):
-        page.locator("#timeline").evaluate("""(el, extra) => el.scrollTo({
-            top: el.scrollHeight - 2 * el.clientHeight - extra, behavior: 'instant'
-        })""", extra)
+        # A pending bottom scroll can coalesce with this jump and keep follow mode on.
+        # Measure the strict cutoff after scroll and resize handlers have run.
+        actual = page.locator("#timeline").evaluate("""async (el, extra) => {
+            window.keepTimelinePosition();
+            el.scrollTo({ top: el.scrollHeight - 2 * el.clientHeight - extra, behavior: 'instant' });
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return [el.scrollHeight - 2 * el.clientHeight - el.scrollTop, window.autoScroll];
+        }""", extra)
+        assert actual == [extra, False], actual
         if extra > 0:
             expect(main_jump).to_be_visible()
             check_arrow(main_jump)
