@@ -5,12 +5,13 @@ import re as _re
 from threading import Lock
 
 from aichat.common.atomic_io import atomic_write_text
-from aichat.server.state_files import read_object
+from aichat.server.state_files import StateFile
 
 
 class AgentHats:
     def __init__(self, path):
         self._path = path
+        self._file = StateFile()
         self._values = {}
         self._lock = Lock()
 
@@ -20,9 +21,10 @@ class AgentHats:
 
     def load(self):
         with self._lock:
-            self._values = read_object(self._path())
+            self._values = self._file.load(self._path())
 
     def _commit(self, values):
+        self._file.check_writable()
         path = self._path()
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(path, json.dumps(values))
@@ -50,6 +52,7 @@ class AgentHats:
         key = agent.lower()
         with self._lock:
             if key not in self._values:
+                self._file.check_writable()
                 return False
             updated = self._values.copy()
             del updated[key]

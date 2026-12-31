@@ -113,7 +113,7 @@ from aichat.server.channel_editor import ChannelEditor, ReservedChannel
 from aichat.server.context import AppContext
 from aichat.server.decision_mail_wiring import DecisionMailWiring
 from aichat.server.presence_monitor import PresenceMonitor
-from aichat.server.state_files import read_object
+from aichat.server.state_files import StateFile
 
 # --- REST endpoints ---
 ALLOWED_UPLOAD_EXTS = IMAGE_UPLOAD_EXTS  # backwards-compatible image policy
@@ -155,6 +155,7 @@ class Application(AppContext):
     def __init__(self):
         super().__init__()
         self._hats = AgentHats(self._hats_path)
+        self._settings_file = StateFile()
         self.app.state.context = self
         self.app.exception_handler(OSError)(self.handle_file_error)
         # Room settings (persisted to config/settings.json)
@@ -438,6 +439,7 @@ class Application(AppContext):
             self.room_settings["subtitle"] = cleaned
 
     def _load_settings(self):
+        saved = self._settings_file.load(self._settings_path())
         self.room_settings.pop(channel_work_folders.SETTING, None)
         self.room_settings.pop("toolbar_order", None)
         self.room_settings.pop("channel_sidebar_width", None)
@@ -446,7 +448,7 @@ class Application(AppContext):
         self.room_settings["idle_away_minutes"] = 0
         self.room_settings["quota_handoff_grace_minutes"] = 10
         self.room_settings["hidden_controls"] = []
-        self.room_settings.update(read_object(self._settings_path()))
+        self.room_settings.update(saved)
         pill_order, names = settings.normalize_loaded(self.room_settings)
         self._loaded_pill_order_names = self._recover_pill_order_names(pill_order, names)
         self._channel_work_folders.load()
@@ -563,6 +565,7 @@ class Application(AppContext):
             self.router.max_hops = hops
 
     def _save_settings(self):
+        self._settings_file.check_writable()
         p = self._settings_path()
         p.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(p, json.dumps(self.room_settings, indent=2))
