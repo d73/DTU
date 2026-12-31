@@ -356,180 +356,205 @@ if path:
 
 def build_router(folders, is_operator, publish_settings, *, launcher=None):
     router = APIRouter(prefix="/api/channel-work-folders")
+    routes = _FolderRoutes(folders, is_operator, publish_settings, launcher)
+    router.get("")(routes.folder_links)
+    router.post("/pick")(routes.choose_folder)
+    router.get("/instructions")(routes.instructions)
+    router.put("/context")(routes.save_context)
+    router.post("/open")(routes.open_folder)
+    router.post("/validate")(routes.validate_folder)
+    router.put("")(routes.save_folder)
+    return router
 
-    def respond(data, status=200):
-        return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
 
-    @router.get("")
-    async def folder_links(request: Request):
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
-        return respond({"channels": folders.snapshot(), "double_click_ms": double_click_time_ms()})
+def _respond(data, status=200):
+    return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
 
-    async def operator_body(request):
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
+
+def _validate_context(paths, markdown):
+    if not isinstance(paths, list) or not all(isinstance(path, str) and path for path in paths):
+        return _respond({"error": INVALID}, 400)
+    try:
+        if not isinstance(markdown, str) or len(markdown.encode("utf-8")) > 65536 or "\0" in markdown:
+            raise ValueError()
+    except ValueError:
+        return _respond({"error": "Use UTF-8 Markdown up to 64 KiB."}, 400)
+    return None
+
+
+class _FolderRoutes:
+    def __init__(self, folders, is_operator, publish_settings, launcher):
+        self.folders = folders
+        self.is_operator = is_operator
+        self.publish_settings = publish_settings
+        self.launcher = launcher
+        self.picker_lock = asyncio.Lock()
+
+    async def folder_links(self, request: Request):
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
+        return _respond({"channels": self.folders.snapshot(), "double_click_ms": double_click_time_ms()})
+
+    async def operator_body(self, request):
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
         try:
             return await request.json()
         except ValueError:
             return None
 
-    picker_lock = asyncio.Lock()
-
-    @router.post("/pick")
-    async def choose_folder(request: Request):
-        body = await operator_body(request)
+    async def choose_folder(self, request: Request):
+        body = await self.operator_body(request)
         if isinstance(body, JSONResponse):
             return body
         if (not isinstance(body, dict) or set(body) != {"channel", "revision"}
                 or not all(isinstance(value, str) and value for value in body.values())):
-            return respond({"error": "Invalid folder picker request."}, 400)
+            return _respond({"error": "Invalid folder picker request."}, 400)
         channel, revision = body["channel"], body["revision"]
-        if not folders.matches(channel, revision):
-            return respond({"error": STALE}, 409)
-        if picker_lock.locked():
-            return respond({"error": "A folder picker is already open."}, 409)
-        async with picker_lock:
+        if not self.folders.matches(channel, revision):
+            return _respond({"error": STALE}, 409)
+        if self.picker_lock.locked():
+            return _respond({"error": "A folder picker is already open."}, 409)
+        async with self.picker_lock:
             try:
                 selected = await asyncio.to_thread(pick_folder)
             except (OSError, subprocess.SubprocessError, UnicodeError):
-                return respond({"error": "Folder picker unavailable or timed out."}, 503)
+                return _respond({"error": "Folder picker unavailable or timed out."}, 503)
         result = await asyncio.to_thread(resolve_folder, selected)
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
-        if not folders.matches(channel, revision):
-            return respond({"error": STALE}, 409)
-        return respond(result, 400 if result["status"] == "invalid" else 200)
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
+        if not self.folders.matches(channel, revision):
+            return _respond({"error": STALE}, 409)
+        return _respond(result, 400 if result["status"] == "invalid" else 200)
 
-    @router.get("/instructions")
-    async def instructions(request: Request, channel: str, revision: str):
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
-        if not folders.matches(channel, revision):
-            return respond({"error": STALE}, 409)
+    async def instructions(self, request: Request, channel: str, revision: str):
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
+        if not self.folders.matches(channel, revision):
+            return _respond({"error": STALE}, 409)
         try:
-            text = read_instructions(folders.instruction_dir(), folders.context(channel)[1])
+            text = read_instructions(self.folders.instruction_dir(), self.folders.context(channel)[1])
         except (OSError, UnicodeError):
-            return respond({"error": "Could not read channel instructions."}, 503)
-        return respond({"instructions": text})
+            return _respond({"error": "Could not read channel instructions."}, 503)
+        return _respond({"instructions": text})
 
-    @router.put("/context")
-    async def save_context(request: Request):
-        body = await operator_body(request)
+    async def save_context(self, request: Request):
+        body = await self.operator_body(request)
         if isinstance(body, JSONResponse):
             return body
         if not isinstance(body, dict) or set(body) != {"channel", "revision", "paths", "instructions"}:
-            return respond({"error": "Invalid channel settings."}, 400)
+            return _respond({"error": "Invalid channel settings."}, 400)
         channel, revision = body["channel"], body["revision"]
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
-        if not isinstance(channel, str) or not folders.matches(channel, revision):
-            return respond({"error": STALE}, 409)
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
+        if not isinstance(channel, str) or not self.folders.matches(channel, revision):
+            return _respond({"error": STALE}, 409)
         paths, markdown = body["paths"], body["instructions"]
-        if not isinstance(paths, list) or not all(isinstance(path, str) and path for path in paths):
-            return respond({"error": INVALID}, 400)
+        error = _validate_context(paths, markdown)
+        if error is not None:
+            return error
+        resolved = await self.resolve_paths(request, channel, revision, paths)
+        if isinstance(resolved, JSONResponse):
+            return resolved
         try:
-            if not isinstance(markdown, str) or len(markdown.encode("utf-8")) > 65536 or "\0" in markdown:
-                raise ValueError()
-        except ValueError:
-            return respond({"error": "Use UTF-8 Markdown up to 64 KiB."}, 400)
+            updated = self.folders.save_context(channel, resolved, markdown)
+        except (OSError, UnicodeError):
+            return _respond({"error": "Could not save channel settings."}, 503)
+        if updated != revision:
+            await self.publish_settings()
+        return _respond({"channel": channel, "revision": revision, "paths": resolved})
+
+    async def resolve_paths(self, request, channel, revision, paths):
         resolved = []
         seen = set()
         for index, path in enumerate(paths):
             result = await asyncio.to_thread(resolve_folder, path)
-            if not is_operator(request):
-                return respond({"error": OPERATOR_REQUIRED}, 403)
-            if not folders.matches(channel, revision):
-                return respond({"error": STALE}, 409)
+            if not self.is_operator(request):
+                return _respond({"error": OPERATOR_REQUIRED}, 403)
+            if not self.folders.matches(channel, revision):
+                return _respond({"error": STALE}, 409)
             if result["status"] != "local":
-                return respond({"error": f"Folder {index + 1}: {result['error']}"}, 400)
+                return _respond({"error": f"Folder {index + 1}: {result['error']}"}, 400)
             key = os.path.normcase(result["path"])
             if key in seen:
-                return respond({"error": f"Folder {index + 1} is already linked."}, 400)
+                return _respond({"error": f"Folder {index + 1} is already linked."}, 400)
             seen.add(key)
             resolved.append(result["path"])
-        try:
-            updated = folders.save_context(channel, resolved, markdown)
-        except (OSError, UnicodeError):
-            return respond({"error": "Could not save channel settings."}, 503)
-        if updated != revision:
-            await publish_settings()
-        return respond({"channel": channel, "revision": revision, "paths": resolved})
+        return resolved
 
-    @router.post("/open")
-    async def open_folder(request: Request):
-        body = await operator_body(request)
+    async def open_folder(self, request: Request):
+        body = await self.operator_body(request)
         if isinstance(body, JSONResponse):
             return body
         if (not isinstance(body, dict) or set(body) - {"channel", "revision", "index"}
                 or not all(isinstance(body.get(k), str) and body[k] for k in ("channel", "revision"))
                 or type(body.get("index", 0)) is not int or body.get("index", 0) < 0):
-            return respond({"error": INVALID_OPEN}, 400)
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
+            return _respond({"error": INVALID_OPEN}, 400)
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
 
         channel, revision = body["channel"], body["revision"]
-        if not folders.matches(channel, revision):
-            return respond({"error": STALE, "status": "stale"}, 409)
-        paths, _ = folders.context(channel)
+        if not self.folders.matches(channel, revision):
+            return _respond({"error": STALE, "status": "stale"}, 409)
+        paths, _ = self.folders.context(channel)
         index = body.get("index", 0)
         path = paths[index] if index < len(paths) else None
         if not path:
-            return respond({"error": STALE, "status": "stale"}, 409)
+            return _respond({"error": STALE, "status": "stale"}, 409)
         result = await asyncio.to_thread(resolve_folder, path)
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
-        if (not folders.matches(channel, revision)
-                or folders.context(channel)[0] != paths):
-            return respond({"error": STALE, "status": "stale"}, 409)
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
+        if (not self.folders.matches(channel, revision)
+                or self.folders.context(channel)[0] != paths):
+            return _respond({"error": STALE, "status": "stale"}, 409)
         if result["status"] == "invalid":
-            return respond({"error": result["error"]}, 404 if result["error"] == MISSING else 400)
+            return _respond({"error": result["error"]}, 404 if result["error"] == MISSING else 400)
 
         # Dispatch without yielding after rechecking authority and the link.
         try:
-            (launcher or launch_explorer)(result["path"])
+            (self.launcher or launch_explorer)(result["path"])
         except OSError:
-            return respond({"error": OPEN_FAILED}, 503)
-        return respond({"status": "opened"})
+            return _respond({"error": OPEN_FAILED}, 503)
+        return _respond({"status": "opened"})
 
-    async def update(request, *, save):
-        body = await operator_body(request)
+    async def update(self, request, *, save):
+        body = await self.operator_body(request)
         if isinstance(body, JSONResponse):
             return body
         if not isinstance(body, dict) or set(body) != {"channel", "path", "revision"}:
-            return respond({"error": INVALID, "status": "invalid"}, 400)
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
+            return _respond({"error": INVALID, "status": "invalid"}, 400)
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
         channel, revision = body["channel"], body["revision"]
-        if not isinstance(channel, str):
-            return respond({"error": STALE, "status": "stale"}, 409)
-        if not folders.matches(channel, revision):
-            return respond({"error": STALE, "status": "stale"}, 409)
+        if not isinstance(channel, str) or not self.folders.matches(channel, revision):
+            return _respond({"error": STALE, "status": "stale"}, 409)
         result = await asyncio.to_thread(inspect_folder, body["path"])
-        if not is_operator(request):
-            return respond({"error": OPERATOR_REQUIRED}, 403)
-        if not folders.matches(channel, revision):
-            return respond({"error": STALE, "status": "stale"}, 409)
+        if not self.is_operator(request):
+            return _respond({"error": OPERATOR_REQUIRED}, 403)
+        if not self.folders.matches(channel, revision):
+            return _respond({"error": STALE, "status": "stale"}, 409)
         if result["status"] == "invalid":
-            return respond({**result, "channel": channel, "revision": revision}, 400)
+            return _respond({**result, "channel": channel, "revision": revision}, 400)
         if save:
-            try:
-                paths, filename = folders.context(channel)
-                if filename or len(paths) > 1:
-                    return respond({"error": "Reopen channel settings to edit all links."}, 409)
-                updated_revision = folders.save(channel, result["path"])
-            except OSError:
-                return respond({"error": "Could not save the local work folder."}, 503)
-            if updated_revision != revision:
-                await publish_settings()
-        return respond({**result, "channel": channel, "revision": revision})
+            error = await self.save_single_link(channel, revision, result["path"])
+            if error is not None:
+                return error
+        return _respond({**result, "channel": channel, "revision": revision})
 
-    @router.post("/validate")
-    async def validate_folder(request: Request):
-        return await update(request, save=False)
+    async def save_single_link(self, channel, revision, path):
+        try:
+            paths, filename = self.folders.context(channel)
+            if filename or len(paths) > 1:
+                return _respond({"error": "Reopen channel settings to edit all links."}, 409)
+            updated_revision = self.folders.save(channel, path)
+        except OSError:
+            return _respond({"error": "Could not save the local work folder."}, 503)
+        if updated_revision != revision:
+            await self.publish_settings()
+        return None
 
-    @router.put("")
-    async def save_folder(request: Request):
-        return await update(request, save=True)
+    async def validate_folder(self, request: Request):
+        return await self.update(request, save=False)
 
-    return router
+    async def save_folder(self, request: Request):
+        return await self.update(request, save=True)
