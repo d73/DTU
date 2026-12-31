@@ -31,6 +31,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
+      - name: Check Python with Ruff
+        if: matrix.component == 'aiChat'
+        working-directory: .
+        run: |
+          python -m pip install ruff==0.17.5
+          ruff check aiChat TermGrid
       - name: Check shared asset copies
         if: matrix.component == 'aiChat'
         working-directory: .
@@ -48,7 +54,7 @@ jobs:
       - name: Run Python tests
         env:
           AICHAT_RUN_PARITY: '1'
-          AICHAT_PARITY_TEMP: ${{ runner.temp }}
+          AICHAT_PARITY_TEMP: ${{ runner.temp }}/aichat-parity
         run: python -m pytest tests -q --tb=short
 
   node:

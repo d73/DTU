@@ -1,6 +1,6 @@
 """Characterize browser and agent traffic against the current web server.
 
-Set AICHAT_PARITY_TEMP to an existing scratch directory and run
+Set AICHAT_PARITY_TEMP to a scratch directory (created if missing) and run
 python -m unittest discover -s tests/parity -p test_http_ws_parity.py -v.
 """
 
@@ -33,6 +33,10 @@ SNAPSHOT = (
 
 @unittest.skipUnless(SCRATCH, "set AICHAT_PARITY_TEMP to opt in to child-process parity tests")
 class HttpWebSocketParityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        Path(SCRATCH).mkdir(parents=True, exist_ok=True)
+
     def setUp(self) -> None:
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=SCRATCH))).resolve()
 

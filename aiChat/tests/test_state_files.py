@@ -12,7 +12,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-
 from aichat.server import state_files
 from aichat.server.agent_hats import AgentHats
 from aichat.server.app import Application

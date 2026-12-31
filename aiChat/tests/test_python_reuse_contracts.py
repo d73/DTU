@@ -99,6 +99,27 @@ class BackgroundLoopTests(unittest.TestCase):
         self.background, self.scheduler = [item.kwargs["target"] for item in thread.call_args_list]
         self.idle = idle_factory.return_value
 
+    def test_unreadable_recovery_flag_does_not_block_the_next_notice(self):
+        bad = self.root / "bad_recovered"
+        bad.write_bytes(b"private-content\xff")
+        good = self.root / "good_recovered"
+        good.write_text("sample\n", encoding="utf-8")
+        # Directory order is unspecified. Make the unreadable flag come first.
+        directory = Mock()
+        directory.glob.return_value = [bad, good]
+        check = app._make_background_check(directory, None, app.job_watchdog)
+        with patch.object(app.store, "add") as add, self.assertLogs(app.log, "WARNING") as logs:
+            self.assertTrue(check())
+            add.assert_called_once_with(
+                "system",
+                "Agent routing for sample interrupted — auto-recovered. "
+                "If agents aren't responding, try sending your message again.",
+            )
+        self.assertTrue(bad.exists())
+        self.assertFalse(good.exists())
+        self.assertIn(bad.name, logs.output[0])
+        self.assertNotIn("private-content", str(logs.output))
+
     def test_recovery_expiry_dispatch_and_shutdown_keep_their_order_and_cadence(self):
         flag = self.root / "sample_recovered"
         flag.write_text("sample\n", encoding="utf-8")

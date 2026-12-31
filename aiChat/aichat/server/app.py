@@ -911,6 +911,25 @@ class Application(AppContext):
                                          text=wake["text"], wake_uid=wake["uid"]):
                 self.require_jobs().finish_wait_wake(wake["job_id"], wake["uid"])
 
+    def _process_recovery_flags(self, data_dir: Path) -> None:
+        try:
+            flags = list(data_dir.glob("*_recovered"))
+        except OSError as exc:
+            log.warning("Could not scan recovery flags (%s)", type(exc).__name__)
+            return
+
+        for flag in flags:
+            try:
+                agent_name = flag.read_text("utf-8").strip()
+                flag.unlink()
+                self.require_store().add(
+                    "system",
+                    f"Agent routing for {agent_name} interrupted — auto-recovered. "
+                    "If agents aren't responding, try sending your message again."
+                )
+            except Exception as exc:  # noqa: BLE001 - A failed notice must not stop polling.
+                log.warning("Could not process recovery flag %s (%s)", flag.name, type(exc).__name__)
+
     def _make_background_check(self, data_dir: Path, idle: idle_shutdown.IdleShutdown | None, watchdog, *, system_boot=None):
         """Build one room maintenance pass with per-runner presence state."""
         from aichat.server import mcp_bridge
@@ -928,18 +947,7 @@ class Application(AppContext):
                 system_boot.flush_reconnects()
             if self._away_state.awaiting_idle() and self._event_loop is not None and self._event_loop.is_running():
                 asyncio.run_coroutine_threadsafe(self._check_idle_away(), self._event_loop)
-            # Recovery flags
-            try:
-                for flag in data_dir.glob("*_recovered"):
-                    agent_name = flag.read_text("utf-8").strip()
-                    flag.unlink()
-                    self.require_store().add(
-                        "system",
-                        f"Agent routing for {agent_name} interrupted — auto-recovered. "
-                        "If agents aren't responding, try sending your message again."
-                    )
-            except Exception:  # noqa: BLE001, S110 - Recovery notices must not stop polling.
-                pass
+            self._process_recovery_flags(data_dir)
 
             try:
                 now = time.monotonic()
