@@ -18,21 +18,30 @@ def open_room(page, url):
 
 
 def toolbar_fits(page, narrow):
-    assert page.evaluate("""narrow => {
-        const box = selector => document.querySelector(selector).getBoundingClientRect();
+    layout = page.evaluate("""narrow => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
         const title = box('.header-left');
         const banner = box('#away-banner');
         const pills = box('#agent-status');
         const firstPill = box('#agent-status .status-pill');
         const toolbar = box('#header-toolbar');
         const controls = [...document.querySelectorAll('#header-toolbar > button')];
-        return controls.length === 8 && controls.every(button => {
-            const rect = button.getBoundingClientRect();
-            return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
-        }) && (narrow
-            ? title.bottom <= banner.top && banner.bottom <= pills.top + 14 && pills.bottom - 14 <= toolbar.top
-            : title.right <= banner.left && banner.right <= firstPill.left && pills.right <= toolbar.left);
+        const outside = controls.map(button => ({id: button.id, ...button.getBoundingClientRect().toJSON()}))
+            .filter(rect => rect.width <= 0 || rect.left < 0 || rect.right > innerWidth);
+        // The pill scroller has 14px of vertical glow padding on each side.
+        const gaps = narrow ? {
+            titleToBanner: banner.top - title.bottom,
+            bannerToPills: pills.top + 14 - banner.bottom,
+            pillsToToolbar: toolbar.top - (pills.bottom - 14),
+        } : {
+            titleToBanner: banner.left - title.right,
+            bannerToFirstPill: firstPill.left - banner.right,
+            pillsToToolbar: toolbar.left - pills.right,
+        };
+        return {width: innerWidth, count: controls.length, outside, gaps,
+                title, banner, pills, firstPill, toolbar};
     }""", narrow)
+    assert layout["count"] == 8 and not layout["outside"] and min(layout["gaps"].values()) >= 0, layout
 
 
 def check_away(browser, directory, screenshot, desktop_screenshot, idle_screenshot=None):
@@ -60,6 +69,19 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
         for name in ("alpha", "beta", "gamma"):
             agent = register(url, name, name.title())
             heartbeat(url, agent)
+        presence_url = f"{url}/static/channel-presence.css"
+        delivery = []
+
+        def record_response(response):
+            if response.url.partition("?")[0] == presence_url:
+                delivery.append(f"HTTP {response.status}")
+
+        def record_failure(request):
+            if request.url.partition("?")[0] == presence_url:
+                delivery.append(request.failure)
+
+        first.on("response", record_response)
+        first.on("requestfailed", record_failure)
         open_room(first, url)
         open_room(second, url)
         first.bring_to_front()
@@ -96,6 +118,13 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
         expect(banner).to_have_text("You are Away · Emails new decisions")
         expect(moon).to_have_attribute("data-hint", "Turn off Away")
         assert not any(frame.get("type") == "operator_activity" for frame in activity)
+        # goto has already waited for load. A missing sheet loses 16px of scroller
+        # padding and looks like a 4px overlap with the banner at desktop width.
+        loaded = first.evaluate("""url => [...document.styleSheets].some(sheet => {
+            if (sheet.href?.split('?')[0] !== url || sheet.disabled) return false;
+            try { return sheet.cssRules.length > 0; } catch { return false; }
+        })""", presence_url)
+        assert loaded, f"Stylesheet delivery failed for {presence_url}: {delivery or 'no response'}"
         toolbar_fits(first, False)
         dark = banner.evaluate("el => getComputedStyle(el).color")
         if desktop_screenshot:
