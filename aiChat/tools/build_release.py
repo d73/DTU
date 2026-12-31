@@ -86,6 +86,7 @@ DISTRIBUTION = (
     "aichat/server/room_settings.py",
     "aichat/server/socket_session.py",
     "aichat/server/context.py",
+    "aichat/server/csp_reports.py",
     "aichat/server/archive.py",
     "aichat/server/idle_shutdown.py",
     "aichat/server/loop_trip_journal.py",

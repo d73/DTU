@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp
 
 from aichat.common.attachment_storage import IMAGE_UPLOAD_EXTS
+from aichat.server.csp_reports import POLICY, REPORT_PATH, ReportCollector
 from aichat.server.http_errors import error_response
 from aichat.server.quota_reports import QUOTA_REPORT_PATH
 from aichat.server.web_routes.inspector import ASSETS as INSPECTOR_ASSETS
@@ -111,6 +112,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         resolve_agent: Callable[[str], object], ready_path: str, plugin_asset_prefix: str,
     ) -> None:
         super().__init__(app)
+        self.csp_reports = ReportCollector()
         self.port = port
         self.session_token = session_token
         self.resolve_agent = resolve_agent
@@ -130,7 +132,12 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         # Public image previews and static assets do not require the browser token.
         public_image = path.startswith("/uploads/") and Path(path).suffix.lower() in IMAGE_UPLOAD_EXTS
         public_roles = request.method == "GET" and path == "/api/roles"
-        if path == "/" or path.startswith("/static/") or public_roles or public_image:
+        if path in ("/", "/static/index.html"):
+            response = await call_next(request)
+            if response.status_code == 200 and response.headers.get("content-type", "").startswith("text/html"):
+                response.headers["Content-Security-Policy-Report-Only"] = POLICY
+            return response
+        if path.startswith("/static/") or public_roles or public_image:
             return await call_next(request)
 
         if not is_local_client(request.client.host if request.client else ""):
@@ -142,6 +149,9 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         origin = request.headers.get("origin")
         if origin and not origin_allowed(origin, self.port):
             return error_response("forbidden: origin not allowed", 403)
+        if request.method == "POST" and path == REPORT_PATH:
+            # Browser-generated reports cannot include the custom session header.
+            return await self.csp_reports.collect(request)
         if path == "/api/register" or path.startswith(("/api/deregister/", "/api/heartbeat/")):
             return await call_next(request)
         # Iframe navigation and external styles/scripts cannot set custom headers.
