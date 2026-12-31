@@ -4,7 +4,11 @@ import argparse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+# design/theme-packs.css differs because only TermGrid embeds packs in .suite-settings.
+# Each app owns its index.html, startup.html, style.css and favicons.
 STATIC = (
+    "design/Geist-Variable.woff2", "design/GeistMono-Variable.woff2", "design/OFL.txt",
+    "design/Theme-Editor.html",
     "design/sound-packs.js", "design/theme-packs.js", "design/shared.css", "restart-banner.js", "restart-banner.css",
 )
 
@@ -21,7 +25,7 @@ def main():
     args = parser.parse_args()
     stale = False
     for source, target in shared_files():
-        if not target.exists() or source.read_text("utf8") != target.read_text("utf8"):
+        if not target.exists() or source.read_bytes() != target.read_bytes():
             print(target.relative_to(ROOT))
             if args.refresh:
                 target.write_bytes(source.read_bytes())
