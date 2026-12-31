@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Thread
 from urllib.parse import urlsplit
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 from side_panels import FixtureServer, QuietHandler
 
@@ -399,15 +400,56 @@ def check(page, url):
     assert viewport.evaluate("(el) => el.scrollTop") < stored_top
     expect_bottom()
 
-    open_job(41, 1)
-    viewport.evaluate("(el) => { el.scrollTop = el.scrollHeight; }")
+    # Reopen with a cold image above the restored anchor. Keep it out of layout
+    # until we can reproduce the extent change and append in one browser task.
+    threads[41][1] = message(2, "reloaded")
+    with page.expect_request("**/uploads/reloaded.svg"):
+        open_job(41, 1)
+    cold = viewport.locator('img[src="/uploads/reloaded.svg"]')
+    cold.evaluate("img => { img.style.display = 'none'; }")
     live = message(63, "while-pinned")
-    emit("message", {"job_id": 41, "message": live})
-    expect_bottom()
-    height_before_image = viewport.evaluate("(el) => el.scrollHeight")
-    release_image("while-pinned")
-    assert viewport.evaluate("(el) => el.scrollHeight") > height_before_image
-    expect_bottom()
+    trace = viewport.evaluate_handle("""el => {
+        const events = [];
+        function record(phase) {
+            events.push([phase, el.scrollTop, el.scrollHeight, el.clientHeight]);
+            if (events.length > 12) events.shift();
+        }
+        const onScroll = () => record('scroll');
+        el.addEventListener('scroll', onScroll);
+        record('reopened');
+        return {events, record, stop: () => el.removeEventListener('scroll', onScroll)};
+    }""")
+    try:
+        release_image("reloaded")
+        with page.expect_request("**/uploads/while-pinned.svg"):
+            grew = viewport.evaluate("""(el, [live, {record}]) => {
+                const before = el.scrollHeight;
+                el.querySelector('img[src="/uploads/reloaded.svg"]').style.display = '';
+                const grew = el.scrollHeight > before;
+                record('reflow');
+                // Jump sets follow intent even before ResizeObserver sees the new extent.
+                document.getElementById('job-scroll-anchor').click();
+                record('jump');
+                Hub.emit('job', {action: 'message', data: {job_id: 41, message: live}});
+                record('append 63');
+                return grew;
+            }""", [live, trace])
+        assert grew, "Cold image did not increase the thread height"
+        expect_bottom()
+        height_before_image = viewport.evaluate("(el) => el.scrollHeight")
+        release_image("while-pinned")
+        trace.evaluate("t => t.record('released 63')")
+        assert viewport.evaluate("(el) => el.scrollHeight") > height_before_image
+        expect_bottom()
+    except Exception as exc:
+        try:
+            events = trace.evaluate("t => { t.record('failure'); return t.events; }")
+            exc.add_note(f"Job 41 (event, top, height, client): {events}, held images: {list(held_images)}")
+        except PlaywrightError as diagnostic:
+            exc.add_note(f"Job 41 trace unavailable: {type(diagnostic).__name__}")
+        raise
+    trace.evaluate("t => t.stop()")
+    trace.dispose()
 
     threads[41].append(live)
     emit("update", {"id": 41, "title": "Long", "status": "archived"})
