@@ -212,6 +212,7 @@ DISTRIBUTION = (
     "patterns/qwen/idle.txt",
     "patterns/qwen/needs_input.txt",
     "patterns/qwen/working.txt",
+    "tools/constraints.txt",
     "tools/requirements.txt",
     "scripts/run.py",
     "static/screenshot.png",

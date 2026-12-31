@@ -3,6 +3,8 @@
 import unittest
 from pathlib import Path
 
+from tools import build_release
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -25,7 +27,16 @@ class LauncherConstraintsTests(unittest.TestCase):
                 ]
                 self.assertTrue(commands, "Missing runtime install command")
                 for args in commands:
+                    if path.parent == ROOT / "windows":
+                        self.check_release_inputs(args)
                     self.assertIn("-c", args)
                     self.assertEqual(args[args.index("-c") + 1], f"{prefix}constraints.txt")
         self.assertTrue((ROOT / "tools/constraints.txt").is_file())
         self.assertFalse((ROOT / "tests/constraints.txt").exists())
+
+    def check_release_inputs(self, args):
+        for index, arg in enumerate(args):
+            if arg in ("-r", "-c"):
+                target = args[index + 1]
+                self.assertTrue(target in build_release.DISTRIBUTION, f"Not shipped: {target}")
+                self.assertTrue((ROOT / target).is_file(), target)
