@@ -3,21 +3,22 @@
 import os
 import re
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from side_panels import FixtureServer, QuietHandler
 
 
-class FixtureServer(ThreadingHTTPServer):
-    # The page loads more than the default five queued connections on Windows.
-    request_queue_size = 64
+class ScrollServer(FixtureServer):
+    connections = 0
 
-
-class QuietHandler(SimpleHTTPRequestHandler):
-    def log_message(self, *_):
-        pass
+    def get_request(self):
+        # Count accepted sockets, not the number of requests on each one.
+        request = super().get_request()
+        self.connections += 1
+        return request
 
 
 def check(page, url):
@@ -25,6 +26,16 @@ def check(page, url):
     deletes = []
     page.add_init_script("window.__SESSION_TOKEN__ = 'fixture-token'")
 
+    def report_failure(request, reason):
+        if request.resource_type in {"script", "stylesheet"}:
+            print("Failed", request.resource_type, urlsplit(request.url).path, reason, flush=True)
+
+    def check_response(response):
+        if response.status >= 400:
+            report_failure(response.request, response.status)
+
+    page.on("requestfailed", lambda request: report_failure(request, request.failure))
+    page.on("response", check_response)
     page.on("pageerror", lambda error: errors.append(str(error)))
 
     def main_message(message_id, text="Main timeline message"):
@@ -84,7 +95,7 @@ def check(page, url):
         handleServerEvent({ type: 'settings', data: {} });
         handleServerEvent({ type: 'history', messages });
         handleServerEvent({ type: 'history_complete', has_more: {} });
-    }""", [main_message(i) for i in range(1000, 1080)])
+    }""", [main_message(i) for i in range(1000, 1056)])
     page.wait_for_function("!historyLoading")
     # Inbox restoration and opening Jobs each preserve scroll over multiple frames.
     # Let the first finish before the second captures the inline scroll behavior.
@@ -174,15 +185,24 @@ def check(page, url):
     page.evaluate("document.fonts.ready.then(() => true)")
     page.wait_for_function("document.getElementById('timeline').style.scrollBehavior === ''")
     main_jump = page.locator("#scroll-anchor")
+    late_history = [main_message(i) for i in range(1056, 1080)]
     for extra in (1, 0, -1):
-        # A pending bottom scroll can coalesce with this jump and keep follow mode on.
-        # Measure the strict cutoff after scroll and resize handlers have run.
-        actual = page.locator("#timeline").evaluate("""async (el, extra) => {
+        # Finish history and make the first jump in one task. The two scrolls
+        # coalesce, so the handler still remembers the earlier, lower scrollTop.
+        actual = page.locator("#timeline").evaluate("""async (el, [extra, late]) => {
+            if (late.length) {
+                const previous = el.scrollTop;
+                for (const message of late) window.appendMessage(message, {history: true});
+                window.scrollToBottom(true);
+                if (!window.autoScroll || el.scrollTop - previous <= el.clientHeight + 1) {
+                    throw new Error('Late history must advance the followed timeline by more than a page');
+                }
+            }
             window.keepTimelinePosition();
             el.scrollTo({ top: el.scrollHeight - 2 * el.clientHeight - extra, behavior: 'instant' });
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             return [el.scrollHeight - 2 * el.clientHeight - el.scrollTop, window.autoScroll];
-        }""", extra)
+        }""", [extra, late_history if extra == 1 else []])
         assert actual == [extra, False], actual
         if extra > 0:
             expect(main_jump).to_be_visible()
@@ -469,7 +489,7 @@ def check(page, url):
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    server = FixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
+    server = ScrollServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
@@ -483,6 +503,8 @@ def main():
     finally:
         server.shutdown()
         server.server_close()
+    # Allow twice Chromium's usual six connections for one loopback origin.
+    assert server.connections <= 12, f"Job scroll page opened {server.connections} TCP connections"
     print("PASS: Job jump control, unread and focus isolation, scroll restoration, late images, races and deletion")
 
 
