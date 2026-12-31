@@ -57,7 +57,17 @@ def verify(page, url, width, screenshots, before):
         page.wait_for_function("""() => Math.abs(document.querySelector('#timeline').getBoundingClientRect().right
             - document.querySelector('#jobs-panel').getBoundingClientRect().left) < 1""")
     page.evaluate("document.fonts.ready.then(() => true)")
-    timeline.evaluate("pane => pane.scrollTo({top: 0, behavior: 'instant'})")
+    # Capture native corrections between the gutter measurements and the burst.
+    trace = timeline.evaluate_handle("""pane => {
+        const events = [];
+        function onScroll(event) {
+            events.push([event.isTrusted ? 'native' : 'synthetic', pane.scrollTop, window.autoScroll]);
+            if (events.length > 12) events.shift();
+        }
+        pane.addEventListener('scroll', onScroll);
+        pane.scrollTo({top: 0, behavior: 'instant'});
+        return {events, onScroll};
+    }""")
 
     margins = []
     for msg_id in (1, 2):
@@ -108,15 +118,40 @@ def verify(page, url, width, screenshots, before):
                 assert strip_box["x"] >= content_box["x"] + content_box["width"]
 
     # Grow the timeline again before the bottom scroll event is delivered.
-    assert page.evaluate("""messages => {
+    messages = [message(i, f"Timeline filler {i}", **agent) for i in range(5, 20)]
+    failure = page.evaluate("""([messages, {events, onScroll}]) => {
         const pane = document.querySelector('#timeline');
+        const snapshot = () => ({
+            scrollTop: pane.scrollTop, scrollHeight: pane.scrollHeight,
+            clientHeight: pane.clientHeight, autoScroll: window.autoScroll,
+        });
+        const before = snapshot();
+        const late = messages.slice(-2);
         for (const msg of messages.slice(0, -2)) appendMessage(msg, {history: true});
+        events.push('append first batch');
         scrollToBottom(true);
-        for (const msg of messages.slice(-2)) appendMessage(msg, {history: true});
-        if (pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 60) return false;
-        pane.dispatchEvent(new Event('scroll'));
-        return window.autoScroll;
-    }""", [message(i, f"Timeline filler {i}", **agent) for i in range(5, 20)])
+        events.push('instant bottom');
+        const bottom = snapshot();
+        for (const msg of late) {
+            appendMessage(msg, {history: true});
+            events.push('append ' + msg.id);
+        }
+        const remaining = pane.scrollHeight - pane.clientHeight - pane.scrollTop;
+        if (remaining > 60) pane.dispatchEvent(new Event('scroll'));
+        pane.removeEventListener('scroll', onScroll);
+        if (remaining > 60 && window.autoScroll) return null;
+        const rows = late.map(({id}) => ({
+            id, rect: document.getElementById('message-' + id)?.getBoundingClientRect().toJSON(),
+        }));
+        return {reason: remaining <= 60 ? 'remaining <= 60' : 'autoScroll false after scroll',
+                remaining, before, bottom, after: snapshot(), rows, events};
+    }""", [messages, trace])
+    trace.dispose()
+    try:
+        assert failure is None
+    except AssertionError as exc:
+        exc.add_note(f"Timeline burst at {width}px: {failure}")
+        raise
     for msg_id in range(20, 55):
         send(socket, "message", data=message(msg_id, f"Timeline filler {msg_id}", **agent))
     expect(page.locator("#message-54")).to_be_attached()
