@@ -1,0 +1,280 @@
+"""Regression tests for Windows Job Object teardown in agent_pill_order.server()."""
+
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows server Job Object teardown")
+
+BROWSER_MODULE = Path(__file__).resolve().parent / "browser" / "agent_pill_order.py"
+
+
+def _load_agent_pill_order():
+    spec = importlib.util.spec_from_file_location("agent_pill_order_teardown_test", BROWSER_MODULE)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write_minimal_server(root: Path, extra_startup: str = "") -> None:
+    scripts = root / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    (scripts / "run.py").write_text(
+        f"""
+import argparse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--port", type=int, required=True)
+args, _ = parser.parse_known_args()
+
+{extra_startup}
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def log_message(self, format, *args):
+        pass
+
+HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+
+def test_server_teardown_drains_orphaned_node_compile_cache_writer(tmp_path):
+    """An orphaned descendant writing into TEMP/node-compile-cache must not survive server() teardown."""
+    agent_pill_order = _load_agent_pill_order()
+    fixture_root = tmp_path / "fixture"
+    meta_dir = tmp_path / "meta"
+    meta_dir.mkdir()
+    parent_done = meta_dir / "parent.done"
+    writer_ready = meta_dir / "writer.ready"
+    writer_pid_file = meta_dir / "writer.pid"
+
+    node_exe = shutil.which("node")
+    if node_exe:
+        writer_script = meta_dir / "writer.js"
+        writer_script.write_text(
+            f"""
+const fs = require("fs");
+const path = require("path");
+const cacheDir = path.join(process.env.TEMP, "node-compile-cache", "v26-repro");
+fs.mkdirSync(cacheDir, {{ recursive: true }});
+fs.writeFileSync({str(writer_pid_file)!r}, String(process.pid), "utf8");
+fs.writeFileSync(path.join(cacheDir, "seed.cache"), "x");
+fs.writeFileSync({str(writer_ready)!r}, "ready", "utf8");
+let i = 0;
+setInterval(() => {{
+  fs.mkdirSync(cacheDir, {{ recursive: true }});
+  fs.writeFileSync(path.join(cacheDir, `entry-${{i++}}.cache`), "x".repeat(128));
+}}, 1);
+""".lstrip(),
+            encoding="utf-8",
+        )
+        writer_cmd = [node_exe, str(writer_script)]
+    else:
+        writer_script = meta_dir / "writer.py"
+        writer_script.write_text(
+            f"""
+import os, pathlib, time
+cache_dir = pathlib.Path(os.environ["TEMP"]) / "node-compile-cache" / "v26-repro"
+cache_dir.mkdir(parents=True, exist_ok=True)
+pathlib.Path({str(writer_pid_file)!r}).write_text(str(os.getpid()), encoding="utf-8")
+(cache_dir / "seed.cache").write_bytes(b"x")
+pathlib.Path({str(writer_ready)!r}).write_text("ready", encoding="utf-8")
+i = 0
+while True:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / f"entry-{{i}}.cache").write_bytes(b"x" * 128)
+    i += 1
+    time.sleep(0.001)
+""".lstrip(),
+            encoding="utf-8",
+        )
+        writer_cmd = [sys.executable, str(writer_script)]
+
+    intermediate = meta_dir / "intermediate.py"
+    intermediate.write_text(
+        f"""
+import pathlib, subprocess
+subprocess.Popen(
+    {writer_cmd!r},
+    stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+    creationflags=subprocess.CREATE_NO_WINDOW,
+)
+pathlib.Path({str(parent_done)!r}).write_text("done", encoding="utf-8")
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    _write_minimal_server(
+        fixture_root,
+        extra_startup=(
+            "import subprocess, sys\n"
+            f"subprocess.run([sys.executable, {str(intermediate)!r}], check=True, "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, "
+            "creationflags=subprocess.CREATE_NO_WINDOW)\n"
+        ),
+    )
+
+    import _winapi
+
+    writer_pid = None
+    writer_handle = None
+    try:
+        with (
+            tempfile.TemporaryDirectory(prefix="wrapper-startup-role-", dir=tmp_path) as temporary,
+            patch.dict(os.environ, {"TEMP": temporary, "TMP": temporary, "TMPDIR": temporary}),
+        ):
+            directory = Path(temporary) / "role-check"
+            directory.mkdir()
+            with agent_pill_order.server(directory, agent_pill_order.free_ports(), root=fixture_root):
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline and not (parent_done.exists() and writer_ready.exists()):
+                    time.sleep(0.02)
+                assert parent_done.exists(), "Intermediate parent did not exit"
+                assert writer_ready.exists(), "Orphaned writer did not start writing into node-compile-cache"
+                writer_pid = int(writer_pid_file.read_text(encoding="utf-8").strip())
+                writer_handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, writer_pid)
+                assert _winapi.WaitForSingleObject(writer_handle, 0) != _winapi.WAIT_OBJECT_0, (
+                    "Orphaned writer was not alive before teardown"
+                )
+
+        assert writer_handle is not None
+        assert _winapi.WaitForSingleObject(writer_handle, 0) == _winapi.WAIT_OBJECT_0, (
+            f"Orphaned writer PID {writer_pid} survived server() teardown"
+        )
+    finally:
+        if writer_handle is not None:
+            still_alive = _winapi.WaitForSingleObject(writer_handle, 0) != _winapi.WAIT_OBJECT_0
+            _winapi.CloseHandle(writer_handle)
+            if still_alive and writer_pid is not None:
+                subprocess.run(
+                    ["taskkill", "/PID", str(writer_pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    check=False,
+                )
+
+
+def test_server_teardown_preserves_primary_exception_when_teardown_fails(tmp_path):
+    """A teardown timeout must attach as a note instead of replacing the body's exception."""
+    agent_pill_order = _load_agent_pill_order()
+    fixture_root = tmp_path / "fixture"
+    _write_minimal_server(fixture_root)
+    directory = tmp_path / "work"
+    directory.mkdir()
+
+    real_terminate = agent_pill_order._WindowsServerJob.terminate_and_wait
+    created_jobs = []
+    real_init = agent_pill_order._WindowsServerJob.__init__
+
+    def track_init(self):
+        real_init(self)
+        created_jobs.append(self)
+
+    def failing_terminate(self, timeout=8):
+        real_terminate(self, timeout=timeout)
+        raise TimeoutError("Server job processes still active after teardown: 4242 (node.exe)")
+
+    with (
+        patch.object(agent_pill_order._WindowsServerJob, "__init__", track_init),
+        patch.object(agent_pill_order._WindowsServerJob, "terminate_and_wait", failing_terminate),
+        pytest.raises(RuntimeError, match="primary body failure") as exc_info,
+        agent_pill_order.server(directory, agent_pill_order.free_ports(), root=fixture_root),
+    ):
+        raise RuntimeError("primary body failure")
+
+    notes = "\n".join(getattr(exc_info.value, "__notes__", ()))
+    assert "4242 (node.exe)" in notes, notes
+    assert len(created_jobs) == 1
+    assert created_jobs[0].job is None and created_jobs[0].port is None
+
+
+def test_server_teardown_raises_timeout_with_pid_and_name_on_clean_body(tmp_path):
+    """On a clean body, a teardown timeout raises with remaining PIDs and process names only."""
+    agent_pill_order = _load_agent_pill_order()
+    fixture_root = tmp_path / "fixture"
+    _write_minimal_server(fixture_root)
+    directory = tmp_path / "work"
+    directory.mkdir()
+
+    real_terminate = agent_pill_order._WindowsServerJob.terminate_and_wait
+    created_jobs = []
+    real_init = agent_pill_order._WindowsServerJob.__init__
+
+    def track_init(self):
+        real_init(self)
+        created_jobs.append(self)
+
+    def timeout_after_real_cleanup(self, timeout=8):
+        # Capture the real _timeout_message format while the server is still active, then clean up.
+        message = self._timeout_message()
+        real_terminate(self, timeout=timeout)
+        raise TimeoutError(message)
+
+    with (
+        patch.object(agent_pill_order._WindowsServerJob, "__init__", track_init),
+        patch.object(agent_pill_order._WindowsServerJob, "terminate_and_wait", timeout_after_real_cleanup),
+        pytest.raises(TimeoutError, match=r"Server job processes still active after teardown: \d+ \(python\.exe\)") as exc_info,
+        agent_pill_order.server(directory, agent_pill_order.free_ports(), root=fixture_root),
+    ):
+        pass
+
+    # Verify names-only output (no command-line flags or script paths).
+    assert "scripts/run.py" not in str(exc_info.value)
+    assert "--port" not in str(exc_info.value)
+    assert len(created_jobs) == 1
+    assert created_jobs[0].job is None and created_jobs[0].port is None
+
+
+def test_server_assign_failure_terminates_without_resuming(tmp_path):
+    """If AssignProcessToJobObject fails, never resume the process and close all handles."""
+    agent_pill_order = _load_agent_pill_order()
+    fixture_root = tmp_path / "fixture"
+    _write_minimal_server(fixture_root)
+    directory = tmp_path / "work"
+    directory.mkdir()
+
+    created_jobs = []
+    resumed_calls = []
+    real_init = agent_pill_order._WindowsServerJob.__init__
+
+    def track_init(self):
+        real_init(self)
+
+        def fail_assign(_job, _proc):
+            self._ctypes.set_last_error(5)  # ERROR_ACCESS_DENIED
+            return 0
+
+        self._k32.AssignProcessToJobObject = fail_assign
+        created_jobs.append(self)
+
+    with (
+        patch.object(agent_pill_order._WindowsServerJob, "__init__", track_init),
+        patch.object(agent_pill_order._WindowsServerJob, "_resume_threads", side_effect=lambda *a: resumed_calls.append(a)),
+        pytest.raises(PermissionError),
+        agent_pill_order.server(directory, agent_pill_order.free_ports(), root=fixture_root),
+    ):
+        pass
+
+    assert resumed_calls == []
+    assert len(created_jobs) == 1
+    assert created_jobs[0].job is None and created_jobs[0].port is None
+

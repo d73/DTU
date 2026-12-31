@@ -16,9 +16,368 @@ from threading import Thread
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from playwright.sync_api import expect, sync_playwright
+try:
+    from playwright.sync_api import expect, sync_playwright
+except ModuleNotFoundError:  # Allow server() teardown unit tests without Playwright.
+    expect = sync_playwright = None
 
 ROOT = Path(__file__).resolve().parents[2]
+
+_CREATE_SUSPENDED = 0x00000004
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+_JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
+_JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
+_JOB_OBJECT_ASSOCIATE_COMPLETION_PORT_INFORMATION = 7
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO = 4
+_JOB_OBJECT_MSG_NEW_PROCESS = 6
+_TH32CS_SNAPPROCESS = 0x00000002
+_TH32CS_SNAPTHREAD = 0x00000004
+_THREAD_SUSPEND_RESUME = 0x0002
+_ERROR_MORE_DATA = 234
+_ERROR_WAIT_TIMEOUT = 258
+_MAX_PATH = 260
+
+
+def _win32_job_api():
+    import ctypes
+    from ctypes import wintypes as wt
+
+    class _IO_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("ReadOperationCount", ctypes.c_ulonglong),
+            ("WriteOperationCount", ctypes.c_ulonglong),
+            ("OtherOperationCount", ctypes.c_ulonglong),
+            ("ReadTransferCount", ctypes.c_ulonglong),
+            ("WriteTransferCount", ctypes.c_ulonglong),
+            ("OtherTransferCount", ctypes.c_ulonglong),
+        ]
+
+    class _JOBOBJECT_BASIC_ACCOUNTING_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("TotalUserTime", wt.LARGE_INTEGER),
+            ("TotalKernelTime", wt.LARGE_INTEGER),
+            ("ThisPeriodTotalUserTime", wt.LARGE_INTEGER),
+            ("ThisPeriodTotalKernelTime", wt.LARGE_INTEGER),
+            ("TotalPageFaultCount", wt.DWORD),
+            ("TotalProcesses", wt.DWORD),
+            ("ActiveProcesses", wt.DWORD),
+            ("TotalTerminatedProcesses", wt.DWORD),
+        ]
+
+    class _JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", wt.LARGE_INTEGER),
+            ("PerJobUserTimeLimit", wt.LARGE_INTEGER),
+            ("LimitFlags", wt.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wt.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wt.DWORD),
+            ("SchedulingClass", wt.DWORD),
+        ]
+
+    class _JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _JOBOBJECT_BASIC_LIMIT_INFORMATION),
+            ("IoInfo", _IO_COUNTERS),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    class _JOBOBJECT_ASSOCIATE_COMPLETION_PORT(ctypes.Structure):
+        _fields_ = [
+            ("CompletionKey", ctypes.c_void_p),
+            ("CompletionPort", wt.HANDLE),
+        ]
+
+    class _THREADENTRY32(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wt.DWORD),
+            ("cntUsage", wt.DWORD),
+            ("th32ThreadID", wt.DWORD),
+            ("th32OwnerProcessID", wt.DWORD),
+            ("tpBasePri", wt.LONG),
+            ("tpDeltaPri", wt.LONG),
+            ("dwFlags", wt.DWORD),
+        ]
+
+    class _PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wt.DWORD),
+            ("cntUsage", wt.DWORD),
+            ("th32ProcessID", wt.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wt.DWORD),
+            ("cntThreads", wt.DWORD),
+            ("th32ParentProcessID", wt.DWORD),
+            ("pcPriClassBase", wt.LONG),
+            ("dwFlags", wt.DWORD),
+            ("szExeFile", ctypes.c_wchar * _MAX_PATH),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.argtypes = [wt.LPVOID, wt.LPCWSTR]
+    kernel32.CreateJobObjectW.restype = wt.HANDLE
+    kernel32.SetInformationJobObject.argtypes = [wt.HANDLE, ctypes.c_int, wt.LPVOID, wt.DWORD]
+    kernel32.SetInformationJobObject.restype = wt.BOOL
+    kernel32.QueryInformationJobObject.argtypes = [wt.HANDLE, ctypes.c_int, wt.LPVOID, wt.DWORD, ctypes.POINTER(wt.DWORD)]
+    kernel32.QueryInformationJobObject.restype = wt.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wt.HANDLE, wt.HANDLE]
+    kernel32.AssignProcessToJobObject.restype = wt.BOOL
+    kernel32.TerminateJobObject.argtypes = [wt.HANDLE, wt.UINT]
+    kernel32.TerminateJobObject.restype = wt.BOOL
+    kernel32.CreateIoCompletionPort.argtypes = [wt.HANDLE, wt.HANDLE, ctypes.c_void_p, wt.DWORD]
+    kernel32.CreateIoCompletionPort.restype = wt.HANDLE
+    kernel32.GetQueuedCompletionStatus.argtypes = [
+        wt.HANDLE, ctypes.POINTER(wt.DWORD), ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p), wt.DWORD,
+    ]
+    kernel32.GetQueuedCompletionStatus.restype = wt.BOOL
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    kernel32.Thread32First.argtypes = [wt.HANDLE, ctypes.POINTER(_THREADENTRY32)]
+    kernel32.Thread32First.restype = wt.BOOL
+    kernel32.Thread32Next.argtypes = [wt.HANDLE, ctypes.POINTER(_THREADENTRY32)]
+    kernel32.Thread32Next.restype = wt.BOOL
+    kernel32.OpenThread.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+    kernel32.OpenThread.restype = wt.HANDLE
+    kernel32.ResumeThread.argtypes = [wt.HANDLE]
+    kernel32.ResumeThread.restype = wt.DWORD
+    kernel32.Process32FirstW.argtypes = [wt.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+    kernel32.Process32FirstW.restype = wt.BOOL
+    kernel32.Process32NextW.argtypes = [wt.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+    kernel32.Process32NextW.restype = wt.BOOL
+    return (
+        ctypes,
+        wt,
+        kernel32,
+        _JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        _JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        _JOBOBJECT_ASSOCIATE_COMPLETION_PORT,
+        _THREADENTRY32,
+        _PROCESSENTRY32W,
+    )
+
+
+class _WindowsServerJob:
+    """Contain a Windows server process tree in a private job and wait via IOCP."""
+
+    def __init__(self):
+        import _winapi
+
+        (
+            self._ctypes,
+            self._wt,
+            self._k32,
+            self._basic_accounting_cls,
+            extended_limit_cls,
+            assoc_port_cls,
+            self._thread_entry_cls,
+            self._process_entry_cls,
+        ) = _win32_job_api()
+        self._winapi = _winapi
+        self.job = None
+        self.port = None
+        self._invalid_handle = self._ctypes.c_void_p(-1).value
+        try:
+            job = self._k32.CreateJobObjectW(None, None)
+            if not job:
+                raise self._ctypes.WinError(self._ctypes.get_last_error())
+            self.job = job
+            limits = extended_limit_cls()
+            # Keep nested jobs strict (no breakaway) so every orphaned descendant stays contained.
+            limits.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not self._k32.SetInformationJobObject(
+                self.job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, self._ctypes.byref(limits), self._ctypes.sizeof(limits),
+            ):
+                raise self._ctypes.WinError(self._ctypes.get_last_error())
+            port = self._k32.CreateIoCompletionPort(self._wt.HANDLE(-1), None, 0, 1)
+            if not port:
+                raise self._ctypes.WinError(self._ctypes.get_last_error())
+            self.port = port
+            assoc = assoc_port_cls(CompletionKey=1, CompletionPort=self.port)
+            if not self._k32.SetInformationJobObject(
+                self.job, _JOB_OBJECT_ASSOCIATE_COMPLETION_PORT_INFORMATION,
+                self._ctypes.byref(assoc), self._ctypes.sizeof(assoc),
+            ):
+                raise self._ctypes.WinError(self._ctypes.get_last_error())
+        except BaseException:
+            self.close()
+            raise
+
+    def assign_and_resume(self, process):
+        if not self._k32.AssignProcessToJobObject(self.job, int(process._handle)):
+            raise self._ctypes.WinError(self._ctypes.get_last_error())
+        self._resume_threads(process.pid)
+
+    def _resume_threads(self, pid):
+        snap = self._k32.CreateToolhelp32Snapshot(_TH32CS_SNAPTHREAD, 0)
+        if snap == self._invalid_handle:
+            raise self._ctypes.WinError(self._ctypes.get_last_error())
+        resumed = 0
+        try:
+            entry = self._thread_entry_cls()
+            entry.dwSize = self._ctypes.sizeof(entry)
+            if not self._k32.Thread32First(snap, self._ctypes.byref(entry)):
+                raise self._ctypes.WinError(self._ctypes.get_last_error())
+            while True:
+                if entry.th32OwnerProcessID == pid:
+                    thread = self._k32.OpenThread(_THREAD_SUSPEND_RESUME, False, entry.th32ThreadID)
+                    if not thread:
+                        raise self._ctypes.WinError(self._ctypes.get_last_error())
+                    try:
+                        if self._k32.ResumeThread(thread) == 0xFFFFFFFF:
+                            raise self._ctypes.WinError(self._ctypes.get_last_error())
+                        resumed += 1
+                    finally:
+                        self._winapi.CloseHandle(thread)
+                if not self._k32.Thread32Next(snap, self._ctypes.byref(entry)):
+                    break
+        finally:
+            self._winapi.CloseHandle(snap)
+        if resumed == 0:
+            raise RuntimeError(f"No suspended thread found for server PID {pid}")
+
+    def active_processes(self):
+        info = self._basic_accounting_cls()
+        if not self._k32.QueryInformationJobObject(
+            self.job, _JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION,
+            self._ctypes.byref(info), self._ctypes.sizeof(info), None,
+        ):
+            raise self._ctypes.WinError(self._ctypes.get_last_error())
+        return int(info.ActiveProcesses)
+
+    def _process_ids(self):
+        capacity = 64
+        while True:
+            class _ProcessIdList(self._ctypes.Structure):
+                _fields_ = (
+                    ("NumberOfAssignedProcesses", self._wt.DWORD),
+                    ("NumberOfProcessIdsInList", self._wt.DWORD),
+                    ("ProcessIdList", self._ctypes.c_size_t * capacity),
+                )
+
+            buf = _ProcessIdList()
+            ok = self._k32.QueryInformationJobObject(
+                self.job, _JOB_OBJECT_BASIC_PROCESS_ID_LIST,
+                self._ctypes.byref(buf), self._ctypes.sizeof(buf), None,
+            )
+            if ok:
+                return [int(buf.ProcessIdList[i]) for i in range(buf.NumberOfProcessIdsInList)]
+            err = self._ctypes.get_last_error()
+            if err == _ERROR_MORE_DATA and capacity < 65536:
+                capacity = max(capacity * 2, int(buf.NumberOfAssignedProcesses))
+                continue
+            raise self._ctypes.WinError(err)
+
+    def _process_names(self):
+        snap = self._k32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        if snap == self._invalid_handle:
+            return {}
+        names = {}
+        try:
+            entry = self._process_entry_cls()
+            entry.dwSize = self._ctypes.sizeof(entry)
+            if self._k32.Process32FirstW(snap, self._ctypes.byref(entry)):
+                while True:
+                    names[int(entry.th32ProcessID)] = entry.szExeFile
+                    if not self._k32.Process32NextW(snap, self._ctypes.byref(entry)):
+                        break
+        finally:
+            self._winapi.CloseHandle(snap)
+        return names
+
+    def _pin_process(self, stack, handles, pid):
+        if pid in handles or pid <= 0:
+            return
+        try:
+            handle = self._winapi.OpenProcess(self._winapi.SYNCHRONIZE, False, pid)
+        except OSError as error:
+            if error.winerror == 87:  # ERROR_INVALID_PARAMETER: PID already exited
+                return
+            raise
+        stack.callback(self._winapi.CloseHandle, handle)
+        handles[pid] = handle
+
+    def _timeout_message(self, pids=None):
+        pids = self._process_ids() if pids is None else list(pids)
+        if pids:
+            names = self._process_names()
+            summary = ", ".join(f"{pid} ({names.get(pid, 'unknown')})" for pid in pids)
+            return f"Server job processes still active after teardown: {summary}"
+        return f"Server job still reports {self.active_processes()} active processes after teardown"
+
+    def terminate_and_wait(self, timeout=8):
+        deadline = time.monotonic() + timeout
+        with ExitStack() as stack:
+            handles = {}
+            # Pin every process before TerminateJobObject: on Windows, TerminateJobObject
+            # can drop ActiveProcesses to 0 before terminated processes finish kernel
+            # teardown and release open file/directory handles.
+            for pid in self._process_ids():
+                self._pin_process(stack, handles, pid)
+            if not self._k32.TerminateJobObject(self.job, 1):
+                raise self._ctypes.WinError(self._ctypes.get_last_error())
+            for pid in self._process_ids():
+                self._pin_process(stack, handles, pid)
+
+            msg_id = self._wt.DWORD()
+            key = self._ctypes.c_void_p()
+            overlapped = self._ctypes.c_void_p()
+            while self.active_processes() > 0:
+                remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
+                if remaining_ms == 0:
+                    raise TimeoutError(self._timeout_message())
+                ok = self._k32.GetQueuedCompletionStatus(
+                    self.port, self._ctypes.byref(msg_id), self._ctypes.byref(key),
+                    self._ctypes.byref(overlapped), remaining_ms,
+                )
+                if not ok:
+                    err = self._ctypes.get_last_error()
+                    if err == _ERROR_WAIT_TIMEOUT:
+                        if self.active_processes() == 0:
+                            break
+                        raise TimeoutError(self._timeout_message())
+                    raise self._ctypes.WinError(err)
+                if msg_id.value == _JOB_OBJECT_MSG_NEW_PROCESS and overlapped.value:
+                    self._pin_process(stack, handles, int(overlapped.value))
+                elif msg_id.value == _JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO and self.active_processes() == 0:
+                    break
+
+            # Drain any already-queued NEW_PROCESS notices without blocking so late
+            # spawns right before TerminateJobObject are waited on too.
+            while self._k32.GetQueuedCompletionStatus(
+                self.port, self._ctypes.byref(msg_id), self._ctypes.byref(key),
+                self._ctypes.byref(overlapped), 0,
+            ):
+                if msg_id.value == _JOB_OBJECT_MSG_NEW_PROCESS and overlapped.value:
+                    self._pin_process(stack, handles, int(overlapped.value))
+            err = self._ctypes.get_last_error()
+            if err != _ERROR_WAIT_TIMEOUT:
+                raise self._ctypes.WinError(err)
+
+            for handle in handles.values():
+                remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
+                self._winapi.WaitForSingleObject(handle, remaining_ms)
+            alive = [
+                pid for pid, handle in handles.items()
+                if self._winapi.WaitForSingleObject(handle, 0) != self._winapi.WAIT_OBJECT_0
+            ]
+            if alive:
+                raise TimeoutError(self._timeout_message(alive))
+
+    def close(self):
+        port, self.port = self.port, None
+        job, self.job = self.job, None
+        try:
+            if port is not None:
+                self._winapi.CloseHandle(port)
+        finally:
+            if job is not None:
+                self._winapi.CloseHandle(job)
 
 
 def free_ports():
@@ -34,54 +393,92 @@ def server(directory, ports, *, root=None, access_log=None):
     root = ROOT if root is None else root
     web, http = ports
     url = f"http://127.0.0.1:{web}"
-    # A Windows venv launches a child interpreter. Drain its output to EOF
-    # before removing the fixture, even if the launcher exits first.
+    # A Windows venv launches a child interpreter, and the server can spawn
+    # descendants that outlive their immediate parent. Drain both the job and
+    # stdout to EOF before removing the fixture.
     output = deque(maxlen=200)
     env = None if access_log is None else {**os.environ, "AICHAT_LOG_LEVEL": "info"}
-    with subprocess.Popen([
-        sys.executable, str(root / "scripts/run.py"), "--port", str(web),
-        "--mcp-http-port", str(http),
-        "--data-dir", str(directory / "data"), "--upload-dir", str(directory / "uploads"),
-    ], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
-        def drain():
-            for line in process.stdout:
-                output.append(line)
-                if access_log is not None:
-                    match = re.search(r'"GET (/static/[^? ]+\.js)(?:\?[^ ]*)? HTTP/[^"]+" (\d{3})', line)
-                    if match:
-                        access_log.append(match.groups())
-
-        reader = Thread(target=drain, daemon=True)
-        reader.start()
-        try:
-            deadline = time.monotonic() + 15
-            while time.monotonic() < deadline and process.poll() is None:
+    job = _WindowsServerJob() if os.name == "nt" else None
+    creationflags = (subprocess.CREATE_NO_WINDOW | _CREATE_SUSPENDED) if job is not None else 0
+    try:
+        with subprocess.Popen([
+            sys.executable, str(root / "scripts/run.py"), "--port", str(web),
+            "--mcp-http-port", str(http),
+            "--data-dir", str(directory / "data"), "--upload-dir", str(directory / "uploads"),
+        ], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                encoding="utf-8", errors="replace", creationflags=creationflags) as process:
+            if job is not None:
                 try:
-                    with urlopen(url, timeout=1):
-                        break
-                except (URLError, TimeoutError):
-                    time.sleep(0.1)
-            else:
-                raise RuntimeError("Server startup failed: " + "".join(tuple(output)))
-            yield url
-        finally:
-            if process.poll() is None:
-                if os.name == "nt":
-                    # The venv launcher owns a child interpreter on Windows.
-                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   creationflags=subprocess.CREATE_NO_WINDOW, check=False)
-                else:
-                    process.terminate()
+                    job.assign_and_resume(process)
+                except BaseException as exc:
+                    process.kill()
+                    try:
+                        job.terminate_and_wait(timeout=8)
+                    except OSError as cleanup_exc:
+                        exc.add_note(f"Server job cleanup after launch failure: {cleanup_exc}")
+                    raise
+
+            def drain():
+                for line in process.stdout:
+                    output.append(line)
+                    if access_log is not None:
+                        match = re.search(r'"GET (/static/[^? ]+\.js)(?:\?[^ ]*)? HTTP/[^"]+" (\d{3})', line)
+                        if match:
+                            access_log.append(match.groups())
+
+            reader = Thread(target=drain, daemon=True)
+            reader.start()
+            primary_error = None
             try:
-                process.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=8)
-            reader.join(timeout=8)
-            if reader.is_alive():
-                raise RuntimeError("Server output stream remained open after shutdown")
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline and process.poll() is None:
+                    try:
+                        with urlopen(url, timeout=1):
+                            break
+                    except (URLError, TimeoutError):
+                        time.sleep(0.1)
+                else:
+                    raise RuntimeError("Server startup failed: " + "".join(tuple(output)))
+                yield url
+            except BaseException as exc:
+                primary_error = exc
+                raise
+            finally:
+                teardown_deadline = time.monotonic() + 8
+                teardown_errors = []
+                try:
+                    if job is not None:
+                        job.terminate_and_wait(timeout=max(0.0, teardown_deadline - time.monotonic()))
+                    elif process.poll() is None:
+                        process.terminate()
+                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                    teardown_errors.append(exc)
+                try:
+                    try:
+                        process.wait(timeout=max(0.0, teardown_deadline - time.monotonic()))
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=1)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                    teardown_errors.append(exc)
+                try:
+                    reader.join(timeout=max(0.0, teardown_deadline - time.monotonic()))
+                    if reader.is_alive():
+                        raise RuntimeError("Server output stream remained open after shutdown")
+                except (OSError, RuntimeError) as exc:
+                    teardown_errors.append(exc)
+                if teardown_errors:
+                    if primary_error is not None:
+                        for exc in teardown_errors:
+                            primary_error.add_note(f"Server teardown failed: {exc}")
+                    else:
+                        first, *rest = teardown_errors
+                        for extra in rest:
+                            first.add_note(f"Additional server teardown failure: {extra}")
+                        raise first
+    finally:
+        if job is not None:
+            job.close()
 
 
 def post(url, route, payload, headers=None):
