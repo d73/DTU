@@ -308,7 +308,8 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
 
 
 if __name__ == "__main__":
-    suite = unittest.TestSuite([BrowserPortRestart("test_unconfirmed_restart"),
+    suite = unittest.TestSuite([BrowserPortRestart("test_claims_survive_stop_and_staged_switch"),
+                                BrowserPortRestart("test_unconfirmed_restart"),
                                 BrowserPortRestart("test_server_controls"),
                                 BrowserPortRestart("test_rollback_notifies_surviving_listener"),
                                 BrowserPortRestart("test_rollback_refreshes_early_tabs"),

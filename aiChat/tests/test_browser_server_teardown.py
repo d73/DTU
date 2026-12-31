@@ -86,6 +86,54 @@ with socket.socket() as probe:
         assert restarted == origin
 
 
+def test_fixture_pairs_exclude_runner_port():
+    fixture = _load_agent_pill_order()
+    candidates = fixture.windows_ports.CANDIDATES
+    assert 49903 not in candidates and 49902 not in candidates
+
+
+def test_missing_pywin32_has_install_hint():
+    result = subprocess.run(
+        [sys.executable, "-E", "-S", "-c", "from _support import ports"],
+        cwd=BROWSER_MODULE.parent, check=False, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    assert result.returncode != 0
+    assert "pywin32" in result.stderr and "pip install" in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_restart_reports_outside_binder(tmp_path, index):
+    fixture = _load_agent_pill_order()
+    root = tmp_path / "fixture"
+    _write_minimal_server(root)
+    pair = fixture.free_ports()
+    with fixture.server(tmp_path, pair, root=root):
+        pass
+    port = pair[index]
+    # A non-cooperating child can still bind even while the fixture holds a mutex.
+    script = """
+import os, socket, sys
+with socket.socket() as listener:
+    listener.bind(("127.0.0.1", int(sys.argv[1])))
+    listener.listen()
+    print(os.getpid(), flush=True)
+    sys.stdin.read()
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", script, str(port)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        creationflags=subprocess.CREATE_NO_WINDOW, text=True,
+    ) as child:
+        try:
+            pid = int(child.stdout.readline())
+            with (
+                pytest.raises(RuntimeError, match=rf"port {port} taken by PID {pid} \(python\.exe\)"),
+                fixture.server(tmp_path, pair, root=root),
+            ):
+                pytest.fail("Dispatched onto a port owned by another process")
+        finally:
+            child.communicate(timeout=5)
+
+
 def test_server_and_launchers_share_cross_process_claims():
     fixture = _load_agent_pill_order()
     server_pair = fixture.free_ports()

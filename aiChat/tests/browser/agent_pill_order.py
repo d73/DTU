@@ -439,6 +439,8 @@ def server(directory, ports, *, root=None, access_log=None):
         if not windows_ports.available(web, http):
             _claims.pop(web).Close()
             _reserve(ports)
+    elif os.name == "nt" and not windows_ports.available(*ports):
+        raise RuntimeError(f"Cannot restart on {ports}: {windows_ports.owner_report(*ports)}")
     web, http = ports
     url = f"http://127.0.0.1:{web}"
     # A Windows venv launches a child interpreter, and the server can spawn
@@ -487,8 +489,16 @@ def server(directory, ports, *, root=None, access_log=None):
                         time.sleep(0.1)
                 else:
                     raise RuntimeError("Server startup failed: " + "".join(tuple(output)))
+                if job is not None:
+                    # A foreign HTTP listener can answer the readiness request in the bind gap.
+                    members = job._process_ids()
+                    for port, pid in windows_ports.owners(web, http):
+                        if pid not in members:
+                            raise RuntimeError(f"Outside listener on port {port} (PID {pid})")
                 yield url
             except BaseException as exc:
+                if job is not None:
+                    exc.add_note(windows_ports.owner_report(web, http))
                 primary_error = exc
                 raise
             finally:

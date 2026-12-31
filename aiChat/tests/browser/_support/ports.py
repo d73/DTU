@@ -1,6 +1,7 @@
 """Windows TCP pair claims shared by the launch and server test fixtures."""
 
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -10,10 +11,7 @@ import uuid
 from contextlib import contextmanager
 from functools import cache
 
-import win32api
-import win32event
-import win32job
-import winerror
+from .windows import win32api, win32event, win32job, win32process, winerror
 
 HIDDEN = subprocess.CREATE_NO_WINDOW
 CANDIDATES = range(20000, 49000, 2)
@@ -90,6 +88,49 @@ def claim_pair(web):
         handle.Close()
         return None
     return handle
+
+
+def _process_name(pid):
+    try:
+        handle = win32api.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        try:
+            return os.path.basename(win32process.GetModuleFileNameEx(handle, 0))
+        finally:
+            handle.Close()
+    except win32api.error:
+        return "unknown or exited"
+
+
+def owners(*ports, all_states=False):
+    # -q includes sockets that have bound but have not started listening.
+    table = subprocess.check_output(["netstat.exe", "-anoq", "-p", "tcp"], creationflags=HIDDEN, timeout=5)
+    for line in table.splitlines():
+        fields = line.split()
+        if len(fields) < 5 or fields[0] != b"TCP":
+            continue
+        host, number = fields[1].rsplit(b":", 1)
+        if not all_states and (fields[2] != b"0.0.0.0:0" or host not in (b"127.0.0.1", b"0.0.0.0")):
+            continue
+        port = int(number)
+        if port in ports:
+            yield port, int(fields[-1])
+
+
+def owner_report(*ports, all_states=False):
+    try:
+        return ", ".join(f"port {port} taken by PID {pid} ({_process_name(pid)})"
+                         for port, pid in owners(*ports, all_states=all_states)) or "no TCP owner observed"
+    except Exception as exc:  # noqa: BLE001 - diagnostics must preserve the original failure
+        return f"listener lookup failed ({type(exc).__name__})"
+
+
+@contextmanager
+def observe_ports(*ports):
+    try:
+        yield
+    except Exception as exc:
+        exc.add_note(f"Fixture ports {ports}: {owner_report(*ports)}")
+        raise
 
 
 def available(web, mcp):

@@ -12,11 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-import win32api
-import win32event
-import win32job
-import win32process
 import windows_fast_launch as common
+from _support.windows import win32api, win32event, win32job, win32process
 from playwright.sync_api import sync_playwright
 
 HIDDEN = subprocess.CREATE_NO_WINDOW
@@ -104,7 +101,7 @@ class InteractiveLaunch:
 
 
 class DirectFixture(common.LaunchFixture):
-    candidates = range(20002, 49000, 4)
+    candidates = common.CANDIDATES[1::2]
 
     def __init__(self, scratch, name, **kwargs):
         super().__init__(scratch, name, **kwargs)

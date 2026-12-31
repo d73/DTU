@@ -14,11 +14,17 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-import win32api
-import win32event
-import winerror
 from _support import usage
-from _support.ports import available, claim_pair, cleanup, dynamic_ports, free_ports
+from _support.ports import (
+    CANDIDATES,
+    available,
+    claim_pair,
+    cleanup,
+    dynamic_ports,
+    free_ports,
+    owner_report,
+)
+from _support.windows import win32api, win32event, winerror
 from playwright.sync_api import expect, sync_playwright
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -57,7 +63,7 @@ def wait_for(predicate, description, timeout=STARTUP_TIMEOUT):
 
 class LaunchFixture:
     # Two disjoint pairs per block of four. DirectFixture takes the second.
-    candidates = range(20000, 49000, 4)
+    candidates = CANDIDATES[::2]
 
     def __init__(self, scratch, name, *, fail=False):
         self.root = scratch / name
@@ -156,23 +162,7 @@ class LaunchFixture:
         try:
             yield
         except Exception as error:
-            note = f"{self.phase} web={self.web} mcp={self.mcp}"
-            try:
-                table = subprocess.check_output(
-                    ["netstat.exe", "-ano", "-p", "tcp"], creationflags=HIDDEN, timeout=5,
-                )
-                listeners = []
-                for line in table.splitlines():
-                    fields = line.split()
-                    if len(fields) < 5 or fields[2] != b"0.0.0.0:0":
-                        continue
-                    port = int(fields[1].rsplit(b":", 1)[-1])
-                    if port in (self.web, self.mcp):
-                        listeners.append(f"listener PID {int(fields[-1])} on port {port}")
-                note += ", " + (", ".join(listeners) or "no listeners observed")
-            except Exception as lookup:  # noqa: BLE001 - optional diagnostics must never replace a test failure
-                note += f", listener lookup failed ({type(lookup).__name__})"
-            error.add_note(note)
+            error.add_note(f"{self.phase} web={self.web} mcp={self.mcp}, {owner_report(self.web, self.mcp)}")
             raise
 
     def activation_urls(self):
@@ -451,7 +441,7 @@ def test_late_listener(scratch):
             assert "Another service is using the configured port." in str(error), error
             notes = "\n".join(getattr(error, "__notes__", []))
             assert f"cold start web={fixture.web} mcp={fixture.mcp}" in notes, notes
-            assert f"listener PID {os.getpid()} on port {fixture.web}" in notes, notes
+            assert f"port {fixture.web} taken by PID {os.getpid()} (python.exe)" in notes, notes
         else:
             raise AssertionError("unexpected launch success with occupied web port")
 

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 import unittest
-from contextlib import ExitStack, closing
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
@@ -29,7 +29,7 @@ HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 )
 class WindowsWebPortRestartTests(unittest.TestCase):
     def setUp(self):
-        from browser._support import usage
+        from browser._support import ports, usage
 
         parent = os.environ["AICHAT_WEB_PORT_TEST_TEMP"]
         self.root = Path(self.enterContext(TemporaryDirectory(prefix="port-restart-", dir=parent))).resolve()
@@ -37,11 +37,11 @@ class WindowsWebPortRestartTests(unittest.TestCase):
         for name in ("aichat", "windows", "static", "patterns", "session_templates"):
             shutil.copytree(ROOT / name, self.root / name, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(sys.prefix, self.root / ".venv", ignore=shutil.ignore_patterns("__pycache__"))
-        with ExitStack() as stack:
-            ports = [stack.enter_context(closing(socket.socket())) for _ in range(4)]
-            for listener in ports:
-                listener.bind(("127.0.0.1", 0))
-            self.old, self.mcp, self.new, self.other = [listener.getsockname()[1] for listener in ports]
+        # Claims outlive every release/rebind, including stopped and recovering listeners.
+        self.old, self.mcp, original = ports.free_ports()
+        self.addCleanup(original.Close)
+        self.new, self.other, staged = ports.free_ports()
+        self.addCleanup(staged.Close)
         config = (ROOT / "config" / "config.toml").read_text("utf-8")
         config = re.sub(r"(?m)^port\s*=.*$", f"port = {self.old}", config)
         config = re.sub(r"(?m)^http_port\s*=.*$", f"http_port = {self.mcp}", config)
@@ -59,7 +59,40 @@ class WindowsWebPortRestartTests(unittest.TestCase):
         usage.prepare_launcher(self.root)
         self.addCleanup(usage.check_guard, self.root)
         self.addCleanup(self.control, "stop", None)
-        self.control("start")
+        with self.observe_ports():
+            self.control("start")
+
+    def observe_ports(self):
+        from browser._support.ports import observe_ports
+
+        return observe_ports(self.old, self.mcp, self.new, self.other)
+
+    def _callTestMethod(self, method):
+        # Include in-app restarts and rollback failures before unittest tears down the server.
+        with self.observe_ports():
+            return super()._callTestMethod(method)
+
+    def test_claims_survive_stop_and_staged_switch(self):
+        from browser._support.ports import CANDIDATES, claim_pair
+
+        self.stage(self.old, self.new)
+        self.control("restart")
+        self.prove_running(self.new)
+        self.control("stop")
+        for web, peer in ((self.old, self.mcp), (self.new, self.other)):
+            self.assertIn(web, CANDIDATES)
+            self.assertEqual(peer, web + 1)
+            self.assertIsNone(claim_pair(web))
+            self.assertNotIn(49903, (web, peer))
+
+        # An unrelated binder need not honor the claims. The stopped staged origin
+        # is now the one the controller must start on.
+        with socket.socket() as blocker:
+            blocker.bind(("127.0.0.1", self.new))
+            blocker.listen()
+            with self.assertRaises(AssertionError) as failure, self.observe_ports():
+                self.control("start")
+            self.assertIn(f"port {self.new} taken by PID {os.getpid()} (python.exe)", " ".join(failure.exception.__notes__))
 
     def test_controller_restart_countdown(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -356,7 +389,7 @@ class WindowsWebPortRestartTests(unittest.TestCase):
 
     def test_controller_lock_and_interrupted_ready_candidate_recover_old_port(self):
         self.stage(self.old, self.new)
-        with (self.root / ".aichat-server-control.lock").open("rb"):
+        with (self.root / "logs/server-control.lock").open("rb"):
             self.assertIn("lock", self.control("restart", 1).stderr)
         self.assertEqual(self.settings(self.old)["pending_port"], self.new)
         self.interrupted_restart(self.new, pause_before_bind=False)

@@ -60,6 +60,9 @@ def run(script, chromium):
 def main():
     if sys.platform != "win32" or sys.prefix == sys.base_prefix:
         raise SystemExit("The Windows launcher and port restart tests require a Windows virtual environment.")
+    from _support.ports import owner_report
+
+    print("TCP 49903 (outside fixture range):", owner_report(49903, all_states=True), flush=True)
     scripts = sorted(BROWSER.glob("*.py"))
     if len(scripts) < 49:
         raise SystemExit(f"Incomplete browser suite ({len(scripts)} scripts)")

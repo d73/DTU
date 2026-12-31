@@ -3,6 +3,8 @@
 import argparse
 import json
 import os
+import socket
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -80,8 +82,6 @@ def open_port_settings(page):
 
 def check(browser, root, screenshots):
     ports = free_ports()
-    active = ports[0]
-    fixture = PortContract(active)
     wide = browser.new_context(viewport={"width": 1280, "height": 800}, permissions=["clipboard-read", "clipboard-write"])
     first = wide.new_page()
     second = browser.new_page(viewport={"width": 360, "height": 760})
@@ -90,10 +90,20 @@ def check(browser, root, screenshots):
     for page in (first, second, viewer):
         mock_markdown(page)
         page.on("pageerror", lambda fault: faults.append(str(fault)))
-        fixture.connect(page, operator=page is not viewer)
 
-    with server(root, ports) as url:
+    with ExitStack() as stack:
+        # Force the first dispatch to reselect instead of relying on incidental contention.
+        if os.name == "nt":
+            blocker = stack.enter_context(socket.socket())
+            blocker.bind(("127.0.0.1", ports[0]))
+        url = stack.enter_context(server(root, ports))
+        active = ports[0]
+        if os.name == "nt":
+            assert active != blocker.getsockname()[1]
+        fixture = PortContract(active)
+        assert url == f"http://127.0.0.1:{active}"
         for page in (first, second, viewer):
+            fixture.connect(page, operator=page is not viewer)
             page.goto(url)
         server_section, field = open_port_settings(first)
         small_server, small_field = open_port_settings(second)
