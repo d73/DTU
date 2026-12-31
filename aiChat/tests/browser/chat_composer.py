@@ -2,6 +2,7 @@
 import argparse
 import json
 import re
+import time
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -9,6 +10,7 @@ from threading import Thread
 
 from _support.profile import close_profile, profile_directory
 from chat_timeline import message, send
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 from side_panels import QuietHandler
 
@@ -42,6 +44,7 @@ def verify(page, url, marked):
         send(socket, "history_complete", has_more={})
 
     page.route_web_socket(re.compile(r"/ws\?"), connect)
+    page.clock.install()
     page.goto(url)
     input_box = page.locator("#input")
     expect(page.locator("#message-10 .msg-text")).to_have_text("agent message")
@@ -114,15 +117,31 @@ def verify(page, url, marked):
     expect(input_box).to_have_value("")
     assert sent()[-1]["text"] == "@all bound answer" and sent()[-1]["reply_to"] == 11, sent()
 
-    sockets[0].close(code=1012, reason="fixture reconnect")
-    page.wait_for_function("window.ws.readyState !== WebSocket.OPEN")
-    input_box.fill("@all unsent draft")
-    input_box.press("Enter")
-    expect(page.locator("#attachment-status")).to_have_text("Reconnecting. Your message has not been sent.")
-    expect(input_box).to_have_value("@all unsent draft")
-    page.wait_for_function("window.ws.readyState === WebSocket.OPEN")
-    expect(input_box).to_have_value("@all unsent draft")
-    assert len(sent()) == 2
+    # A late poll can miss the entire disconnect because window.ws follows the
+    # replacement. This race is reproducible, but the hosted trigger is unknown.
+    original = page.evaluate_handle("window.ws")
+    try:
+        page.clock.pause_at(time.time() + 10)
+        sockets[0].close(code=1012, reason="fixture reconnect")
+        page.wait_for_function("old => old.readyState === WebSocket.CLOSED", arg=original)
+        input_box.fill("@all unsent draft")
+        input_box.press("Enter")
+        expect(page.locator("#attachment-status")).to_have_text("Reconnecting. Your message has not been sent.")
+        expect(input_box).to_have_value("@all unsent draft")
+        page.clock.fast_forward(2001)  # Cross the 2s reconnect timer in chat/socket.js.
+        page.clock.resume()
+        page.wait_for_function("old => window.ws !== old && window.ws.readyState === WebSocket.OPEN", arg=original)
+        expect(input_box).to_have_value("@all unsent draft")
+        assert len(sent()) == 2
+    except Exception as exc:
+        try:
+            state = original.evaluate("""old => ({
+                same: old === window.ws, original: old.readyState, current: window.ws?.readyState
+            })""")
+        except PlaywrightError:
+            state = None
+        exc.add_note(f"Reconnect: {state}, sockets={len(sockets)}, sent={len(sent())}, errors={len(errors)}")
+        raise
     print("PASS: resolved reply identity, bound replies, multiline input, and disconnected draft preservation")
 
     input_box.evaluate("""input => {
