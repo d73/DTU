@@ -16,6 +16,9 @@ from threading import Thread
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+if os.name == "nt":
+    from _support import ports as windows_ports
+
 try:
     from playwright.sync_api import expect, sync_playwright
 except ModuleNotFoundError:  # Allow server() teardown unit tests without Playwright.
@@ -398,7 +401,24 @@ class _WindowsServerJob:
                 self._winapi.CloseHandle(job)
 
 
+# A script can restart the server with the same list after the server context
+# exits. Hold claims for the process lifetime, including those gaps.
+_claims = {}
+_pending = {}
+
+
+def _reserve(pair):
+    web, mcp, handle = windows_ports.free_ports()
+    pair[:] = [web, mcp]
+    _claims[web] = handle
+
+
 def free_ports():
+    if os.name == "nt":
+        pair = []
+        _reserve(pair)
+        _pending[pair[0]] = pair
+        return pair
     with ExitStack() as stack:
         listeners = [stack.enter_context(closing(socket.socket())) for _ in range(2)]
         for listener in listeners:
@@ -409,6 +429,14 @@ def free_ports():
 @contextmanager
 def server(directory, ports, *, root=None, access_log=None):
     root = ROOT if root is None else root
+    # Only reselect before the first dispatch. Changing origin at restart
+    # would invalidate browser storage and reconnection tests.
+    if os.name == "nt" and _pending.get(ports[0]) is ports:
+        web, http = ports
+        del _pending[web]
+        if not windows_ports.available(web, http):
+            _claims.pop(web).Close()
+            _reserve(ports)
     web, http = ports
     url = f"http://127.0.0.1:{web}"
     # A Windows venv launches a child interpreter, and the server can spawn

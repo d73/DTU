@@ -21,7 +21,16 @@ def _load_agent_pill_order():
     spec = importlib.util.spec_from_file_location("agent_pill_order_teardown_test", BROWSER_MODULE)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    browser = BROWSER_MODULE.parent
+    support = sys.modules.get("_support")
+    if support is not None and str(browser / "_support") not in getattr(support, "__path__", ()):
+        raise ImportError("Another _support package shadows browser test helpers")
+    original = sys.path.copy()
+    try:
+        sys.path.insert(0, str(browser))
+        spec.loader.exec_module(module)
+    finally:
+        sys.path[:] = original
     return module
 
 
@@ -52,6 +61,59 @@ HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 """.lstrip(),
         encoding="utf-8",
     )
+
+
+def test_server_reselects_before_first_bind_and_restarts_on_same_origin(tmp_path):
+    import socket
+
+    fixture = _load_agent_pill_order()
+    root = tmp_path / "fixture"
+    _write_minimal_server(root, """
+import socket
+with socket.socket() as probe:
+    probe.bind(("0.0.0.0", args.port))
+""")
+    ports = fixture.free_ports()
+    assert type(ports) is list
+    initial = ports.copy()
+    with socket.socket() as blocker:
+        blocker.bind(("0.0.0.0", initial[0]))
+        with fixture.server(tmp_path, ports, root=root) as origin:
+            assert set(ports).isdisjoint(initial)
+            assert origin == f"http://127.0.0.1:{ports[0]}"
+    with fixture.server(tmp_path, ports, root=root) as restarted:
+        assert restarted == origin
+
+
+def test_server_and_launchers_share_cross_process_claims():
+    fixture = _load_agent_pill_order()
+    server_pair = fixture.free_ports()
+    web, mcp, handle = fixture.windows_ports.free_ports(range(20000, 49000, 4))
+    try:
+        assert set(server_pair).isdisjoint((web, mcp))
+        # The child sees both claims before either owner binds its sockets.
+        script = """
+import sys
+import agent_pill_order
+from _support.ports import claim_pair, free_ports
+
+reserved = set(map(int, sys.argv[1:]))
+for port in reserved:
+    if port % 2 == 0:
+        assert claim_pair(port) is None
+server_pair = agent_pill_order.free_ports()
+web, mcp, handle = free_ports(range(20002, 49000, 4))
+assert reserved.isdisjoint(server_pair)
+assert reserved.isdisjoint((web, mcp))
+assert set(server_pair).isdisjoint((web, mcp))
+"""
+        subprocess.run(
+            [sys.executable, "-B", "-c", script, *map(str, [*server_pair, web, mcp])],
+            cwd=BROWSER_MODULE.parent, creationflags=subprocess.CREATE_NO_WINDOW,
+            check=True, timeout=30,
+        )
+    finally:
+        handle.Close()
 
 
 def test_server_teardown_drains_orphaned_node_compile_cache_writer(tmp_path):

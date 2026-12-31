@@ -7,10 +7,7 @@ import socket
 import subprocess
 import sys
 import time
-import traceback
-import uuid
 from contextlib import ExitStack, closing, contextmanager
-from functools import cache
 from http.client import HTTPException
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -19,8 +16,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 import win32api
 import win32event
-import win32job
 import winerror
+from _support.ports import available, claim_pair, cleanup, dynamic_ports, free_ports
 from playwright.sync_api import expect, sync_playwright
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -55,133 +52,6 @@ def wait_for(predicate, description, timeout=STARTUP_TIMEOUT):
             return result
         time.sleep(0.025)
     raise AssertionError(description)
-
-
-TCP_QUERY = r"""
-import json
-import sys
-import win32api
-import win32job
-
-# The venv redirector can own Popen.pid. Put the actual WMI client in the
-# parent's job before connecting so a timeout also terminates this process.
-job = win32job.OpenJobObject(win32job.JOB_OBJECT_ASSIGN_PROCESS, False, sys.argv[1])
-win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
-
-import pythoncom
-from win32com.client.dynamic import Dispatch
-
-pythoncom.CoInitialize()
-try:
-    service = Dispatch("WbemScripting.SWbemLocator").ConnectServer(".", r"root\StandardCimv2")
-    rows = service.ExecQuery(
-        "SELECT DynamicPortRangeStartPort, DynamicPortRangeNumberOfPorts "
-        "FROM MSFT_NetTCPSetting WHERE SettingName='Internet'"
-    )
-    print(json.dumps({"rows": [[row.DynamicPortRangeStartPort, row.DynamicPortRangeNumberOfPorts] for row in rows]}))
-finally:
-    pythoncom.CoUninitialize()
-"""
-
-
-@cache
-def dynamic_ports():
-    # Exclude the actual range used by other Chromium workers binding port 0.
-    started = time.monotonic()
-    name = f"aichat-test-tcp-{uuid.uuid4().hex}"
-    job = win32job.CreateJobObject(None, name)
-    with cleanup(job.Close), subprocess.Popen(
-        [sys.executable, "-I", "-c", TCP_QUERY, name], creationflags=HIDDEN,
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
-    ) as child:
-        try:
-            output, stderr = child.communicate(timeout=15)
-        except subprocess.TimeoutExpired as error:
-            with cleanup(child.kill), cleanup(lambda: win32job.TerminateJobObject(job, 1)):
-                raise TimeoutError("WMI TCP range query timed out after 15s") from error
-        if child.returncode:
-            elapsed = time.monotonic() - started
-            raise RuntimeError(f"WMI TCP range query exited {child.returncode} after {elapsed:.3f}s: {stderr}")
-    try:
-        rows = json.loads(output)["rows"]
-        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list):
-            raise ValueError("Expected one row")
-        row = rows[0]
-        start, count = row
-    except (KeyError, TypeError, ValueError) as error:
-        raise ValueError(f"Expected one WMI TCP range row, got {output!r}") from error
-    if type(start) is not int or type(count) is not int or not 0 < start < start + count <= 65536:
-        raise ValueError(f"Invalid WMI TCP range: {row!r}")
-    return range(start, start + count)
-
-
-def claim_pair(web):
-    # Object existence is the claim. Never wait for or take ownership of the
-    # mutex. NULL security attributes make the handle non-inheritable.
-    try:
-        handle = win32event.CreateMutex(None, False, rf"Global\aichat-test-launch-{web}")
-        status = win32api.GetLastError()
-    except win32api.error as error:
-        if error.winerror == winerror.ERROR_ACCESS_DENIED:
-            return None
-        raise
-    if status == winerror.ERROR_ALREADY_EXISTS:
-        handle.Close()
-        return None
-    return handle
-
-
-def available(web, mcp):
-    with socket.socket() as first, socket.socket() as second:
-        for listener in (first, second):
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        try:
-            first.bind(("0.0.0.0", web))
-            second.bind(("127.0.0.1", mcp))
-        except OSError as error:
-            if error.winerror not in (10013, 10048):  # excluded or in use
-                raise
-            return False
-        return True
-
-
-def free_ports(candidates, *, dynamic=None):
-    if dynamic is None:
-        dynamic = dynamic_ports()
-    for web in candidates:
-        mcp = web + 1
-        if web in dynamic or mcp in dynamic:
-            continue
-        handle = claim_pair(web)
-        if handle is None:
-            continue
-        try:
-            if available(web, mcp):
-                return web, mcp, handle
-        except BaseException:
-            with cleanup(handle.Close):
-                raise
-        handle.Close()
-    raise AssertionError("No available non-dynamic launch port pair")
-
-
-@contextmanager
-def cleanup(callback, process=None):
-    """Run teardown normally, retaining any earlier exception as primary."""
-    args = () if process is None else (process,)
-    try:
-        yield
-    except BaseException as original:
-        try:
-            output = callback(*args)
-        except BaseException as secondary:  # noqa: BLE001 - retain any teardown failure on the original
-            original.add_note("Cleanup failed:\n" + "".join(traceback.format_exception(secondary, chain=False)))
-        else:
-            if process is not None:
-                original.add_note(f"Controller returncode={process.returncode}, output={output!r}")
-        raise
-    else:
-        callback(*args)
 
 
 class LaunchFixture:
