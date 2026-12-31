@@ -7,7 +7,11 @@ from aichat.server import app
 from fastapi.testclient import TestClient
 
 
-def test_first_job_write_failure_keeps_committed_messages_only():
+def test_current_import_returns_500_after_messages_commit_and_first_job_write_fails():
+    """Pin current behavior. Messages persist, the failed Job is dropped and HTTP returns 500.
+
+    Rules, summaries and room settings remain unchanged.
+    """
     case = fixtures.ImportExportApiTests()
     try:
         case.setUp()
