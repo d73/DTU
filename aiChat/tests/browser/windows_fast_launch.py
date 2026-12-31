@@ -17,6 +17,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 import win32api
 import win32event
 import winerror
+from _support import usage
 from _support.ports import available, claim_pair, cleanup, dynamic_ports, free_ports
 from playwright.sync_api import expect, sync_playwright
 
@@ -67,6 +68,7 @@ class LaunchFixture:
         for folder in ("aichat", "windows", "static", "config", "patterns", "session_templates"):
             shutil.copytree(PROJECT / folder, self.root / folder, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(PROJECT / "scripts", self.root / "scripts")
+        usage.prepare_launcher(self.root)
         (self.root / "tools").mkdir()
         shutil.copy2(PROJECT / "tools/requirements.txt", self.root / "tools")
         if fail:
@@ -105,7 +107,7 @@ class LaunchFixture:
     @contextmanager
     def claimed_ports(self, *, stop=False):
         self.select_ports()
-        with cleanup(self.stop if stop else self.release_ports):
+        with usage.checked(self.root), cleanup(self.stop if stop else self.release_ports):
             yield
 
     def fix_ports(self):
@@ -467,6 +469,7 @@ def test_readiness_failure():
         original = AssertionError("forced readiness failure")
         with (
             patch.object(LaunchFixture, "__init__", return_value=None),
+            patch.object(LaunchFixture, "root", Path(__file__).parent, create=True),
             patch.object(LaunchFixture, "web", 0, create=True),
             patch.object(LaunchFixture, "mcp", 0, create=True),
             patch.object(LaunchFixture, "select_ports"),

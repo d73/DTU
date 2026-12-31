@@ -16,6 +16,8 @@ from threading import Thread
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from _support import usage
+
 if os.name == "nt":
     from _support import ports as windows_ports
 
@@ -447,8 +449,8 @@ def server(directory, ports, *, root=None, access_log=None):
     job = _WindowsServerJob() if os.name == "nt" else None
     creationflags = (subprocess.CREATE_NO_WINDOW | _CREATE_SUSPENDED) if job is not None else 0
     try:
-        with subprocess.Popen([
-            sys.executable, str(root / "scripts/run.py"), "--port", str(web),
+        with usage.checked(directory), subprocess.Popen([
+            sys.executable, usage.__file__, str(directory.resolve()), str(root / "scripts/run.py"), "--port", str(web),
             "--mcp-http-port", str(http),
             "--data-dir", str(directory / "data"), "--upload-dir", str(directory / "uploads"),
         ], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -601,6 +603,26 @@ def drag_before(page, source, target, screenshot=None, cancel=False, row="#agent
     expect(page.locator(".reorder-preview")).to_have_count(0)
 
 
+def check_usage_refresh(page, url):
+    # Exercise the real page startup and bypass freshness with an operator refresh.
+    with page.expect_response(url + "/api/ai-usage/refresh") as automatic:
+        page.goto(url)
+    manual, providers = page.evaluate("""async () => {
+        const headers = window.sessionHeaders();
+        const refresh = await fetch('/api/ai-usage/refresh', {
+            method: 'POST', headers: {...headers, 'X-Usage-Refresh': 'manual'},
+        });
+        const view = await fetch('/api/ai-usage', {headers});
+        return [refresh.ok && (await refresh.json()).status, (await view.json()).providers];
+    }""")
+    assert automatic.value.ok and automatic.value.json()["status"] == "refreshed"
+    assert manual == "refreshed"
+    assert set(providers) == set(usage.PROVIDERS)
+    for reading in providers.values():
+        assert reading["model"] == "Fixture" and reading["state"] == "fresh"
+        assert reading["fiveHour"]["usedPercent"] == 25 and reading["weekly"]["usedPercent"] == 50
+
+
 def check_browser(page, directory, screenshot):
     errors = []
     sockets = []
@@ -651,7 +673,7 @@ def check_browser(page, directory, screenshot):
 
     with server(directory, ports) as url:
         agents = {name: register(url, name, name.capitalize()) for name in reversed(names)}
-        page.goto(url)
+        check_usage_refresh(page, url)
         check_order(page, names)
         poll = lambda condition: page.wait_for_function(condition)
 

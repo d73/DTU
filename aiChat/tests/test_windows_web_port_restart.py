@@ -29,6 +29,8 @@ HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 )
 class WindowsWebPortRestartTests(unittest.TestCase):
     def setUp(self):
+        from browser._support import usage
+
         parent = os.environ["AICHAT_WEB_PORT_TEST_TEMP"]
         self.root = Path(self.enterContext(TemporaryDirectory(prefix="port-restart-", dir=parent))).resolve()
         shutil.copytree(ROOT / "scripts", self.root / "scripts")
@@ -54,6 +56,8 @@ class WindowsWebPortRestartTests(unittest.TestCase):
         self.env = {key: value for key, value in os.environ.items() if not key.startswith("AICHAT_")}
         self.store = WebPortStore(self.root)
         self.data_dir = self.root / "data"
+        usage.prepare_launcher(self.root)
+        self.addCleanup(usage.check_guard, self.root)
         self.addCleanup(self.control, "stop", None)
         self.control("start")
 

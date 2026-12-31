@@ -1,6 +1,7 @@
 """Regression tests for Windows Job Object teardown in agent_pill_order.server()."""
 
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -399,3 +400,62 @@ def test_server_teardown_skips_stale_reused_pids_outside_job(tmp_path):
     assert outside_pid not in pinned_pids
     assert created_jobs[0].job is None and created_jobs[0].port is None
 
+
+
+def test_server_preserves_entry_point(tmp_path, monkeypatch):
+    fixture = _load_agent_pill_order()
+    root = tmp_path / "fixture"
+    monkeypatch.setenv("FIXTURE_ENTRY_CHECK", "inherited")
+    _write_minimal_server(root, """
+import json, os, sys
+from pathlib import Path
+Path("entry.json").write_text(json.dumps([
+    sys.argv, sys.path[0], os.getcwd(), sys.executable, os.environ["FIXTURE_ENTRY_CHECK"],
+]), encoding="utf-8")
+""")
+    ports = fixture.free_ports()
+    with fixture.server(tmp_path, ports, root=root):
+        entry = json.loads((root / "entry.json").read_text("utf-8"))
+        assert entry == [
+            [str(root / "scripts/run.py"), "--port", str(ports[0]), "--mcp-http-port", str(ports[1]),
+             "--data-dir", str(tmp_path / "data"), "--upload-dir", str(tmp_path / "uploads")],
+            str(root / "scripts"), str(root), sys.executable, "inherited",
+        ]
+
+
+def test_usage_guard_records_before_io(tmp_path):
+    # Audit hooks cannot be uninstalled. Keep the controlled calls in a child.
+    fixture = _load_agent_pill_order()
+    script = r"""
+import sys
+from pathlib import Path
+from _support import usage
+
+root = Path.cwd().parents[1]
+sys.path.insert(0, str(root))
+from aichat.server import ai_usage_probes, ai_usage_dlbd
+store = ai_usage_dlbd.UsageStore(Path(sys.argv[1]))
+usage.install(root, Path(sys.argv[1]))
+assert ai_usage_dlbd.UsageStore() is None
+for call in (
+    lambda: store.read(0),
+    lambda: store.report("codex", {}),
+    lambda: ai_usage_probes._run("codex", (), None),
+    lambda: sys.audit("open", r"C:\temp\ai-usage-data\Claude.json", "r", 0),
+    lambda: sys.audit("subprocess.Popen", ai_usage_dlbd._EXE, ["daemon.exe", "set-ai-usage"], None, None),
+):
+    try:
+        call()
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("Missing usage guard")
+"""
+    with pytest.raises(AssertionError, match="Forbidden usage operations"), fixture.usage.checked(tmp_path):
+        subprocess.run([sys.executable, "-c", script, str(tmp_path)], cwd=BROWSER_MODULE.parent,
+                       creationflags=subprocess.CREATE_NO_WINDOW, check=True)
+    marker = tmp_path / fixture.usage.MARKER
+    assert marker.read_text("ascii").splitlines() == ["read", "report", "_run", "cache.open", "daemon.set-ai-usage"]
+    with pytest.raises(ValueError, match="body") as result, fixture.usage.checked(tmp_path):
+        raise ValueError("body")
+    assert "Forbidden usage operations" in result.value.__notes__[0]
