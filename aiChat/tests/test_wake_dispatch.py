@@ -1,6 +1,7 @@
 """Exercise real wake writes without relying on filesystem speed."""
 
 import asyncio
+import json
 import threading
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -131,3 +132,19 @@ async def check_shutdown(tmp_path):
     finally:
         release.set()
         shutdown(wait=True)
+
+
+def test_late_wake_after_shutdown_is_written_once_inline(tmp_path):
+    wakes = agents.AgentTrigger(None, tmp_path)
+    wakes.shutdown()
+    caller = threading.current_thread()
+    original = wakes.trigger_sync
+
+    def check_thread(*args, **kwargs):
+        assert threading.current_thread() is caller
+        original(*args, **kwargs)
+
+    with patch.object(wakes, "trigger_sync", check_thread):
+        asyncio.run(wakes.trigger("worker", message="late wake"))
+    path, = (tmp_path / "worker_queue.d").glob("*.json")
+    assert json.loads(path.read_text(encoding="utf-8"))["text"] == "late wake"

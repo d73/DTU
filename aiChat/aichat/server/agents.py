@@ -50,6 +50,7 @@ class AgentTrigger:
         self._job_invitation_wakes: set[tuple[str, int]] = set()
         self._identity_trigger_lock = threading.Lock()
         # Keep async wakes FIFO even if a caller is cancelled during a disk write.
+        self._wake_lifecycle = threading.Lock()
         self._wake_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chat-wake")
 
     def _guarded_wake_path(self, identity_id, receipt_id):
@@ -280,13 +281,24 @@ class AgentTrigger:
 
     def shutdown(self) -> None:
         """Finish submitted writes, including any whose async waiter was cancelled."""
-        self._wake_worker.shutdown(wait=True)
+        with self._wake_lifecycle:
+            worker, self._wake_worker = self._wake_worker, None
+        if worker is not None:
+            worker.shutdown(wait=True)
 
     async def trigger(self, agent_name: str, message: str = "", channel: str = "general",
                       job_id: int | None = None, **kwargs):
         """Queue a wake for the worker."""
         write = partial(self.trigger_sync, agent_name, message, channel, job_id, **kwargs)
-        await asyncio.get_running_loop().run_in_executor(self._wake_worker, write)
+        # Serialize submission with shutdown, but never hold the lock during I/O.
+        with self._wake_lifecycle:
+            worker = self._wake_worker
+            pending = asyncio.get_running_loop().run_in_executor(worker, write) if worker is not None else None
+        if pending is None:
+            # A late follow-up still needs a durable wake after the worker stops.
+            write()
+        else:
+            await pending
 
     def trigger_sync(self, agent_name: str, message: str = "", channel: str = "general",
                      job_id: int | None = None, *, identity_id: str | None = None,
