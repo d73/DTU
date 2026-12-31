@@ -73,6 +73,11 @@ class DistributionTests(unittest.TestCase):
         missing = relative_link_targets(readme).difference(build_release.DISTRIBUTION)
         self.assertFalse(missing, f"README targets missing from release: {', '.join(sorted(missing))}")
 
+    def test_launcher_scripts_are_shipped(self):
+        for name in ("static/startup-page.js", "static/startup-client.js"):
+            self.assertIn(name, build_release.DISTRIBUTION)
+            self.assertTrue((build_release.ROOT / name).is_file())
+
     def test_root_entry_points(self):
         self.assertFalse(list(build_release.ROOT.glob("*.py")))
         for name in ("start.bat", "stop.bat", "restart.bat", "scripts/run.py",

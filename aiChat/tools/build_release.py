@@ -316,6 +316,8 @@ DISTRIBUTION = (
     "static/sounds/pluck.mp3",
     "static/sounds/soft-chime.mp3",
     "static/sounds/warm-bell.mp3",
+    "static/startup-client.js",
+    "static/startup-page.js",
     "static/store.js",
     "static/style.css",
     "static/timeline.css",

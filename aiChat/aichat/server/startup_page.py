@@ -14,6 +14,7 @@ CLIENT = "/startup/client"
 TAB_HEADER = "X-AiChat-Startup-Tab"
 RESERVE_HEADER = "X-AiChat-Startup-Reserve"
 ROOM_RECONNECT_GRACE = 3.0
+TAB_PROBE_TIMEOUT = 0.15
 PAGE_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -22,28 +23,7 @@ PAGE_HEADERS = {
         "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
     ),
 }
-ROOM_CLIENT_SCRIPT = """
-<script>
-(() => {
-  const tab = sessionStorage.getItem('aichat-launcher-tab');
-  if (!tab) return;
-  const address = new URL('/startup/client', location.href);
-  address.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  let socket;
-  function connect() {
-    socket = new WebSocket(address);
-    socket.addEventListener('open', () => socket.send(tab));
-    socket.addEventListener('close', event => {
-      if (event.code === 1008) sessionStorage.removeItem('aichat-launcher-tab');
-      else if (event.code !== 1000) setTimeout(connect, 1000);
-    });
-  }
-  addEventListener('pagehide', () => socket?.close(1000));
-  addEventListener('pageshow', event => { if (event.persisted) connect(); });
-  connect();
-})();
-</script>
-"""
+ROOM_CLIENT_SCRIPT = '<script src="/static/startup-page.js?v=2"></script>'
 
 
 class StartupPage:
@@ -60,7 +40,10 @@ class StartupPage:
         self._reserved_until = 0.0
         self._reconnect_until = 0.0
         self._tab_key = None
-        self._clients = 0
+        self._clients = set()
+        # Probe state and silent membership are confined to the ASGI loop.
+        self._silent = set()
+        self._probe = self._challenge = self._pong = None
         self._lock = threading.Lock()
         self._failure_seen = threading.Event()
 
@@ -76,11 +59,12 @@ class StartupPage:
             reservation = None
             with self._lock:
                 accepted_tab = self._accepts_tab(tab, now)
-                if accepted_tab and self._clients == 0:
+                connected = bool(self._clients - self._silent)
+                if accepted_tab and not connected:
                     # Keep the reservation across the same tab's navigation to the room.
                     self._awaiting_client = now + 8
-                reconnecting = not self._clients and now < self._reconnect_until
-                active = bool(self._clients or now < self._awaiting_client or reconnecting)
+                reconnecting = not connected and now < self._reconnect_until
+                active = connected or now < self._awaiting_client or reconnecting
                 if reserve and not active and now >= self._reserved_until:
                     reservation = self._tab_key = secrets.token_hex(24)
                     self._reserved_until = now + 5
@@ -169,6 +153,49 @@ class StartupPage:
         if self._http is not None:
             self._http.server_close()
 
+    async def _probe_clients(self):
+        import asyncio
+
+        from starlette.websockets import WebSocketDisconnect
+
+        clients = self._clients.copy()
+        if not clients:
+            return
+        nonce = secrets.token_hex(12)
+        self._challenge = "pong:" + nonce
+        self._pong = asyncio.Event()
+
+        async def ping(client):
+            try:
+                await client.send_text("ping:" + nonce)
+            except (WebSocketDisconnect, OSError, RuntimeError):
+                # The transport can close before the receive loop observes it.
+                pass
+
+        try:
+            async with asyncio.timeout(TAB_PROBE_TIMEOUT):
+                async with asyncio.TaskGroup() as group:
+                    sends = [group.create_task(ping(client)) for client in clients]
+                    await self._pong.wait()
+                    for task in sends:
+                        task.cancel()
+        except TimeoutError:
+            # Keep probing slow tabs on subsequent reads. A delayed disconnect
+            # must not start a new grace period after the lease was released.
+            self._silent.update(clients & self._clients)
+        finally:
+            self._challenge = self._pong = None
+
+    async def _check_clients(self):
+        import asyncio
+
+        # All socket I/O runs on the ASGI loop, after the startup HTTP thread
+        # has detached. Never hold the lease lock while awaiting a browser.
+        if self._clients:
+            if self._probe is None or self._probe.done():
+                self._probe = asyncio.create_task(self._probe_clients())
+            await asyncio.shield(self._probe)
+
     def wrap(self, app, *, hold):
         import asyncio
 
@@ -199,18 +226,22 @@ class StartupPage:
                 with self._lock:
                     accepted = self._accepts_tab(hello.get("text"), time.monotonic())
                     if accepted:
-                        self._clients += 1
+                        self._clients.add(websocket)
                         self._awaiting_client = self._reserved_until = self._reconnect_until = 0.0
                 if not accepted:
                     await websocket.close(code=1008)
                     return
                 try:
-                    while (await websocket.receive())["type"] != "websocket.disconnect":
-                        pass
+                    while (message := await websocket.receive())["type"] != "websocket.disconnect":
+                        if self._pong is not None and message.get("text") == self._challenge:
+                            self._silent.discard(websocket)
+                            self._pong.set()
                 finally:
                     with self._lock:
-                        self._clients -= 1
-                        if self._clients == 0:
+                        self._clients.remove(websocket)
+                        silent = websocket in self._silent
+                        self._silent.discard(websocket)
+                        if not silent and not (self._clients - self._silent):
                             # pagehide also fires on reload. Let the same tab reclaim
                             # its lease briefly before treating the tab as closed.
                             self._reconnect_until = time.monotonic() + ROOM_RECONNECT_GRACE
@@ -224,6 +255,8 @@ class StartupPage:
                 elif request.method != "GET" or request.url.query:
                     response = Response("Not found", 404)
                 else:
+                    if path == STATUS:
+                        await self._check_clients()
                     status, content_type, body = self._response(
                         path, request.headers.get(TAB_HEADER), self._is_reservation(request.headers),
                     )

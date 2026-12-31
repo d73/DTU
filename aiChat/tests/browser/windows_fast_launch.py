@@ -322,6 +322,50 @@ def test_reopen_diagnostics():
     assert process.communicate.call_count == 2
 
 
+def check_tab_worker(page, fixture):
+    def worker_count():
+        return sum("/static/startup-client.js" in worker.url for worker in page.workers)
+
+    fixture.phase = "busy tab"
+    # Hold the renderer in a synchronous request while the real controller
+    # decides whether to reuse the tab. The dedicated worker can still reply.
+    def hold_renderer(route):
+        try:
+            fixture.finish(fixture.control())
+        finally:
+            route.fulfill(status=204)
+
+    page.route("**/hold-renderer", hold_renderer, times=1)
+    page.evaluate("""() => {
+        const request = new XMLHttpRequest();
+        request.open('GET', '/hold-renderer', false);
+        request.send();
+        if (request.status !== 204) throw new Error('renderer gate did not run');
+    }""")
+    assert len(fixture.activation_urls()) == 1, "busy tab was duplicated"
+    print("Busy main thread: existing launcher tab reused.")
+
+    fixture.phase = "persisted navigation"
+    assert worker_count() == 1
+    page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
+    deadline = time.monotonic() + STARTUP_TIMEOUT
+    wait_for(lambda: fixture.request_status(deadline)["reconnecting"], "hidden tab kept its lease")
+    with page.expect_worker(lambda worker: "/static/startup-client.js" in worker.url):
+        page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+    assert fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)["tab"]
+    assert worker_count() == 1, "expected one restored launcher worker"
+
+
+def check_worker_fallback(page, fixture):
+    fixture.phase = "worker unavailable"
+    page.context.route("**/static/startup-client.js*", lambda route: route.fulfill(status=404), times=1)
+    with page.expect_websocket(lambda socket: "/startup/client" in socket.url):
+        page.reload(wait_until="domcontentloaded")
+    assert fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)["tab"]
+    fixture.finish(fixture.control())
+    assert len(fixture.activation_urls()) == 2, "fallback tab was duplicated"
+
+
 def test_launch(browser, scratch):
     fixture = LaunchFixture(scratch, "success")
     page = browser.new_page()
@@ -348,7 +392,7 @@ def test_launch(browser, scratch):
         fixture.phase = "reload"
         pid = fixture.listener_pid()
         deadline = time.monotonic() + STARTUP_TIMEOUT
-        with page.expect_websocket(lambda socket: "/startup/client" in socket.url):
+        with page.expect_worker(lambda worker: "/static/startup-client.js" in worker.url):
             page.reload(wait_until="domcontentloaded")
         # The lease must outlive the server's disconnect grace, proving that
         # this tab reconnected rather than just waiting out the grace period.
@@ -356,6 +400,7 @@ def test_launch(browser, scratch):
         status = fixture.wait_ready(deadline, reload=True)
         assert status.get("tab") is True, "room reload lost the launcher tab lease"
         assert status["pid"] == pid
+        check_tab_worker(page, fixture)
         fixture.phase = "warm activation"
         fixture.finish(fixture.control())
         for launch in (fixture.control(), fixture.control()):
@@ -371,6 +416,7 @@ def test_launch(browser, scratch):
         next_page.goto(fixture.activation_urls()[1])
         next_page.wait_for_url(fixture.origin + "/")
         fixture.finish(reopen)
+        check_worker_fallback(next_page, fixture)
         next_page.close()
 
 
