@@ -76,7 +76,8 @@ class LaunchFixture:
         shutil.copytree(PROJECT / "scripts", self.root / "scripts")
         usage.prepare_launcher(self.root)
         (self.root / "tools").mkdir()
-        shutil.copy2(PROJECT / "tools/requirements.txt", self.root / "tools")
+        for filename in ("requirements.txt", "constraints.txt"):
+            shutil.copy2(PROJECT / "tools" / filename, self.root / "tools")
         if fail:
             startup = self.root / "aichat" / "server" / "run.py"
             source = startup.read_text("utf-8")

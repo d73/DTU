@@ -211,7 +211,10 @@ class StartupNameTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertEqual(json.loads((root / 'team.json').read_text()), args)
                     self.assertEqual((root / 'pip.json').exists(), not args)
-            self.assertEqual(json.loads((root / 'pip.json').read_text()), ['install', '-r', 'tools/requirements.txt'])
+            self.assertEqual(
+                json.loads((root / 'pip.json').read_text()),
+                ['install', '-r', 'tools/requirements.txt', '-c', 'tools/constraints.txt'],
+            )
 
             for action in ('start', 'stop', 'restart'):
                 with self.subTest(action=action):

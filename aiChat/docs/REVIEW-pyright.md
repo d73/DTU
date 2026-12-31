@@ -10,7 +10,7 @@ Use a clean Python 3.13 environment and Node 26. From the DTU checkout root, run
 
 ```sh
 cd aiChat
-python -m pip install -r tools/requirements.txt -r tests/requirements.txt -c tests/constraints.txt pytest==9.0.3
+python -m pip install -r tools/requirements.txt -r tests/requirements.txt -c tools/constraints.txt pytest==9.0.3
 npx --yes pyright@1.1.414 aichat
 node --test tests/frontend_foundation.test.mjs
 python -m pytest -q --tb=short tests

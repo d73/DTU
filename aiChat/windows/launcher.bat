@@ -23,7 +23,7 @@ if errorlevel 1 (
 ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, mcp, regex" >nul 2>nul
 if errorlevel 1 (
     echo Installing dependencies from tools/requirements.txt...
-    ".venv\Scripts\python.exe" -m pip install -r tools/requirements.txt
+    ".venv\Scripts\python.exe" -m pip install -r tools/requirements.txt -c tools/constraints.txt
     if errorlevel 1 (
         echo ERROR: dependency install failed. See the messages above.
         pause

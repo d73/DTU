@@ -269,7 +269,7 @@ function Initialize-Venv {
     & $venvPy -c "import fastapi, uvicorn, mcp, regex" *> $null
     if ($LASTEXITCODE -ne 0) {
         Write-Host 'Installing dependencies from tools/requirements.txt...'
-        & $venvPy -m pip install -r tools/requirements.txt
+        & $venvPy -m pip install -r tools/requirements.txt -c tools/constraints.txt
         if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
     }
 }
