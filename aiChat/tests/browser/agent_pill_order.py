@@ -822,10 +822,12 @@ def check_fresh_registrations(page, directory, screenshot):
         new_order = ["alpha", "charlie", "delta", "bravo"]
         check_order(page, new_order)
         page.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
-        saved = json.loads(settings_path.read_text("utf-8"))
-        assert saved["agent_pill_order"] == [fresh[name] for name in new_order]
-        assert saved["agent_pill_order_names"] == {identity: name for name, identity in fresh.items()}
         page.goto("about:blank")
+
+    # The order ACK does not exclude other settings writes. Read after the server exits.
+    saved = json.loads(settings_path.read_text("utf-8"))
+    assert saved["agent_pill_order"] == [fresh[name] for name in new_order]
+    assert saved["agent_pill_order_names"] == {identity: name for name, identity in fresh.items()}
 
     # A later restart can rely on the saved hints even without the journal.
     registry_path.unlink()
