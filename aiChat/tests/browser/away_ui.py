@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from _support.assets import watch_assets
 from agent_pill_order import free_ports, heartbeat, register, server
 from playwright.sync_api import expect, sync_playwright
 from toolbar_reorder import DEFAULT_ORDER, drag_before, wait_for_order
@@ -39,7 +40,13 @@ def toolbar_fits(page, narrow):
             pillsToToolbar: toolbar.left - pills.right,
         };
         return {width: innerWidth, count: controls.length, outside, gaps,
-                title, banner, pills, firstPill, toolbar};
+                title, banner, pills, firstPill, toolbar, narrow, dpr: devicePixelRatio,
+                fontStatus: document.fonts.status, headerFont: getComputedStyle(document.querySelector('header')).font,
+                pillPadding: getComputedStyle(document.querySelector('#agent-status')).padding,
+                styles: [...document.querySelectorAll('link[rel=stylesheet]')].map(link =>
+                    [new URL(link.href).pathname, !!link.sheet, link.disabled]),
+                animations: document.querySelector('header').getAnimations({subtree: true}).map(animation =>
+                    [animation.transitionProperty || animation.animationName, animation.playState])};
     }""", narrow)
     assert layout["count"] == 8 and not layout["outside"] and min(layout["gaps"].values()) >= 0, layout
 
@@ -60,6 +67,7 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
     errors = []
     for page in (first, second):
         page.on("pageerror", lambda error: errors.append(str(error)))
+    watch_assets(first)
     first.on("websocket", lambda socket: socket.on("framesent", lambda value: activity.append(json.loads(value))))
 
     moon = first.get_by_role("button", name="Away", exact=True)

@@ -6,7 +6,10 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from _support.assets import watch_assets
 from agent_pill_order import ROOT, free_ports, heartbeat, post, register, server
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(ROOT))
@@ -19,6 +22,7 @@ def open_room(browser, url):
     page.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
         body="window.marked = {setOptions() {}, parse: text => text};",
     ))
+    watch_assets(page)
     page.goto(url)
     page.wait_for_function("ws?.readyState === WebSocket.OPEN && _agentConfigReady")
     return page
@@ -174,12 +178,39 @@ def check_lists(browser, directory, screenshot, fallback_screenshot):
         expect(cast_options).to_have_count(len(custom) + 1)
         assert cast_options.evaluate_all("options => options.map(option => option.value)") == [*custom, "user"]
 
+        # Keep only event kinds and rename evidence, never raw frames or credentials.
+        second.evaluate("""() => {
+            const events = window.renameEvents = [];
+            ws.addEventListener('close', event => events.push(['close', event.code]));
+            ws.addEventListener('message', ({data}) => {
+                const event = JSON.parse(data);
+                if (event.type === 'agents') events.push(['agents', Object.keys(event.data || {})]);
+                if (event.type === 'agent_renamed') events.push([event.type, event.old_name, event.new_name]);
+                if (event.type === 'settings') events.push(['settings', event.data?.agent_pill_order?.length]);
+            });
+        }""")
         token = second.evaluate("window.SESSION_TOKEN")
         renamed = post(url, "/api/label/lower", {"label": "Zulu"}, {"X-Session-Token": token})
         assert renamed["new_name"] == "zulu"
         heartbeat(url, agents["lower"], "zulu")
         expected = ["zulu", *custom[1:]]
-        expect_order(second, "#agent-status .status-pill", expected)
+        try:
+            expect_order(second, "#agent-status .status-pill", expected)
+        except PlaywrightTimeoutError as exc:
+            snapshot = """() => ({
+                pills: [...document.querySelectorAll('#agent-status .status-pill')].map(el => el.dataset.agent),
+                configured: Object.keys(agentConfig),
+                ordered: presenceUi.orderedAgentEntries().map(([name]) => name),
+                pending: pendingAppearanceSettings.has('agent_pill_order'),
+                socket: ws?.readyState, historyLoading, events: window.renameEvents?.slice(-12)
+            })"""
+            exc.add_note(f"Rename lower to zulu: expected={expected}, page errors={errors}")
+            for name, page in (("second", second), ("first", first)):
+                try:
+                    exc.add_note(f"{name}: {page.evaluate(snapshot)}")
+                except PlaywrightError as error:
+                    exc.add_note(f"{name} snapshot unavailable: {type(error).__name__}")
+            raise
         second.reload()
         expect_order(second, "#agent-status .status-pill", expected)
         expect_order(second, "#sound-settings select", ["default", *expected])

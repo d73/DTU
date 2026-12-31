@@ -10,6 +10,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
+from _support.assets import watch_assets
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
 PANELS = {
@@ -569,6 +572,7 @@ def check_themes(page, url, screenshots):
             "typography_request_id": update["typography_request_id"],
         }))
 
+    watch_assets(page)
     mock_chat_routes(page, connect)
     page.emulate_media(color_scheme="light")
     page.goto(url)
@@ -609,7 +613,23 @@ def check_themes(page, url, screenshots):
     expect(light).to_be_focused()
     expect(light).to_be_checked()
     expect(light.locator("..").locator("span")).to_have_css("outline-style", "solid")
-    palette.get_by_role("radio", name="Paper").press("ArrowRight")
+    try:
+        palette.get_by_role("radio", name="Paper").press("ArrowRight")
+    except PlaywrightTimeoutError as exc:
+        try:
+            state = page.evaluate("""() => ({
+                mode: document.documentElement.dataset.theme,
+                palette: document.documentElement.dataset.palette,
+                sectionOpen: document.querySelector('[data-section="appearance"]').open,
+                controls: [...document.querySelectorAll('.theme-palette, .theme-mode')].map(label =>
+                    [label.innerText, label.querySelector('input')?.checked, label.getClientRects().length]),
+                focus: document.activeElement.id || document.activeElement.tagName,
+                socket: window.ws?.readyState
+            })""")
+            exc.add_note(f"Paper navigation: {state}, settings updates={len(updates)}, page errors={errors}")
+        except PlaywrightError as error:
+            exc.add_note(f"Palette snapshot unavailable: {type(error).__name__}")
+        raise
     sage = palette.get_by_role("radio", name="Sage")
     expect(sage).to_be_focused()
     expect(sage).to_be_checked()

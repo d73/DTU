@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from _support.assets import watch_assets
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 from side_panels import mock_chat_routes
 
@@ -60,7 +62,27 @@ def check(page, termgrid, screenshots):
 
     page.route(CHAT + "/api/inbox", api)
     page.route(CHAT + "/api/**/resolve*", api)
-    page.goto(HOST)
+    # Both origins are fulfilled by routes. Track outstanding work across the iframe
+    # without evaluating JS in a potentially stalled navigation.
+    watch_assets(page)
+    pending = {}
+    stages = []
+
+    def started(request):
+        url = urlsplit(request.url)
+        pending[request] = (url.port, url.path)
+
+    page.on("request", started)
+    page.on("requestfinished", lambda request: pending.pop(request, None))
+    page.on("requestfailed", lambda request: pending.pop(request, None))
+    page.on("framenavigated", lambda frame: stages.append(("frame", urlsplit(frame.url).path)))
+    page.on("domcontentloaded", lambda: stages.append("DOMContentLoaded"))
+    try:
+        page.goto(HOST)
+    except PlaywrightTimeoutError as exc:
+        exc.add_note(f"Inbox navigation: {stages}, outstanding={len(pending)} "
+                     f"{list(pending.values())[-12:]}, page errors={errors}")
+        raise
     expect(page.locator(".workspace-inbox")).to_have_count(0)
     button = page.frame_locator("iframe").get_by_role("button", name="Inbox, 2 unanswered")
     expect(button).to_be_visible()
