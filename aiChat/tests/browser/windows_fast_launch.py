@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import traceback
+import uuid
 from contextlib import ExitStack, closing, contextmanager
 from functools import cache
 from http.client import HTTPException
@@ -18,6 +19,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 import win32api
 import win32event
+import win32job
 import winerror
 from playwright.sync_api import expect, sync_playwright
 
@@ -55,20 +57,61 @@ def wait_for(predicate, description, timeout=STARTUP_TIMEOUT):
     raise AssertionError(description)
 
 
+TCP_QUERY = r"""
+import json
+import sys
+import win32api
+import win32job
+
+# The venv redirector can own Popen.pid. Put the actual WMI client in the
+# parent's job before connecting so a timeout also terminates this process.
+job = win32job.OpenJobObject(win32job.JOB_OBJECT_ASSIGN_PROCESS, False, sys.argv[1])
+win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
+
+import pythoncom
+from win32com.client.dynamic import Dispatch
+
+pythoncom.CoInitialize()
+try:
+    service = Dispatch("WbemScripting.SWbemLocator").ConnectServer(".", r"root\StandardCimv2")
+    rows = service.ExecQuery(
+        "SELECT DynamicPortRangeStartPort, DynamicPortRangeNumberOfPorts "
+        "FROM MSFT_NetTCPSetting WHERE SettingName='Internet'"
+    )
+    print(json.dumps({"rows": [[row.DynamicPortRangeStartPort, row.DynamicPortRangeNumberOfPorts] for row in rows]}))
+finally:
+    pythoncom.CoUninitialize()
+"""
+
+
 @cache
 def dynamic_ports():
-    # Other Chromium workers use port 0. Exclude the actual Windows range,
-    # including on machines with a non-default start or size.
-    output = subprocess.check_output(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-         ("$ErrorActionPreference='Stop'; Get-NetTCPSetting -SettingName Internet | "
-         "Select-Object DynamicPortRangeStartPort,DynamicPortRangeNumberOfPorts | ConvertTo-Json -Compress")],
-        creationflags=HIDDEN, timeout=15,
-    )
-    settings = json.loads(output)
-    start = settings["DynamicPortRangeStartPort"]
-    count = settings["DynamicPortRangeNumberOfPorts"]
-    assert 0 < start < start + count <= 65536, (start, count)
+    # Exclude the actual range used by other Chromium workers binding port 0.
+    started = time.monotonic()
+    name = f"aichat-test-tcp-{uuid.uuid4().hex}"
+    job = win32job.CreateJobObject(None, name)
+    with cleanup(job.Close), subprocess.Popen(
+        [sys.executable, "-I", "-c", TCP_QUERY, name], creationflags=HIDDEN,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+    ) as child:
+        try:
+            output, stderr = child.communicate(timeout=15)
+        except subprocess.TimeoutExpired as error:
+            with cleanup(child.kill), cleanup(lambda: win32job.TerminateJobObject(job, 1)):
+                raise TimeoutError("WMI TCP range query timed out after 15s") from error
+        if child.returncode:
+            elapsed = time.monotonic() - started
+            raise RuntimeError(f"WMI TCP range query exited {child.returncode} after {elapsed:.3f}s: {stderr}")
+    try:
+        rows = json.loads(output)["rows"]
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list):
+            raise ValueError("Expected one row")
+        row = rows[0]
+        start, count = row
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"Expected one WMI TCP range row, got {output!r}") from error
+    if type(start) is not int or type(count) is not int or not 0 < start < start + count <= 65536:
+        raise ValueError(f"Invalid WMI TCP range: {row!r}")
     return range(start, start + count)
 
 
@@ -413,6 +456,39 @@ def test_failure(browser, scratch):
         wait_for(lambda: fixture.port_is_closed(fixture.mcp), "failed startup left the MCP listener")
 
 
+def test_tcp_query_errors():
+    for rows in ([], [[1, 2], [3, 4]], [["49152", 1]], [[1, False]], [[0, 1]], [[1, 0]], [[65535, 2]]):
+        with patch.object(subprocess, "Popen") as spawn:
+            child = spawn.return_value.__enter__.return_value
+            child.returncode = 0
+            child.communicate.return_value = (json.dumps({"rows": rows}), "")
+            try:
+                dynamic_ports.__wrapped__()
+            except ValueError as error:
+                assert "WMI TCP range" in str(error)
+            else:
+                raise AssertionError(f"Accepted invalid TCP range: {rows!r}")
+
+    with patch.object(subprocess, "Popen") as spawn:
+        child = spawn.return_value.__enter__.return_value
+        child.returncode = 17
+        child.communicate.return_value = ("", "provider unavailable")
+        try:
+            dynamic_ports.__wrapped__()
+        except RuntimeError as error:
+            assert "17" in str(error) and "provider unavailable" in str(error)
+        else:
+            raise AssertionError("WMI failure lost")
+        child.communicate.side_effect = subprocess.TimeoutExpired("WMI", 15)
+        try:
+            dynamic_ports.__wrapped__()
+        except TimeoutError as error:
+            assert "WMI" in str(error)
+            child.kill.assert_called_once_with()
+        else:
+            raise AssertionError("WMI timeout lost")
+
+
 def test_claim_errors():
     denied = win32api.error(winerror.ERROR_ACCESS_DENIED, "CreateMutex", "denied")
     with patch.object(win32event, "CreateMutex", side_effect=denied):
@@ -430,7 +506,7 @@ def test_claim_errors():
 def test_concurrent_ports():
     # Keep the first selector alive without binding. Use the high end of the
     # same range so the test does not ordinarily contend with real launches.
-    # Share the machine-wide snapshot instead of running a second PowerShell.
+    # Share the machine-wide snapshot instead of running a second WMI query.
     dynamic = dynamic_ports()
     script = """
 import sys
@@ -650,6 +726,7 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
         with cleanup(browser.close):
+            test_tcp_query_errors()
             test_claim_errors()
             test_concurrent_ports()
             test_claim_inheritance(scratch)
