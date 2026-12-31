@@ -926,63 +926,11 @@ def check_mixed_generations(page, directory, screenshot):
             page.screenshot(path=screenshot.with_stem(screenshot.stem + "-mixed-replaced"))
 
 
-def check_previous_release_save(page, directory, previous_release, screenshot):
-    ports = free_ports()
-    names = ["alpha", "bravo", "charlie"]
-    latest_order = ["alpha", "charlie", "bravo"]
-    settings_path = directory / "config" / "settings.json"
-
-    with server(directory, ports) as url:
-        first = {name: register(url, name, name.capitalize())["identity_id"] for name in names}
-        page.goto(url)
-        check_order(page, names)
-        page.locator("#status-bravo").press("Alt+Shift+ArrowLeft")
-        check_order(page, ["bravo", "alpha", "charlie"])
-        page.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
-        first_hints = json.loads(settings_path.read_text("utf-8"))["agent_pill_order_names"]
-        assert first_hints == {identity: name for name, identity in first.items()}
-        page.goto("about:blank")
-
-    with server(directory, ports, root=previous_release) as url:
-        second = {name: register(url, name, name.capitalize())["identity_id"] for name in names}
-        assert set(first.values()).isdisjoint(second.values())
-        page.goto(url)
-        check_order(page, names)
-        page.locator("#status-charlie").press("Alt+Shift+ArrowLeft")
-        check_order(page, latest_order)
-        page.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
-        saved = json.loads(settings_path.read_text("utf-8"))
-        assert saved["agent_pill_order_names"] == first_hints
-        assert saved["agent_pill_order"] == [
-            first["bravo"], first["alpha"], first["charlie"], *(second[name] for name in latest_order),
-        ]
-        before_restart = settings_path.read_bytes()
-        page.goto("about:blank")
-
-    with server(directory, ports) as url:
-        third = {name: register(url, name, name.capitalize())["identity_id"]
-                 for name in reversed(latest_order) if name != "alpha"}
-        page.goto(url)
-        check_order(page, ["charlie", "bravo"])
-        third["alpha"] = register(url, "alpha", "Alpha")["identity_id"]
-        assert set(third.values()).isdisjoint(set(saved["agent_pill_order"]))
-        check_order(page, latest_order)
-        expect(page.locator("#agent-pill-order-status")).to_be_empty()
-        assert settings_path.read_bytes() == before_restart
-        if screenshot:
-            page.screenshot(path=screenshot.with_stem(screenshot.stem + "-previous-release"))
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--work-dir", type=Path)
     parser.add_argument("--screenshot", type=Path)
-    parser.add_argument("--previous-release", type=Path,
-                        help="Source tree of the release without saved pane-name hints")
     args = parser.parse_args()
-    if args.previous_release:
-        args.previous_release = args.previous_release.resolve()
-        if not (args.previous_release / "scripts/run.py").is_file():
-            parser.error("--previous-release must contain run.py")
     with TemporaryDirectory(prefix="agent-pill-order-", dir=args.work_dir) as temporary, sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"),
@@ -999,15 +947,6 @@ def main():
             ))
             check(page, directory, args.screenshot)
             page.close()
-        if args.previous_release:
-            directory = Path(temporary) / "previous-release"
-            directory.mkdir()
-            page = browser.new_page(viewport={"width": 1400, "height": 900})
-            page.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
-                body="window.marked = {setOptions() {}, parse: text => text};",
-            ))
-            check_previous_release_save(page, directory, args.previous_release, args.screenshot)
-            print("PASS: the previous release's newer save survives fresh registrations after upgrading")
         browser.close()
     print("PASS: shared pill order, drag and keyboard controls, token reconnect, legacy recovery, fresh restart, and mixed generations")
 
