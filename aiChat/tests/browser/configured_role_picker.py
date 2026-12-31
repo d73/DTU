@@ -3,14 +3,18 @@
 import argparse
 import json
 import os
+import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import agent_pill_order
-from agent_pill_order import free_ports, post, server
+from agent_pill_order import free_ports, heartbeat, post, server
 from playwright.sync_api import expect, sync_playwright
 from role_mentions import fixture_install
 
@@ -20,6 +24,27 @@ from aichat.wrappers.wrapper import _register_instance
 
 TITLES = ["Architect", "Builder", "Designer", "Orchestrator", "QA", "Reviewer", "Support", "Warden"]
 
+
+@contextmanager
+def keep_online(url):
+    # Registration can expire during a slow picker action, before the next step.
+    agents = []
+    stop = Event()
+
+    def refresh():
+        while not stop.wait(3):
+            for agent in agents.copy():
+                if stop.is_set():
+                    return
+                heartbeat(url, agent)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        worker = pool.submit(refresh)
+        try:
+            yield agents.append
+        finally:
+            stop.set()
+            worker.result()
 
 
 def check_picker(page, directory, setting, screenshot_dir):
@@ -33,8 +58,9 @@ def check_picker(page, directory, setting, screenshot_dir):
     data.mkdir()
     (data / "roles.json").write_text(json.dumps({"legacy": "Worker"}), encoding="utf-8")
     ports = free_ports()
-    with patch.object(agent_pill_order, "ROOT", install), server(directory, ports) as url:
+    with patch.object(agent_pill_order, "ROOT", install), server(directory, ports) as url, keep_online(url) as track:
         legacy = post(url, "/api/register", {"base": "codex", "name": "legacy"})
+        track(legacy)
         sent = post(url, "/api/send", {"text": "Role picker fixture"}, {"Authorization": f"Bearer {legacy['token']}"})
         page.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
             content_type="text/javascript", body="window.marked = {setOptions() {}, parse: text => text};",
@@ -63,7 +89,7 @@ def check_picker(page, directory, setting, screenshot_dir):
             expect(bubble_picker.get_by_role("button", name="Observer", exact=True)).to_be_visible()
             return
 
-        _register_instance(urlsplit(url).port, "codex", name="pilot", role="Release Pilot")
+        track(_register_instance(urlsplit(url).port, "codex", name="pilot", role="Release Pilot"))
         for trigger, picker in ((pill, status_picker), (bubble, bubble_picker)):
             open_picker(trigger)
             custom = picker.get_by_label("Custom role")
@@ -78,8 +104,10 @@ def check_picker(page, directory, setting, screenshot_dir):
 
         # Presets come from roles in this session, not from a static catalog.
         for index, title in enumerate(TITLES):
-            _register_instance(urlsplit(url).port, "codex", name=f"preset{index}", role=title)
+            track(_register_instance(urlsplit(url).port, "codex", name=f"preset{index}", role=title))
         expect(page.locator("#status-preset7")).to_be_attached()
+        expect(pill).to_be_visible()
+        expect(pill).to_have_class(re.compile(r"\bavailable\b"))
         pickers = ((pill, status_picker, "status"), (bubble, bubble_picker, "bubble"))
         for trigger, picker, prefix in pickers:
             open_picker(trigger)
@@ -141,8 +169,9 @@ def check_equivalent_leader_title(page, directory):
     presence = MessageStore(data / "messages.jsonl").add(
         "boss", "boss disconnected", msg_type="leave", channel="general",
     )
-    with patch.object(agent_pill_order, "ROOT", install), server(directory, free_ports()) as url:
+    with patch.object(agent_pill_order, "ROOT", install), server(directory, free_ports()) as url, keep_online(url) as track:
         leader = post(url, "/api/register", {"base": "codex", "name": "boss", "role": "Boß"})
+        track(leader)
         sent = post(url, "/api/send", {"text": "Boss fixture"}, {"Authorization": f"Bearer {leader['token']}"})
         page.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
             content_type="text/javascript", body="window.marked = {setOptions() {}, parse: text => text};",
