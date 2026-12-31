@@ -56,7 +56,7 @@ def _summary(body: bytearray, origin: str) -> tuple[str, str, str, int]:
 
 
 class ReportCollector:
-    """One window per web middleware instance, updated on its event loop."""
+    """Limit requests per minute and log each signature once per server lifetime."""
 
     def __init__(self):
         self.start = time.monotonic()
@@ -76,7 +76,6 @@ class ReportCollector:
         if now - self.start >= 60:
             self.start = now
             self.count = 0
-            self.seen.clear()
         if self.count >= MAX_REPORTS:
             return Response(status_code=429)
         self.count += 1

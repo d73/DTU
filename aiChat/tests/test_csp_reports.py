@@ -73,7 +73,7 @@ class ReportTests(unittest.TestCase):
         self.assertIn("script-src-attr inline /static/chat/socket.js:42", logs.output[0])
         self.assertNotIn("private", str(logs.output))
 
-    def test_window_limits_requests_and_resets_deduplication(self):
+    def test_rate_window_resets_without_logging_duplicates_again(self):
         with (patch("aichat.server.csp_reports.MAX_REPORTS", 2),
               patch("aichat.server.csp_reports.time") as clock,
               self.assertLogs("aichat.server.csp_reports", level="WARNING") as logs):
@@ -82,4 +82,10 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual(self.client.post(PATH, headers=HEADERS, json=REPORT).status_code, expected)
             clock.monotonic.return_value += 60
             self.assertEqual(self.client.post(PATH, headers=HEADERS, json=REPORT).status_code, 204)
+            for line in (43, 44):
+                clock.monotonic.return_value += 60
+                report = {"csp-report": REPORT["csp-report"] | {"line-number": line}}
+                self.assertEqual(self.client.post(PATH, headers=HEADERS, json=report).status_code, 204)
         self.assertEqual(len(logs.output), 2)
+        self.assertIn(":42", logs.output[0])
+        self.assertIn(":43", logs.output[1])
