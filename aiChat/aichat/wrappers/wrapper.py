@@ -352,6 +352,158 @@ def _exchange_mention_recovery(port, name, token, identity, attempts, ready, res
     return result.get("mention_wake"), result.get("mention_pending") is True
 
 
+class _MentionRecovery:
+    """Pending delivery reports and follow-ups belong to a single watcher."""
+
+    def __init__(self):
+        self.recovery_identity = None
+        self.attempts = {}
+        self.followup = None
+        self.pending_followup = False
+        self.next_recovery_poll = 0
+        self.last_injection = float("-inf")
+
+    def flush(self, server_port, name, get_token_fn, identity_id):
+        if self.attempts and get_token_fn and identity_id == self.recovery_identity and time.monotonic() >= self.next_recovery_poll:
+            self.next_recovery_poll = time.monotonic() + 5
+            try:
+                _, self.pending_followup = _exchange_mention_recovery(
+                    server_port, name, get_token_fn(), identity_id, list(self.attempts.values()), False, None,
+                )
+            except (OSError, ValueError):
+                pass
+            else:
+                self.attempts.clear()
+                self.next_recovery_poll = 0
+
+    def poll(self, entry, server_port, name, get_token_fn, identity_id, input_ready, get_identity_id_fn):
+        if self.recovery_identity != identity_id:
+            self.recovery_identity = identity_id
+            self.attempts.clear()
+            self.followup = None
+            self.pending_followup = False
+            self.next_recovery_poll = 0
+        now = time.monotonic()
+        ready = input_ready is not None and entry is None and now - self.last_injection >= 3 and input_ready()
+        if entry is None and now >= self.next_recovery_poll and (self.attempts or (ready and (self.pending_followup or self.followup))):
+            self.next_recovery_poll = now + 5
+            try:
+                recovered, self.pending_followup = _exchange_mention_recovery(
+                    server_port, name, get_token_fn(), identity_id,
+                    list(self.attempts.values()), ready, self.followup["message_id"] if self.followup else None,
+                )
+            except (OSError, ValueError):
+                pass  # Keep queued reports for the next exchange.
+            else:
+                self.attempts.clear()
+                if ready:
+                    self.followup = recovered
+                    if self.followup and input_ready is not None and input_ready() and get_identity_id_fn() == identity_id:
+                        entry, self.followup = {**self.followup, "mention_followup": True}, None
+        return entry
+
+    def record(self, entry, channel, is_followup, identity_id, get_token_fn, accepted, unconfirmed, managed, input_ready):
+        self.last_injection = time.monotonic()
+        message_id = entry.get("message_id" if is_followup else "mention_id")
+        keys = entry.get("receipts", [])
+        # A managed refusal was requeued. An ambiguous managed send is
+        # reported for manual recovery without scheduling an automatic wake.
+        if (identity_id and get_token_fn and (keys or type(message_id) is int)
+                and (accepted or unconfirmed or not managed)):
+            self.attempts[(channel, message_id, tuple(keys))] = {
+                "message_id": message_id, "accepted": accepted, "receipts": keys,
+                "final": managed or is_followup or input_ready is None,
+            }
+            self.next_recovery_poll = 0
+
+
+def _prepare_trigger(entry, is_followup, trigger_flag, managed):
+    # Signal activity before injecting, including while the CLI is thinking.
+    if trigger_flag is not None:
+        trigger_flag[0] = True
+    if not is_followup and not (managed and "human_message_id" in entry):
+        time.sleep(0.5)
+
+
+def _trigger_prompt(entry, channel, managed, is_followup):
+    delivery_id = None
+    job_id = entry.get("job_id")
+    custom_prompt = entry.get("prompt")
+    direct = managed and "human_message_id" in entry and entry.get("text") and not custom_prompt
+    if direct:
+        target = f"job_id={job_id}" if job_id else f"#{channel}"
+        receipt = next(iter(entry.get("receipts", [])), None)
+        delivery_id = f"chat-{receipt}" if receipt else f"chat-{job_id or 0}-{entry['human_message_id']}"
+        prompt = (f"aiChat {target}, message #{entry['human_message_id']}. "
+                  f"Use MCP to read context and respond in {target}.\n{entry['text']}")
+    elif isinstance(custom_prompt, str) and custom_prompt.strip():
+        prompt = custom_prompt.strip()
+    elif entry.get("kind") == "suggestion_accepted" and job_id:
+        prompt = f"use mcp to read job_id={job_id} - your suggestion was accepted, take appropriate action and respond"
+    elif job_id:
+        prompt = f"use mcp to read job_id={job_id} - you're mentioned in a job thread, take appropriate action and respond"
+    elif is_followup:
+        message_id = entry["message_id"]
+        since_id = message_id - 1 or -1
+        prompt = (
+            f"use mcp to read #{channel} - you're mentioned in message #{message_id}, take appropriate action and respond. "
+            f"If the default read does not include that message, use chat_read for #{channel} with since_id={since_id}."
+        )
+    else:
+        prompt = f"use mcp to read #{channel} - you're mentioned, take appropriate action and respond"
+    return prompt, delivery_id
+
+
+def _append_role(prompt, server_port, get_identity_fn):
+    # Use current identity (may have changed via rename)
+    current_name, _ = get_identity_fn()
+    role = _fetch_role(server_port, current_name)
+    if role:
+        prompt += f"\n\nROLE: {role}"
+    return prompt, current_name
+
+
+def _prompt_rules(rules_data, refresh_interval, trigger_count, last_rules_revision):
+    prompt = ""
+    rules_revision = None
+    if rules_data:
+        # Use server-side refresh_interval (live from settings UI)
+        ri = rules_data.get("refresh_interval", refresh_interval)
+        revision = rules_data["epoch"], tuple(rules_data.get("audience", ()))
+        need_inject = revision != last_rules_revision or (ri > 0 and trigger_count % ri == 0)
+        if need_inject:
+            if rules_data["rules"]:
+                rules_text = "; ".join(rules_data["rules"])
+                prompt += f"\n\nRULES:\n{rules_text}"
+            elif last_rules_revision is not None:
+                prompt += "\n\nRULES:\nNo active rules apply."
+            rules_revision = revision
+    return prompt, rules_revision
+
+
+def _inject_trigger(managed, queue_file, identity_id, entry, inject_fn, prompt, delivery_id):
+    try:
+        if managed:
+            delivered = dispatch_managed(queue_file, identity_id, entry, lambda: (
+                inject_fn(prompt, delivery_id=delivery_id) if delivery_id is not None else inject_fn(prompt)
+            ))
+        else:
+            # Flatten to single line — multi-line text triggers paste
+            # detection in CLIs (Claude Code shows "[Pasted text +N]")
+            # which can break injection of long session prompts
+            delivered = inject_fn(prompt.replace("\n", " "))
+    except Exception as exc:  # noqa: BLE001 - Injection may have succeeded before failure.
+        from aichat.common.pty_bridge import prompt_delivery_diagnostic
+
+        # A lost acknowledgement can follow a successful paste.
+        stage, reason, exception_type = prompt_delivery_diagnostic(exc)
+        print("  [wrapper] Prompt delivery was not confirmed; check the agent before resending. "
+              f"(stage={stage}, reason={reason}, exception={exception_type})", flush=True)
+        return False, True
+    # tmux reports unconfirmed delivery with False instead of raising.
+    return delivered is not False, False
+
+
 def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = False, trigger_flag=None,
                    server_port: int | None = None, get_token_fn=None, refresh_interval: int = 10,
                    get_identity_id_fn=None, input_ready=None, managed=False, chat_ready=None):
@@ -362,27 +514,12 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
     first_mention = True
     last_rules_revision = None
     trigger_count = 0
-    recovery_identity = None
-    attempts = {}
-    followup = None
-    pending_followup = False
-    next_recovery_poll = 0
-    last_injection = float("-inf")
+    recovery = _MentionRecovery()
     while True:
         try:
             name, queue_file = get_identity_fn()
             identity_id = get_identity_id_fn() if get_identity_id_fn else ""
-            if attempts and get_token_fn and identity_id == recovery_identity and time.monotonic() >= next_recovery_poll:
-                next_recovery_poll = time.monotonic() + 5
-                try:
-                    _, pending_followup = _exchange_mention_recovery(
-                        server_port, name, get_token_fn(), identity_id, list(attempts.values()), False, None,
-                    )
-                except (OSError, ValueError):
-                    pass
-                else:
-                    attempts.clear()
-                    next_recovery_poll = 0
+            recovery.flush(server_port, name, get_token_fn, identity_id)
             direct_only = managed and (input_ready is None or not input_ready())
             if managed and (not identity_id or (direct_only and not (chat_ready and chat_ready()))):
                 time.sleep(.25)
@@ -390,130 +527,34 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
             entry = (take_trigger(queue_file, identity_id, managed=True, direct_only=direct_only)
                      if managed else take_trigger(queue_file, identity_id))
             if identity_id and get_token_fn and get_identity_id_fn:
-                if recovery_identity != identity_id:
-                    recovery_identity = identity_id
-                    attempts.clear()
-                    followup = None
-                    pending_followup = False
-                    next_recovery_poll = 0
-                now = time.monotonic()
-                ready = input_ready is not None and entry is None and now - last_injection >= 3 and input_ready()
-                if entry is None and now >= next_recovery_poll and (attempts or (ready and (pending_followup or followup))):
-                    next_recovery_poll = now + 5
-                    try:
-                        recovered, pending_followup = _exchange_mention_recovery(
-                            server_port, name, get_token_fn(), identity_id,
-                            list(attempts.values()), ready, followup["message_id"] if followup else None,
-                        )
-                    except (OSError, ValueError):
-                        pass  # Keep queued reports for the next exchange.
-                    else:
-                        attempts.clear()
-                        if ready:
-                            followup = recovered
-                            if followup and input_ready is not None and input_ready() and get_identity_id_fn() == identity_id:
-                                entry, followup = {**followup, "mention_followup": True}, None
+                entry = recovery.poll(entry, server_port, name, get_token_fn, identity_id, input_ready, get_identity_id_fn)
             if entry is not None:
                 is_followup = entry.get("mention_followup") is True
-                # Signal activity before injecting, including while the CLI is thinking.
-                if trigger_flag is not None:
-                    trigger_flag[0] = True
-                if not is_followup and not (managed and "human_message_id" in entry):
-                    time.sleep(0.5)
-
+                _prepare_trigger(entry, is_followup, trigger_flag, managed)
                 channel = entry.get("channel", "general")
-                job_id = entry.get("job_id")
-                custom_prompt = entry.get("prompt")
-                direct = managed and "human_message_id" in entry and entry.get("text") and not custom_prompt
-                if direct:
-                    target = f"job_id={job_id}" if job_id else f"#{channel}"
-                    receipt = next(iter(entry.get("receipts", [])), None)
-                    delivery_id = f"chat-{receipt}" if receipt else f"chat-{job_id or 0}-{entry['human_message_id']}"
-                    prompt = (f"aiChat {target}, message #{entry['human_message_id']}. "
-                              f"Use MCP to read context and respond in {target}.\n{entry['text']}")
-                elif isinstance(custom_prompt, str) and custom_prompt.strip():
-                    prompt = custom_prompt.strip()
-                elif entry.get("kind") == "suggestion_accepted" and job_id:
-                    prompt = f"use mcp to read job_id={job_id} - your suggestion was accepted, take appropriate action and respond"
-                elif job_id:
-                    prompt = f"use mcp to read job_id={job_id} - you're mentioned in a job thread, take appropriate action and respond"
-                elif is_followup:
-                    message_id = entry["message_id"]
-                    since_id = message_id - 1 or -1
-                    prompt = (
-                        f"use mcp to read #{channel} - you're mentioned in message #{message_id}, take appropriate action and respond. "
-                        f"If the default read does not include that message, use chat_read for #{channel} with since_id={since_id}."
-                    )
-                else:
-                    prompt = f"use mcp to read #{channel} - you're mentioned, take appropriate action and respond"
-
-                # Use current identity (may have changed via rename)
-                current_name, _ = get_identity_fn()
-                role = _fetch_role(server_port, current_name)
-                if role:
-                    prompt += f"\n\nROLE: {role}"
+                prompt, delivery_id = _trigger_prompt(entry, channel, managed, is_followup)
+                prompt, current_name = _append_role(prompt, server_port, get_identity_fn)
 
                 # Smart rules injection: first trigger, epoch change, or periodic refresh
                 _token = get_token_fn() if get_token_fn else ""
                 rules_data = _fetch_active_rules(server_port, _token)
-                rules_revision = None
                 trigger_count += 1
-                if rules_data:
-                    # Use server-side refresh_interval (live from settings UI)
-                    ri = rules_data.get("refresh_interval", refresh_interval)
-                    revision = rules_data["epoch"], tuple(rules_data.get("audience", ()))
-                    need_inject = revision != last_rules_revision or (ri > 0 and trigger_count % ri == 0)
-                    if need_inject:
-                        if rules_data["rules"]:
-                            rules_text = "; ".join(rules_data["rules"])
-                            prompt += f"\n\nRULES:\n{rules_text}"
-                        elif last_rules_revision is not None:
-                            prompt += "\n\nRULES:\nNo active rules apply."
-                        rules_revision = revision
-
+                suffix, rules_revision = _prompt_rules(rules_data, refresh_interval, trigger_count, last_rules_revision)
+                prompt += suffix
                 if first_mention and is_multi_instance:
                     prompt += _IDENTITY_HINT
                     first_mention = False
-                # Flatten to single line — multi-line text triggers paste
-                # detection in CLIs (Claude Code shows "[Pasted text +N]")
-                # which can break injection of long session prompts
-                accepted = False
-                unconfirmed = False
-                try:
-                    if managed and (get_identity_id_fn is None or get_identity_id_fn() != identity_id):
-                        continue
-                    if managed:
-                        delivered = dispatch_managed(queue_file, identity_id, entry, lambda: (
-                            inject_fn(prompt, delivery_id=delivery_id) if direct else inject_fn(prompt)  # noqa: B023 - dispatch_managed calls send inline under the quota lock.
-                        ))
-                    else:
-                        delivered = inject_fn(prompt.replace("\n", " "))
-                except Exception as exc:  # noqa: BLE001 - Injection may have succeeded before failure.
-                    unconfirmed = True
-                    from aichat.common.pty_bridge import prompt_delivery_diagnostic
-
-                    # A lost acknowledgement can follow a successful paste.
-                    stage, reason, exception_type = prompt_delivery_diagnostic(exc)
-                    print("  [wrapper] Prompt delivery was not confirmed; check the agent before resending. "
-                          f"(stage={stage}, reason={reason}, exception={exception_type})", flush=True)
-                else:
-                    accepted = delivered is not False
-                    # tmux reports unconfirmed delivery with False instead of raising.
-                    if accepted and rules_revision is not None:
-                        last_rules_revision = rules_revision
-                        _report_rule_sync(server_port, current_name, rules_revision[0], _token)
-                last_injection = time.monotonic()
-                message_id = entry.get("message_id" if is_followup else "mention_id")
-                keys = entry.get("receipts", [])
-                # A managed refusal was requeued. An ambiguous managed send is
-                # reported for manual recovery without scheduling an automatic wake.
-                if (identity_id and get_token_fn and (keys or type(message_id) is int)
-                        and (accepted or unconfirmed or not managed)):
-                    attempts[(channel, message_id, tuple(keys))] = {
-                        "message_id": message_id, "accepted": accepted, "receipts": keys,
-                        "final": managed or is_followup or input_ready is None,
-                    }
-                    next_recovery_poll = 0
+                if managed and (get_identity_id_fn is None or get_identity_id_fn() != identity_id):
+                    continue
+                accepted, unconfirmed = _inject_trigger(
+                    managed, queue_file, identity_id, entry, inject_fn, prompt, delivery_id,
+                )
+                if accepted and rules_revision is not None:
+                    last_rules_revision = rules_revision
+                    _report_rule_sync(server_port, current_name, rules_revision[0], _token)
+                recovery.record(
+                    entry, channel, is_followup, identity_id, get_token_fn, accepted, unconfirmed, managed, input_ready,
+                )
         except Exception:  # noqa: BLE001, S110 - Keep the queue watcher alive.
             pass
 
@@ -616,19 +657,7 @@ def _prepare_platform_launch(
     return run_agent, options
 
 
-def main():
-    import urllib.error
-    import urllib.request
-
-    from aichat.common.config_loader import apply_cli_overrides, load_config
-
-    # Apply AICHAT_* overrides (from CLI flags or env) BEFORE loading
-    # config so the wrapper connects to the same data_dir/ports as a server
-    # launched with matching flags.
-    apply_cli_overrides()
-    config = load_config(ROOT)
-    args, extra = _parse_wrapper_args(list(config.get("agents", {})))
-
+def _launch_config(args, config):
     agent = args.agent
     agent_cfg = config.get("agents", {}).get(agent, {})
     # Ordinary shells also inherit a pane ID. Only bridge credentials and the protocol flag signal agent launch.
@@ -643,16 +672,13 @@ def main():
         agent_cfg = dict(agent_cfg, mcp_inject="proxy_flag", mcp_transport="http")
     cwd = agent_cfg.get("cwd", ".")
     if args.inherit_cwd:
-        project_dir = Path.cwd().resolve()
-        cwd = project_dir
+        cwd = project_dir = Path.cwd().resolve()
     else:
         project_dir = (ROOT / cwd).resolve()
-    command = agent_cfg.get("command", agent)
-    data_dir = ROOT / config.get("server", {}).get("data_dir", "./data")
-    data_dir.mkdir(parents=True, exist_ok=True)
-    server_port = configured_port(config)
-    mcp_cfg = config.get("mcp", {})
+    return agent_cfg, bridged, cwd, project_dir
 
+
+def _connection_settings(agent, agent_cfg, mcp_cfg):
     try:
         inject_cfg = _resolve_mcp_inject(agent, agent_cfg)
         transport = inject_cfg.get("mcp_transport", agent_cfg.get("mcp_transport", "http"))
@@ -668,16 +694,12 @@ def main():
         print(f"  Valid modes: {', '.join(sorted(_VALID_INJECT_MODES))}")
         sys.exit(1)
     needs_proxy = inject_mode in ("proxy_flag", "")
+    return inject_cfg, server_url, activity_profile, provider, inject_mode, needs_proxy
 
-    resolved = shutil.which(command)
-    if not resolved:
-        print(f"  Error: '{command}' not found on PATH.")
-        print("  Install it first, then try again.")
-        sys.exit(1)
-    command = resolved
 
+def _startup_registration(server_port, agent, args):
     try:
-        registration = _register_at_startup(
+        return _register_at_startup(
             server_port, agent, args.label, args.name, role=args.role, color=args.color,
         )
     except Exception as exc:  # noqa: BLE001 - Report registration errors at the CLI boundary.
@@ -685,28 +707,336 @@ def main():
         print("  Wrapper cannot continue without a registered identity.")
         sys.exit(1)
 
-    assigned_name = registration["name"]
-    assigned_token = registration["token"]
-    _identity_lock = threading.Lock()
-    _identity = {
-        "name": assigned_name,
-        "queue": data_dir / f"{assigned_name}_queue.jsonl",
-        "token": assigned_token,
-        "id": registration.get("identity_id", ""),
-    }
 
-    def get_identity():
-        with _identity_lock:
-            return _identity["name"], _identity["queue"]
+def _start_proxy(server_url, assigned_name, assigned_token):
+    from aichat.wrappers.mcp_proxy import McpIdentityProxy
 
-    def get_token():
-        with _identity_lock:
-            return _identity["token"]
+    upstream_base, _, path = server_url.rpartition("/")
+    proxy_path = f"/{path}"
 
-    def get_identity_id():
-        with _identity_lock:
-            return _identity["id"]
+    pending_proxy = McpIdentityProxy(
+        upstream_base=upstream_base,
+        upstream_path=proxy_path,
+        agent_name=assigned_name,
+        instance_token=assigned_token,
+    )
+    if pending_proxy.start() is False:
+        print("  Failed to start MCP proxy.")
+        sys.exit(1)
+    proxy = pending_proxy
+    return proxy, proxy_path
 
+
+class _RuntimeIdentity:
+    def __init__(self, registration, data_dir):
+        self.data_dir = data_dir
+        assigned_name = registration["name"]
+        assigned_token = registration["token"]
+        self._identity_lock = threading.Lock()
+        self._identity = {
+            "name": assigned_name,
+            "queue": data_dir / f"{assigned_name}_queue.jsonl",
+            "token": assigned_token,
+            "id": registration.get("identity_id", ""),
+        }
+
+    def get_identity(self):
+        with self._identity_lock:
+            return self._identity["name"], self._identity["queue"]
+
+    def get_token(self):
+        with self._identity_lock:
+            return self._identity["token"]
+
+    def get_identity_id(self):
+        with self._identity_lock:
+            return self._identity["id"]
+
+    def invalidate(self):
+        with self._identity_lock:
+            self._identity["id"] = ""
+
+    def credentials(self):
+        with self._identity_lock:
+            return self._identity["name"], self._identity["token"]
+
+    def update(self, proxy, rewrite, new_name=None, new_token=None, new_identity_id=None):
+        with self._identity_lock:
+            old_name = self._identity["name"]
+            old_token = self._identity["token"]
+            changed = False
+            if new_name and new_name != old_name:
+                self._identity["name"] = new_name
+                self._identity["queue"] = self.data_dir / f"{new_name}_queue.jsonl"
+                changed = True
+            if new_token and new_token != old_token:
+                self._identity["token"] = new_token
+                changed = True
+            if new_identity_id is not None:
+                self._identity["id"] = new_identity_id
+            current_name = self._identity["name"]
+            current_token = self._identity["token"]
+
+        if changed and proxy is not None:
+            proxy.agent_name = current_name
+            proxy.token = current_token
+        if changed:
+            if new_name and new_name != old_name:
+                print(f"  Identity updated: {old_name} -> {new_name}")
+            if new_token and new_token != old_token:
+                print(f"  Session refreshed for @{current_name}")
+            rewrite(current_name, current_token)
+
+        return changed
+
+
+def _heartbeat(identity, server_port, args, set_runtime_identity):
+    import urllib.error
+    import urllib.request
+
+    agent = args.agent
+    while True:
+        current_name, _ = identity.get_identity()
+        current_token = identity.get_token()
+        url = f"http://127.0.0.1:{server_port}/api/heartbeat/{current_name}"
+        try:
+            req = urllib.request.Request(
+                url,
+                method="POST",
+                data=b"",
+                headers=_auth_headers(current_token),
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                resp_data = json.loads(resp.read())
+            server_name = resp_data.get("name", current_name)
+            if server_name != current_name:
+                set_runtime_identity(server_name)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409:
+                if args.managed_runtime:
+                    # Never rebind a running provider's MCP proxy to a new registration.
+                    identity.invalidate()
+                    return
+                try:
+                    replacement = _register_instance(
+                        server_port, agent, args.label, current_name if args.name else None,
+                        color=args.color,
+                    )
+                    set_runtime_identity(replacement["name"], replacement["token"],
+                                         replacement.get("identity_id", ""))
+                    _notify_recovery(identity.data_dir, replacement["name"])
+                except Exception:  # noqa: BLE001, S110 - Keep recovery attempts isolated.
+                    pass
+            time.sleep(5)
+            continue
+        except Exception:  # noqa: BLE001 - Retry polling after transient failures.
+            time.sleep(5)
+            continue
+
+        time.sleep(5)
+
+
+class _QueueSupervisor:
+    def __init__(self, identity, watcher_kwargs):
+        self.identity = identity
+        self.watcher_kwargs = watcher_kwargs
+        self.thread = None
+        self.inject = None
+
+    def start(self, inject_fn):
+        self.inject = inject_fn
+        self.thread = threading.Thread(
+            target=_queue_watcher,
+            args=(self.identity.get_identity, inject_fn),
+            kwargs=self.watcher_kwargs,
+            daemon=True,
+        )
+        self.thread.start()
+
+    def monitor(self):
+        while True:
+            time.sleep(5)
+            if self.thread and not self.thread.is_alive() and self.inject:
+                self.start(self.inject)
+                current_name, _ = self.identity.get_identity()
+                _notify_recovery(self.identity.data_dir, current_name)
+
+
+class _ActivityMonitor:
+    def __init__(self, identity, server_port, managed):
+        self.identity = identity
+        self.server_port = server_port
+        self.managed = managed
+        self.checker = None
+        self.ready_sample = None
+
+    def set_checker(self, checker):
+        self.checker = checker
+
+    def input_ready(self):
+        sample = self.ready_sample
+        if not sample or sample[0] is not self.checker:
+            return False
+        _, since, observed_at = sample
+        return observed_at - since >= 2 and time.monotonic() - observed_at <= 2
+
+    def chat_ready(self):
+        return bool(self.checker and self.checker.chat_ready())
+
+    def update_readiness(self, checker, active, needs, now):
+        previously_ready = self.ready_sample
+        if active is False and not needs and getattr(checker, "input_ready", lambda: False)():
+            since = now
+            if (previously_ready and previously_ready[0] is checker
+                    and now - previously_ready[2] <= 2):
+                since = previously_ready[1]
+            self.ready_sample = (checker, since, now)
+        else:
+            self.ready_sample = None
+
+    def run(self):
+        import urllib.request
+
+        last_active = None
+        last_known = None
+        last_report_time = 0
+        last_needs = False
+        last_label = None
+        REPORT_INTERVAL = 3  # re-send state every 3s while active (keeps server lease fresh)
+        while True:
+            time.sleep(1)
+            checker = self.checker
+            if not checker:
+                self.ready_sample = None
+                continue
+            try:
+                active = checker()
+                known = active is not None
+                label = checker.label() if self.managed else None
+                needs = bool(getattr(checker, "needs_input", lambda: False)())
+                now = time.monotonic()
+                self.update_readiness(checker, active, needs, now)
+                # Send on state change, periodically while active (refresh lease),
+                # or periodically while idle (keep presence alive)
+                IDLE_REPORT_INTERVAL = 8  # keep-alive while idle
+                should_send = (
+                    active != last_active
+                    or known != last_known
+                    or needs != last_needs
+                    or label != last_label
+                    or ((active or needs) and now - last_report_time >= REPORT_INTERVAL)
+                    or (not active and now - last_report_time >= IDLE_REPORT_INTERVAL)
+                )
+                if should_send:
+                    current_name, _ = self.identity.get_identity()
+                    current_token = self.identity.get_token()
+                    url = f"http://127.0.0.1:{self.server_port}/api/heartbeat/{current_name}"
+                    report = {"active": active, "activity_known": known, "needs_input": needs}
+                    if self.managed:
+                        if checker is not self.checker or not self.identity.get_identity_id():
+                            continue
+                        report["managed_status"] = label
+                        report["runtime_request"] = checker.pending()
+                        if known:
+                            report["quota_binding"] = checker.state.get("quota_binding")
+                    body = json.dumps(report).encode()
+                    req = urllib.request.Request(
+                        url,
+                        method="POST",
+                        data=body,
+                        headers=_auth_headers(current_token, include_json=True),
+                    )
+                    resp = urllib.request.urlopen(req, timeout=5)
+                    if self.managed:
+                        answer = json.loads(resp.read(32768)).get("runtime_answer")
+                        if answer and not checker.resolve(answer):
+                            print("  [wrapper] Request changed. Check the TermGrid pane.", flush=True)
+                    last_active = active
+                    last_known = known
+                    last_needs = needs
+                    last_label = label
+                    last_report_time = now
+            except Exception:  # noqa: BLE001 - Skip unreadable readiness samples.
+                self.ready_sample = None
+
+
+def _shutdown(identity, server_port, proxy, launch_failed):
+    try:
+        current_name, current_token = identity.credentials()
+        if _retire_registration(server_port, current_name, current_token):
+            print(f"  Deregistered {current_name}")
+    except Exception:  # noqa: BLE001, S110 - Best effort deregistration on exit.
+        pass
+
+    if proxy is not None:
+        try:
+            proxy.stop()
+        except Exception:
+            if not launch_failed:
+                raise
+            print("  Failed to stop the MCP proxy during cleanup.")
+
+
+def _refresh_mcp_config(
+    inject_mode, needs_proxy, inject_cfg, instance_name, data_dir, proxy_url, new_token, mcp_cfg, project_dir,
+):
+    if not inject_mode or needs_proxy:
+        return  # proxy-based agents don't have config files to rewrite
+    try:
+        _apply_mcp_inject(
+            inject_cfg, instance_name, data_dir, proxy_url,
+            token=new_token, mcp_cfg=mcp_cfg,
+            project_dir=project_dir,
+        )
+    except Exception:  # noqa: BLE001, S110 - Registration survives config refresh failure.
+        pass
+
+
+def _show_launch(assigned_name, needs_proxy, inject_mode, mcp_settings_path, proxy_url, command, cwd):
+    print(f"  === {assigned_name.capitalize()} Chat Wrapper ===")
+    if not needs_proxy:
+        print(f"  MCP: direct connect ({inject_mode}) with bearer auth")
+        if mcp_settings_path:
+            print(f"  Config: {mcp_settings_path}")
+    elif proxy_url:
+        print(f"  Local MCP proxy: {proxy_url}")
+    print(f"  @{assigned_name} mentions auto-inject MCP reads")
+    print(f"  Starting {command} in {cwd}...\n")
+
+
+def _resolve_command(command):
+    resolved = shutil.which(command)
+    if not resolved:
+        print(f"  Error: '{command}' not found on PATH.")
+        print("  Install it first, then try again.")
+        sys.exit(1)
+    return resolved
+
+
+def main():
+    from aichat.common.config_loader import apply_cli_overrides, load_config
+
+    # Apply AICHAT_* overrides (from CLI flags or env) BEFORE loading
+    # config so the wrapper connects to the same data_dir/ports as a server
+    # launched with matching flags.
+    apply_cli_overrides()
+    config = load_config(ROOT)
+    args, extra = _parse_wrapper_args(list(config.get("agents", {})))
+
+    agent = args.agent
+    agent_cfg, bridged, cwd, project_dir = _launch_config(args, config)
+    command = agent_cfg.get("command", agent)
+    data_dir = ROOT / config.get("server", {}).get("data_dir", "./data")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    server_port = configured_port(config)
+    mcp_cfg = config.get("mcp", {})
+    inject_cfg, server_url, activity_profile, provider, inject_mode, needs_proxy = _connection_settings(
+        agent, agent_cfg, mcp_cfg,
+    )
+    command = _resolve_command(command)
+    registration = _startup_registration(server_port, agent, args)
+    identity = _RuntimeIdentity(registration, data_dir)
+    assigned_name, assigned_token = identity.credentials()
     proxy = None
     launch_failed = False
     try:
@@ -715,68 +1045,10 @@ def main():
         proxy_url = None
 
         if needs_proxy:
-            from aichat.wrappers.mcp_proxy import McpIdentityProxy
-
-            upstream_base, _, path = server_url.rpartition("/")
-            proxy_path = f"/{path}"
-
-            pending_proxy = McpIdentityProxy(
-                upstream_base=upstream_base,
-                upstream_path=proxy_path,
-                agent_name=assigned_name,
-                instance_token=assigned_token,
-            )
-            if pending_proxy.start() is False:
-                print("  Failed to start MCP proxy.")
-                sys.exit(1)
-            proxy = pending_proxy
+            proxy, proxy_path = _start_proxy(server_url, assigned_name, assigned_token)
             proxy_url = f"{proxy.url}{proxy_path}"
 
-        # Rewrite MCP config when token/name changes (e.g. after 409 re-register).
-        # Most CLIs won't re-read mid-session, but the file is correct for next restart.
-        def _rewrite_mcp_config(instance_name: str, new_token: str):
-            if not inject_mode or needs_proxy:
-                return  # proxy-based agents don't have config files to rewrite
-            try:
-                _apply_mcp_inject(
-                    inject_cfg, instance_name, data_dir, proxy_url,
-                    token=new_token, mcp_cfg=mcp_cfg,
-                    project_dir=project_dir,
-                )
-            except Exception:  # noqa: BLE001, S110 - Registration survives config refresh failure.
-                pass
-
-        def set_runtime_identity(new_name: str | None = None, new_token: str | None = None,
-                                 new_identity_id: str | None = None):
-            with _identity_lock:
-                old_name = _identity["name"]
-                old_token = _identity["token"]
-                changed = False
-                if new_name and new_name != old_name:
-                    _identity["name"] = new_name
-                    _identity["queue"] = data_dir / f"{new_name}_queue.jsonl"
-                    changed = True
-                if new_token and new_token != old_token:
-                    _identity["token"] = new_token
-                    changed = True
-                if new_identity_id is not None:
-                    _identity["id"] = new_identity_id
-                current_name = _identity["name"]
-                current_token = _identity["token"]
-
-            if changed and proxy is not None:
-                proxy.agent_name = current_name
-                proxy.token = current_token
-            if changed:
-                if new_name and new_name != old_name:
-                    print(f"  Identity updated: {old_name} -> {new_name}")
-                if new_token and new_token != old_token:
-                    print(f"  Session refreshed for @{current_name}")
-                _rewrite_mcp_config(current_name, current_token)
-
-            return changed
-
-        queue_file = _identity["queue"]
+        _, queue_file = identity.get_identity()
 
         strip_vars = {"CLAUDECODE"} | set(agent_cfg.get("strip_env", []))
         env = {k: v for k, v in os.environ.items() if k not in strip_vars}
@@ -800,187 +1072,34 @@ def main():
             resolved_command=command,
         )
 
-        print(f"  === {assigned_name.capitalize()} Chat Wrapper ===")
-        if not needs_proxy:
-            print(f"  MCP: direct connect ({inject_mode}) with bearer auth")
-            if mcp_settings_path:
-                print(f"  Config: {mcp_settings_path}")
-        elif proxy_url:
-            print(f"  Local MCP proxy: {proxy_url}")
-        print(f"  @{assigned_name} mentions auto-inject MCP reads")
-        print(f"  Starting {command} in {cwd}...\n")
+        _show_launch(assigned_name, needs_proxy, inject_mode, mcp_settings_path, proxy_url, command, cwd)
 
-        def _heartbeat():
-            while True:
-                current_name, _ = get_identity()
-                current_token = get_token()
-                url = f"http://127.0.0.1:{server_port}/api/heartbeat/{current_name}"
-                try:
-                    req = urllib.request.Request(
-                        url,
-                        method="POST",
-                        data=b"",
-                        headers=_auth_headers(current_token),
-                    )
-                    with urllib.request.urlopen(req, timeout=5) as resp:
-                        resp_data = json.loads(resp.read())
-                    server_name = resp_data.get("name", current_name)
-                    if server_name != current_name:
-                        set_runtime_identity(server_name)
-                except urllib.error.HTTPError as exc:
-                    if exc.code == 409:
-                        if args.managed_runtime:
-                            # Never rebind a running provider's MCP proxy to a new registration.
-                            with _identity_lock:
-                                _identity["id"] = ""
-                            return
-                        try:
-                            replacement = _register_instance(
-                                server_port, agent, args.label, current_name if args.name else None,
-                                color=args.color,
-                            )
-                            set_runtime_identity(replacement["name"], replacement["token"],
-                                                 replacement.get("identity_id", ""))
-                            _notify_recovery(data_dir, replacement["name"])
-                        except Exception:  # noqa: BLE001, S110 - Keep recovery attempts isolated.
-                            pass
-                    time.sleep(5)
-                    continue
-                except Exception:  # noqa: BLE001 - Retry polling after transient failures.
-                    time.sleep(5)
-                    continue
+        def rewrite(instance_name, new_token):
+            _refresh_mcp_config(
+                inject_mode, needs_proxy, inject_cfg, instance_name, data_dir, proxy_url, new_token, mcp_cfg, project_dir,
+            )
 
-                time.sleep(5)
+        def _send_heartbeat():
+            def update(*values):
+                return identity.update(proxy, rewrite, *values)
 
-        _watcher_inject_fn = None
-        _watcher_thread = None
+            _heartbeat(identity, server_port, args, update)
+
+        activity = _ActivityMonitor(identity, server_port, args.managed_runtime)
         _is_multi_instance = _needs_identity_hint(registration, args.name)
         _trigger_flag = [False]  # shared: queue watcher sets True, activity checker reads
         _refresh_interval = 10  # default; overridden per-trigger by server settings
         watcher_kwargs = {
             "is_multi_instance": _is_multi_instance, "trigger_flag": _trigger_flag,
             "server_port": server_port,
-            "get_token_fn": get_token, "refresh_interval": _refresh_interval,
-            "get_identity_id_fn": get_identity_id,
+            "get_token_fn": identity.get_token, "refresh_interval": _refresh_interval,
+            "get_identity_id_fn": identity.get_identity_id,
         }
-
-        def start_watcher(inject_fn):
-            nonlocal _watcher_inject_fn, _watcher_thread
-            _watcher_inject_fn = inject_fn
-            _watcher_thread = threading.Thread(
-                target=_queue_watcher,
-                args=(get_identity, inject_fn),
-                kwargs=watcher_kwargs,
-                daemon=True,
-            )
-            _watcher_thread.start()
-
-        def _watcher_monitor():
-            nonlocal _watcher_thread
-            while True:
-                time.sleep(5)
-                if _watcher_thread and not _watcher_thread.is_alive() and _watcher_inject_fn:
-                    _watcher_thread = threading.Thread(
-                        target=_queue_watcher,
-                        args=(get_identity, _watcher_inject_fn),
-                        kwargs=watcher_kwargs,
-                        daemon=True,
-                    )
-                    _watcher_thread.start()
-                    current_name, _ = get_identity()
-                    _notify_recovery(data_dir, current_name)
-
-        _activity_checker = None
-        _ready_sample = None
-
-        def _set_activity_checker(checker):
-            nonlocal _activity_checker
-            _activity_checker = checker
-
-        def input_ready():
-            sample = _ready_sample
-            if not sample or sample[0] is not _activity_checker:
-                return False
-            _, since, observed_at = sample
-            return observed_at - since >= 2 and time.monotonic() - observed_at <= 2
-
-        watcher_kwargs["input_ready"] = input_ready
+        watcher_kwargs["input_ready"] = activity.input_ready
         watcher_kwargs["managed"] = args.managed_runtime
         if args.managed_runtime:
-            watcher_kwargs["chat_ready"] = lambda: bool(_activity_checker and _activity_checker.chat_ready())
-
-        def _activity_monitor():
-            nonlocal _ready_sample
-            last_active = None
-            last_known = None
-            last_report_time = 0
-            last_needs = False
-            last_label = None
-            REPORT_INTERVAL = 3  # re-send state every 3s while active (keeps server lease fresh)
-            while True:
-                time.sleep(1)
-                checker = _activity_checker
-                if not checker:
-                    _ready_sample = None
-                    continue
-                try:
-                    active = checker()
-                    known = active is not None
-                    label = checker.label() if args.managed_runtime else None
-                    needs = bool(getattr(checker, "needs_input", lambda: False)())
-                    now = time.monotonic()
-                    previously_ready = _ready_sample
-                    if active is False and not needs and getattr(checker, "input_ready", lambda: False)():
-                        since = now
-                        if (previously_ready and previously_ready[0] is checker
-                                and now - previously_ready[2] <= 2):
-                            since = previously_ready[1]
-                        _ready_sample = (checker, since, now)
-                    else:
-                        _ready_sample = None
-                    # Send on state change, periodically while active (refresh lease),
-                    # or periodically while idle (keep presence alive)
-                    IDLE_REPORT_INTERVAL = 8  # keep-alive while idle
-                    should_send = (
-                        active != last_active
-                        or known != last_known
-                        or needs != last_needs
-                        or label != last_label
-                        or ((active or needs) and now - last_report_time >= REPORT_INTERVAL)
-                        or (not active and now - last_report_time >= IDLE_REPORT_INTERVAL)
-                    )
-                    if should_send:
-                        current_name, _ = get_identity()
-                        current_token = get_token()
-                        url = f"http://127.0.0.1:{server_port}/api/heartbeat/{current_name}"
-                        report = {"active": active, "activity_known": known, "needs_input": needs}
-                        if args.managed_runtime:
-                            if checker is not _activity_checker or not get_identity_id():
-                                continue
-                            report["managed_status"] = label
-                            report["runtime_request"] = checker.pending()
-                            if known:
-                                report["quota_binding"] = checker.state.get("quota_binding")
-                        body = json.dumps(report).encode()
-                        req = urllib.request.Request(
-                            url,
-                            method="POST",
-                            data=body,
-                            headers=_auth_headers(current_token, include_json=True),
-                        )
-                        resp = urllib.request.urlopen(req, timeout=5)
-                        if args.managed_runtime:
-                            answer = json.loads(resp.read(32768)).get("runtime_answer")
-                            if answer and not checker.resolve(answer):
-                                print("  [wrapper] Request changed. Check the TermGrid pane.", flush=True)
-                        last_active = active
-                        last_known = known
-                        last_needs = needs
-                        last_label = label
-                        last_report_time = now
-                except Exception:  # noqa: BLE001 - Skip unreadable readiness samples.
-                    _ready_sample = None
-
+            watcher_kwargs["chat_ready"] = activity.chat_ready
+        watcher = _QueueSupervisor(identity, watcher_kwargs)
         standalone = None
         if not bridged:
             run_agent, platform_kwargs = _prepare_platform_launch(
@@ -988,7 +1107,7 @@ def main():
                 provider=provider,
                 activity_profile=activity_profile,
                 trigger_flag=_trigger_flag,
-                set_activity_checker=_set_activity_checker,
+                set_activity_checker=activity.set_checker,
                 agent_cfg=agent_cfg,
             )
 
@@ -1000,7 +1119,7 @@ def main():
                 queue_file=queue_file,
                 agent=agent,
                 no_restart=args.no_restart,
-                start_watcher=start_watcher,
+                start_watcher=watcher.start,
                 strip_env=list(strip_vars),
                 inject_env=inject_env,
                 inject_delay=agent_cfg.get("inject_delay", 0.3),
@@ -1008,12 +1127,12 @@ def main():
             )
             standalone = (run_agent, run_kwargs)
 
-        threading.Thread(target=_heartbeat, daemon=True).start()
-        threading.Thread(target=_watcher_monitor, daemon=True).start()
-        threading.Thread(target=_activity_monitor, daemon=True).start()
+        threading.Thread(target=_send_heartbeat, daemon=True).start()
+        threading.Thread(target=watcher.monitor, daemon=True).start()
+        threading.Thread(target=activity.run, daemon=True).start()
         if standalone is None:
             from aichat.wrappers.managed import run_managed
-            run_managed(proxy_url, start_watcher, _set_activity_checker, get_identity_id, server_port)
+            run_managed(proxy_url, watcher.start, activity.set_checker, identity.get_identity_id, server_port)
         else:
             run_agent, run_kwargs = standalone
             run_agent(**run_kwargs)
@@ -1021,20 +1140,6 @@ def main():
         launch_failed = True
         raise
     finally:
-        try:
-            with _identity_lock:
-                current_name, current_token = _identity["name"], _identity["token"]
-            if _retire_registration(server_port, current_name, current_token):
-                print(f"  Deregistered {current_name}")
-        except Exception:  # noqa: BLE001, S110 - Best effort deregistration on exit.
-            pass
-
-        if proxy is not None:
-            try:
-                proxy.stop()
-            except Exception:
-                if not launch_failed:
-                    raise
-                print("  Failed to stop the MCP proxy during cleanup.")
+        _shutdown(identity, server_port, proxy, launch_failed)
 
     print("  Wrapper stopped.")
