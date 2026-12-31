@@ -3,11 +3,13 @@
 import argparse
 import json
 import re
+from collections import deque
 from pathlib import Path
+from time import monotonic
 from urllib.parse import urlsplit
 
 from _support.assets import watch_assets
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 from side_panels import mock_chat_routes
 
@@ -16,9 +18,95 @@ HOST = "http://127.0.0.1:18791"
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class TimedRoute:
+    """Only the HTTP operations used by this fixture and mock_chat_routes."""
+
+    def __init__(self, route, mark):
+        self.request = route.request
+        self._route = route
+        self._mark = mark
+
+    def fulfill(self, **kwargs):
+        self._mark("call")
+        try:
+            result = self._route.fulfill(**kwargs)
+        except Exception as exc:
+            self._mark("raised", type(exc).__name__)
+            raise
+        self._mark("return")
+        return result
+
+
+class InboxRoutes:
+    """Track overlapping HTTP callbacks by request, including repeated URLs."""
+
+    def __init__(self, page):
+        self._page = page
+        self.route_web_socket = page.route_web_socket
+        self._start = monotonic()
+        self._requests = {}
+        self.errors = []
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self._stages = deque(maxlen=8)
+        page.on("request", lambda request: self._mark(request, "request"))
+        page.on("requestfinished", lambda request: self._mark(request, "finished"))
+        page.on("requestfailed", lambda request: self._mark(request, "failed", request.failure))
+        page.on("framenavigated", lambda frame: self.stage(urlsplit(frame.url).path[:100]))
+        page.on("domcontentloaded", lambda: self.stage("DOMContentLoaded"))
+
+    def _ms(self):
+        return round((monotonic() - self._start) * 1000, 2)
+
+    def stage(self, name):
+        self._stages.append((self._ms(), name))
+
+    def _mark(self, request, event, detail=None):
+        events = self._requests.setdefault(request, {})
+        events[event] = self._ms()
+        if detail:
+            events["error"] = detail[:80]
+
+    def route(self, pattern, handler, **options):
+        def handle(route):
+            request = route.request
+            self._mark(request, "handler")
+            return handler(TimedRoute(route, lambda *args: self._mark(request, *args)))
+
+        self._page.route(pattern, handle, **options)
+
+    def report(self):
+        # A finish event can precede the return from fulfill. Keep both signals.
+        outstanding = 0
+        rows = []
+        for number, (request, events) in enumerate(self._requests.items(), 1):
+            url = urlsplit(request.url)
+            pending = "finished" not in events and "failed" not in events
+            outstanding += pending
+            priority = (url.path == "/static/web-workspaces.js", pending,
+                        "call" in events and "return" not in events, "failed" in events,
+                        events.get("return", 0) - events.get("call", 0))
+            rows.append((priority, f"#{number} {url.port} {url.path[:100]} {events}"))
+        rows.sort(key=lambda row: row[0], reverse=True)
+        header = (f"Inbox navigation: {list(self._stages)} (monotonic ms, now={self._ms()}), "
+                  f"outstanding={outstanding}, total={len(rows)}, page errors={str(self.errors[-4:])[:400]}")
+        return "\n".join([header, *(line for _, line in rows[:12])])
+
+
 def check(page, termgrid, screenshots):
-    errors, posts = [], []
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    routes = InboxRoutes(page)
+    try:
+        check_inbox(page, routes, termgrid, screenshots)
+    except Exception as exc:
+        try:
+            exc.add_note(routes.report())
+        except (ValueError, PlaywrightError) as diagnostic_error:
+            exc.add_note(f"Inbox route diagnostics unavailable: {type(diagnostic_error).__name__}")
+        raise
+
+
+def check_inbox(page, routes, termgrid, screenshots):
+    posts = []
+
     def connected(socket):
         def receive(data):
             if json.loads(data).get("type") == "load_earlier":
@@ -28,13 +116,13 @@ def check(page, termgrid, screenshots):
                                                           "time": "18:50", "metadata": {"choices": ["YES", "NO"]}}]}))
         socket.on_message(receive)
 
-    mock_chat_routes(page, connected)
+    mock_chat_routes(routes, connected)
     page.add_init_script("window.__SESSION_TOKEN__ = 'browser-test-token'")
-    page.route(CHAT + "/static/**", lambda r: r.fulfill(path=ROOT / urlsplit(r.request.url).path[1:]))
-    page.route(HOST + "/static/**", lambda r: r.fulfill(path=termgrid / urlsplit(r.request.url).path[1:]))
+    routes.route(CHAT + "/static/**", lambda r: r.fulfill(path=ROOT / urlsplit(r.request.url).path[1:]))
+    routes.route(HOST + "/static/**", lambda r: r.fulfill(path=termgrid / urlsplit(r.request.url).path[1:]))
     markup = (termgrid / "static/index.html").read_text(encoding="utf-8")
     body = markup.split("<body>")[1].split("</template>")[0]
-    page.route(HOST + "/", lambda r: r.fulfill(content_type="text/html", body=f"""
+    routes.route(HOST + "/", lambda r: r.fulfill(content_type="text/html", body=f"""
         <!doctype html><html data-theme="night"><meta charset="utf-8"><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/team-setup.css"><body>{body}</template>
         <script type="module">
         import {{createWebWorkspaces}} from '/static/web-workspaces.js';
@@ -60,29 +148,12 @@ def check(page, termgrid, screenshots):
         else:
             route.fulfill(json=rows if route.request.url.endswith("/inbox") else [])
 
-    page.route(CHAT + "/api/inbox", api)
-    page.route(CHAT + "/api/**/resolve*", api)
-    # Both origins are fulfilled by routes. Track outstanding work across the iframe
-    # without evaluating JS in a potentially stalled navigation.
+    routes.route(CHAT + "/api/inbox", api)
+    routes.route(CHAT + "/api/**/resolve*", api)
     watch_assets(page)
-    pending = {}
-    stages = []
-
-    def started(request):
-        url = urlsplit(request.url)
-        pending[request] = (url.port, url.path)
-
-    page.on("request", started)
-    page.on("requestfinished", lambda request: pending.pop(request, None))
-    page.on("requestfailed", lambda request: pending.pop(request, None))
-    page.on("framenavigated", lambda frame: stages.append(("frame", urlsplit(frame.url).path)))
-    page.on("domcontentloaded", lambda: stages.append("DOMContentLoaded"))
-    try:
-        page.goto(HOST)
-    except PlaywrightTimeoutError as exc:
-        exc.add_note(f"Inbox navigation: {stages}, outstanding={len(pending)} "
-                     f"{list(pending.values())[-12:]}, page errors={errors}")
-        raise
+    routes.stage("goto")
+    page.goto(HOST)
+    routes.stage("loaded")
     expect(page.locator(".workspace-inbox")).to_have_count(0)
     button = page.frame_locator("iframe").get_by_role("button", name="Inbox, 2 unanswered")
     expect(button).to_be_visible()
@@ -153,7 +224,9 @@ def check(page, termgrid, screenshots):
     expect(frame.locator("#inbox-badge")).to_have_text("1")
     assert posts[2:] == [('/api/inbox', [[None, 10, 1797562600]])]
     page.set_viewport_size({"width": 1280, "height": 800})
+    routes.stage("reload")
     page.reload()
+    routes.stage("reloaded")
     toggle = page.frame_locator("iframe").locator("#inbox-toggle")
     expect(toggle).to_have_attribute("aria-label", "Inbox, 1 unanswered")
     toggle.click()
@@ -171,7 +244,7 @@ def check(page, termgrid, screenshots):
     expect(composer).to_have_value("draf")
     expect(panel.locator("article")).to_have_count(1)
     # A failed answer leaves the clicked card selected for dismissal.
-    page.route(CHAT + "/api/messages/11/resolve_decision", lambda r: r.fulfill(status=503, json={}), times=1)
+    routes.route(CHAT + "/api/messages/11/resolve_decision", lambda r: r.fulfill(status=503, json={}), times=1)
     frame.evaluate("window.showActionError = () => {}")
     choice = panel.get_by_text("YES", exact=True)
     choice.click()
@@ -195,7 +268,7 @@ def check(page, termgrid, screenshots):
     assert posts[-1] == ("/api/messages/13/resolve_decision", {"choice": "YES"})
     page.evaluate("window.select({type:'terminal'}, [window.chat])")
     expect(toggle).to_be_hidden()
-    assert not errors, errors
+    assert not routes.errors, routes.errors
 
 
 if __name__ == "__main__":
