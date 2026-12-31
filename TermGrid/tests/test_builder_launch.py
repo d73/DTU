@@ -15,6 +15,26 @@ from backend import launch_entry
 from tests._test_paths import ROOT, TEMP
 
 
+def _batch_descendants(pid):
+    """Snapshot only the timed-out launch chain, without command lines or environment."""
+    script = f"""
+        $all = Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId
+        $parents = @({pid})
+        while ($parents.Count) {{
+            $children = @($all | Where-Object {{ $_.ParentProcessId -in $parents }})
+            $children | ForEach-Object {{ "$($_.ParentProcessId) -> $($_.Name) $($_.ProcessId)" }}
+            $parents = @($children.ProcessId | Where-Object {{ $_ }})
+        }}
+    """
+    try:
+        return subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=5, text=True, errors="replace",
+        ).strip() or "no descendants"
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"snapshot unavailable: {exc}"
+
+
 class BuilderLaunchTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows exclusive sockets")
     def test_concurrent_builders_use_separate_origins(self):
@@ -42,20 +62,45 @@ class BuilderLaunchTests(unittest.TestCase):
             root = Path(tmp) / "test builder"
             shutil.copytree(ROOT / "backend", root / "backend", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copytree(ROOT / "scripts/setup", root / "scripts/setup")
+            # This test exercises dispatch, not console detection. Avoid compiling C# via
+            # Add-Type on the runner. test_start_entry covers the real console probe.
+            (root / "scripts/setup/interactive-console.ps1").write_text("'0'\n")
             for name in ("start.bat", "team-builder.bat"):
                 shutil.copyfile(ROOT / name, root / name)
             (root / "backend/team_builder.py").write_text(
                 "def launch_builder(root):\n    (root / 'opened').touch()\n    return 0\n"
             )
-            env = {**os.environ, "TERMGRID_PYTHONW": str(Path(sys.executable).with_name("pythonw.exe"))}
+            pythonw = Path(sys.executable).with_name("pythonw.exe")
+            self.assertTrue(pythonw.is_file(), f"Missing {pythonw}, would trigger first-run setup")
+            env = {**os.environ, "TERMGRID_PYTHONW": str(pythonw)}
             env.pop("PYTHONPATH", None)
             marker = root / "opened"
             for command in ([r".\team-builder.bat"], [r".\start.bat", "--team-builder"]):
-                result = subprocess.run(
+                # Wait for cmd, not EOF from an asynchronous descendant. Keep failure output.
+                log = root / f"{Path(command[0]).stem}.log"
+                with log.open("wb") as output, subprocess.Popen(
                     [os.environ["COMSPEC"], "/d", "/c", *command], cwd=root, env=env,
-                    creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=20,
-                )
-                self.assertEqual(result.returncode, 0, result)
+                    creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
+                    stdout=output, stderr=subprocess.STDOUT,
+                ) as batch:
+                    try:
+                        batch.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        tree = _batch_descendants(batch.pid)
+                        try:
+                            # Descendants can hold the log and temp directory open on Windows.
+                            if batch.poll() is None:
+                                subprocess.run(
+                                    ["taskkill.exe", "/T", "/F", "/PID", str(batch.pid)],
+                                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=5,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+                                )
+                        except (OSError, subprocess.SubprocessError) as exc:
+                            tree += f"\nTree cleanup failed: {exc}"
+                        finally:
+                            batch.kill()
+                        self.fail(f"{command} timed out, cmd PID {batch.pid}\n{tree}\n{log.read_bytes()!r}")
+                self.assertEqual(batch.returncode, 0, (command, log.read_bytes()))
                 deadline = time.monotonic() + 8
                 while not marker.exists() and time.monotonic() < deadline:
                     time.sleep(0.05)
