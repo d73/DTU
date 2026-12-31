@@ -68,7 +68,7 @@ class WindowsWebPortRestartTests(unittest.TestCase):
         return observe_ports(self.old, self.mcp, self.new, self.other)
 
     def _callTestMethod(self, method):
-        # Include in-app restarts and rollback failures before unittest tears down the server.
+        # Deliberately use Python 3.11+ unittest's private hook to capture owners before teardown.
         with self.observe_ports():
             return super()._callTestMethod(method)
 
@@ -404,15 +404,19 @@ class WindowsWebPortRestartTests(unittest.TestCase):
         launcher = self.root / "scripts/run.py"
         if pause_before_bind:
             source = launcher.read_text("utf-8")
-            launcher.write_text(
+            # Install the hook after scripts/run.py has added the disposable root to sys.path.
+            entry = "from aichat.server.run import cli"
+            self.assertEqual(source.count(entry), 1)
+            hook = (
                 "import time as _test_time\n"
                 "from aichat.common.web_ports import WebPortStore as _TestWebPortStore\n"
                 "_test_claim = _TestWebPortStore.claim_candidate\n"
                 "def _test_claim_then_pause(self, *args):\n"
                 "    _test_claim(self, *args)\n"
                 "    _test_time.sleep(30)\n"
-                "_TestWebPortStore.claim_candidate = _test_claim_then_pause\n" + source, "utf-8",
+                "_TestWebPortStore.claim_candidate = _test_claim_then_pause\n"
             )
+            launcher.write_text(source.replace(entry, hook + entry), "utf-8")
         candidate = subprocess.Popen(
             [str(self.root / ".venv" / "Scripts" / "python.exe"), str(launcher),
              "--managed-windows-port", "--web-port-candidate", str(new), "--web-port-attempt", attempt["id"]],

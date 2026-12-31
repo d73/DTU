@@ -130,6 +130,15 @@ with socket.socket() as listener:
                 fixture.server(tmp_path, pair, root=root),
             ):
                 pytest.fail("Dispatched onto a port owned by another process")
+            if index == 1:
+                # Simulate an MCP binder arriving after preflight. The minimal web
+                # server still answers readiness, but the other PID isn't in its job.
+                with (
+                    patch.object(fixture.windows_ports, "available", return_value=True),
+                    pytest.raises(RuntimeError, match=rf"Outside listener on port {port} \(PID {pid}\)"),
+                    fixture.server(tmp_path, pair, root=root),
+                ):
+                    pytest.fail("Accepted a foreign MCP owner after preflight")
         finally:
             child.communicate(timeout=5)
 
