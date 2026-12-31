@@ -58,6 +58,8 @@ class BuilderLaunchTests(unittest.TestCase):
             launch.assert_called_once_with(ROOT)
 
     def test_batch_entry_points(self):
+        import _winapi
+
         with TemporaryDirectory(dir=TEMP) as tmp:
             root = Path(tmp) / "test builder"
             shutil.copytree(ROOT / "backend", root / "backend", ignore=shutil.ignore_patterns("__pycache__"))
@@ -68,13 +70,13 @@ class BuilderLaunchTests(unittest.TestCase):
             for name in ("start.bat", "team-builder.bat"):
                 shutil.copyfile(ROOT / name, root / name)
             (root / "backend/team_builder.py").write_text(
-                "def launch_builder(root):\n    (root / 'opened').touch()\n    return 0\n"
+                "import os\n"
+                "def launch_builder(root):\n    (root / f'opened-{os.getpid()}').touch()\n    return 0\n"
             )
             pythonw = Path(sys.executable).with_name("pythonw.exe")
             self.assertTrue(pythonw.is_file(), f"Missing {pythonw}, would trigger first-run setup")
             env = {**os.environ, "TERMGRID_PYTHONW": str(pythonw)}
             env.pop("PYTHONPATH", None)
-            marker = root / "opened"
             for command in ([r".\team-builder.bat"], [r".\start.bat", "--team-builder"]):
                 # Wait for cmd, not EOF from an asynchronous descendant. Keep failure output.
                 log = root / f"{Path(command[0]).stem}.log"
@@ -102,7 +104,23 @@ class BuilderLaunchTests(unittest.TestCase):
                         self.fail(f"{command} timed out, cmd PID {batch.pid}\n{tree}\n{log.read_bytes()!r}")
                 self.assertEqual(batch.returncode, 0, (command, log.read_bytes()))
                 deadline = time.monotonic() + 8
-                while not marker.exists() and time.monotonic() < deadline:
+                while not (markers := list(root.glob("opened-*"))) and time.monotonic() < deadline:
                     time.sleep(0.05)
-                self.assertTrue(marker.exists(), command)
+                self.assertEqual(len(markers), 1, command)
+                marker = markers[0]
+                # VBS starts pythonw asynchronously. The marker proves dispatch,
+                # but the child still owns its working directory until exit.
+                pid = int(marker.name.removeprefix("opened-"))
+                try:
+                    handle = _winapi.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+                except OSError as exc:
+                    if exc.winerror != 87:  # ERROR_INVALID_PARAMETER: PID already gone
+                        raise
+                else:
+                    try:
+                        remaining = max(0, int((deadline - time.monotonic()) * 1000))
+                        self.assertEqual(_winapi.WaitForSingleObject(handle, remaining),
+                                         _winapi.WAIT_OBJECT_0, (command, pid))
+                    finally:
+                        _winapi.CloseHandle(handle)
                 marker.unlink()
