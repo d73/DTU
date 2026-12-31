@@ -18,6 +18,11 @@
     const controls = document.getElementById('server-controls');
     const buttons = controls.querySelectorAll('button[data-server-action]');
     const actionStatus = document.getElementById('server-action-status');
+    const unconfirmed = document.getElementById('restart-unconfirmed');
+    // server_ctl.ps1 starts its exit wait before ServerControls.countdown().
+    // The 202 arrives after those five seconds, leaving the rest plus Start-Server readiness.
+    const restartBudgetMs = (60 - 5 + 30) * 1000;
+    let restartDeadline = null;
     let controlling = false;
     let confirmed = null;
     let draft = false;
@@ -157,6 +162,8 @@
                     return;
                 }
                 accepted = true;
+                // A successful port change leaves this origin offline by design.
+                if (restart && !next) restartDeadline = performance.now() + restartBudgetMs;
                 setText(actionStatus, restart ? 'Restart requested. ' : 'Shutdown requested.');
                 if (next) {
                     const link = document.createElement('a');
@@ -251,6 +258,15 @@
             commit();
         });
         undo.addEventListener('click', () => { void save(null); });
+        unconfirmed.querySelector('button').addEventListener('click', async () => {
+            const feedback = unconfirmed.querySelector('[role="status"]');
+            try {
+                await navigator.clipboard.writeText(unconfirmed.querySelector('code').textContent);
+                setText(feedback, 'Copied');
+            } catch {
+                setText(feedback, 'Select and copy the path manually.');
+            }
+        });
         copy.addEventListener('click', async () => {
             if (confirmed?.pendingPort == null) return;
             try {
@@ -263,5 +279,21 @@
         });
     }
 
-    window.WebPortSettings = { setup, applyBroadcast };
+    function checkRestart() {
+        if (restartDeadline === null || performance.now() < restartDeadline || !unconfirmed.hidden) return;
+        setText(actionStatus, '');
+        unconfirmed.hidden = false;
+    }
+
+    function reconnected() {
+        if (restartDeadline === null) return;
+        restartDeadline = null;
+        controlling = false;
+        unconfirmed.hidden = true;
+        setText(unconfirmed.querySelector('[role="status"]'), '');
+        setText(actionStatus, '');
+        render();
+    }
+
+    window.WebPortSettings = { setup, applyBroadcast, checkRestart, reconnected };
 })();

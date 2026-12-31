@@ -19,6 +19,69 @@ from test_windows_web_port_restart import WindowsWebPortRestartTests
 
 
 class BrowserPortRestart(WindowsWebPortRestartTests):
+    def test_unconfirmed_restart(self):
+        import win32con
+        import win32file
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
+            page = browser.new_page(viewport={"width": 360, "height": 800})
+            other = browser.new_page()
+            for tab in (page, other):
+                mock_markdown(tab)
+                tab.clock.install()
+                tab.goto(f"http://127.0.0.1:{self.old}/")
+                tab.wait_for_function("ws?.readyState === WebSocket.OPEN && historyReceived")
+            panel, _ = open_port_settings(page)
+            restart = panel.get_by_role("button", name="Restart", exact=True)
+            banner = page.locator("#restart-unconfirmed")
+            log = self.root / "logs/server-startup.stderr.log"
+
+            def startup_stopped(_socket):
+                # The traceback precedes controller teardown. Wait for both before recovery.
+                try:
+                    with (log.parent / "server-control.lock").open("rb"):
+                        return "SettingsReadError" in log.read_text("utf-8", errors="replace")
+                except (PermissionError, FileNotFoundError):
+                    return False
+
+            settings = self.root / "config/settings.json"
+            settings.write_bytes(b"{}")
+            handle = win32file.CreateFile(
+                str(settings), win32con.GENERIC_READ, 0, None, win32con.OPEN_EXISTING, 0, None,
+            )
+            try:
+                page.once("dialog", lambda dialog: dialog.accept())
+                with page.expect_response("**/api/settings/server", timeout=30000) as result:
+                    restart.click()
+                self.assertEqual(result.value.status, 202)
+                expect(panel.locator("#server-action-status")).to_contain_text("Restart requested")
+                page.wait_for_event("websocket", predicate=startup_stopped)
+                expect(banner).to_be_hidden()
+                for tab in (page, other):
+                    tab.clock.fast_forward(86_000)
+                expect(banner).to_be_visible()
+                expect(banner).to_contain_text("Couldn't confirm restart")
+                expect(banner.locator("code")).to_have_text(r"logs\server-startup.stderr.log")
+                self.assertTrue(banner.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                expect(other.locator("#restart-unconfirmed")).to_be_hidden()
+                expect(restart).to_be_disabled()
+                expect(panel.get_by_role("button", name="Shutdown", exact=True)).to_be_disabled()
+                if os.environ.get("AICHAT_RESTART_SCREENSHOT"):
+                    page.screenshot(path=os.environ["AICHAT_RESTART_SCREENSHOT"])
+                page.evaluate("navigator.clipboard.writeText = async text => { window.copied = text; }")
+                banner.get_by_role("button", name="Copy path").click()
+                expect(banner.get_by_role("status")).to_have_text("Copied")
+                self.assertEqual(page.evaluate("window.copied"), r"logs\server-startup.stderr.log")
+            finally:
+                handle.Close()
+            with page.expect_event("load", timeout=60000):
+                self.control("start")
+            page.wait_for_function("ws?.readyState === WebSocket.OPEN && historyReceived")
+            expect(banner).to_be_hidden()
+            self.prove_running(self.old)
+            browser.close()
+
     def test_server_controls(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
@@ -60,6 +123,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             self.assertEqual(result.value.status, 202)
             page.wait_for_event("load", timeout=60000)
             page.wait_for_function("ws?.readyState === WebSocket.OPEN")
+            expect(page.locator("#restart-unconfirmed")).to_be_hidden()
             self.assertNotEqual(previous, read_runtime(self.data_dir)["pid"])
             self.prove_running(self.old)
             browser.close()
@@ -131,7 +195,11 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
                 '    raise SystemExit("fixture candidate startup failure")\n'
                 + launcher.read_text("utf-8"), "utf-8",
             )
-            self.control("restart", 1)
+            first.once("dialog", lambda dialog: dialog.accept())
+            with first.expect_response("**/api/settings/server", timeout=30000) as result:
+                first_panel.get_by_role("button", name="Restart", exact=True).click()
+            self.assertEqual(result.value.status, 202)
+            first.wait_for_event("load", timeout=60000)
             self.prove_running(self.new)
             self.assertNotEqual(read_runtime(self.data_dir)["pid"], old_pid)
             self.assertEqual(self.settings(self.new)["error"], {
@@ -139,6 +207,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             })
             for page in (first, second):
                 panel, _ = open_at(page, self.new)
+                expect(page.locator("#restart-unconfirmed")).to_be_hidden()
                 expect(panel.locator("#web-port-pending")).to_be_hidden()
                 expect(panel.get_by_role("alert")).to_have_text(
                     f"Port {self.other} couldn’t start. Still running on {self.new}. The pending change was cleared.",
@@ -149,7 +218,8 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
 
 
 if __name__ == "__main__":
-    suite = unittest.TestSuite([BrowserPortRestart("test_server_controls"),
+    suite = unittest.TestSuite([BrowserPortRestart("test_unconfirmed_restart"),
+                                BrowserPortRestart("test_server_controls"),
                                 BrowserPortRestart("test_browser_stage_switch_and_rollback")])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     raise SystemExit(not result.wasSuccessful() or bool(result.skipped))

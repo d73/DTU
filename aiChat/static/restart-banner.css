@@ -27,3 +27,33 @@
 #restart-banner span { overflow: hidden; text-overflow: ellipsis; }
 body.restart-pending { padding-top: 45px; box-sizing: border-box; }
 body.restart-pending #app { height: calc(100vh - 45px); }
+
+#restart-unconfirmed:not([hidden]) {
+    display: flex;
+    flex: none;
+    gap: 12px;
+    padding: 14px 20px;
+    background: #301d26;
+    border-bottom: 1px solid #ff918c;
+    color: #fff4f4;
+    font: 14px/1.45 "Segoe UI", sans-serif;
+    overflow-wrap: anywhere;
+}
+#restart-unconfirmed > svg { flex: none; color: #ff918c; }
+#restart-unconfirmed strong { font-size: 17px; }
+.restart-log, .restart-log button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.restart-log { flex-wrap: wrap; margin-top: 6px; }
+.restart-log code { color: #ffc7c4; user-select: all; }
+.restart-log button {
+    background: transparent;
+    border: 1px solid #ce999e;
+    color: inherit;
+    border-radius: 5px;
+    padding: 5px 9px;
+    cursor: pointer;
+}
+.restart-log button:hover { background: #58363f; }

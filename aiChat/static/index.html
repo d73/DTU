@@ -38,12 +38,32 @@
   <link rel="stylesheet" href="/static/design/shared.css">
   <link rel="stylesheet" href="/static/design/chat.css?v=2">
   <link rel="stylesheet" href="/static/conversation-column.css">
-  <link rel="stylesheet" href="/static/restart-banner.css">
+  <link rel="stylesheet" href="/static/restart-banner.css?v=2">
   <script defer src="/static/restart-banner.js"></script>
     <link rel="stylesheet" href="/static/inspector-host.css?v=1">
 </head>
 <body>
     <div id="app">
+        <div id="restart-unconfirmed" role="alert" hidden>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3 2 21h20L12 3ZM12 9v6m0 2v2"/>
+            </svg>
+            <div>
+                <strong>Couldn't confirm restart</strong>
+                <div>The server hasn't come back yet.</div>
+                <div>Check the log, then run start.bat in the aiChat folder.</div>
+                <div class="restart-log">
+                    <code>logs\server-startup.stderr.log</code>
+                    <button type="button">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                            <rect x="5" y="5" width="9" height="9" rx="2"/><path d="M3 11H2V2h9v1"/>
+                        </svg>
+                        Copy path
+                    </button>
+                    <span role="status"></span>
+                </div>
+            </div>
+        </div>
         <header>
             <div class="header-left">
                 <div id="ai-usage-rings" class="ai-usage-rings" role="group" aria-label="AI usage quotas"></div>
@@ -881,7 +901,7 @@
     <script src="/static/timeline.js?v=22"></script>
     <script type="module" src="/static/composer/index.js?v=29"></script>
     <script src="/static/presence-ui.js?v=11"></script>
-    <script src="/static/web-port-settings.js?v=4"></script>
+    <script src="/static/web-port-settings.js?v=5"></script>
     <script src="/static/chat/state.js?v=1"></script>
     <script src="/static/chat/preferences.js?v=3"></script>
     <script src="/static/composer-settings.js?v=3"></script>
@@ -889,7 +909,7 @@
     <script src="/static/chat/sender.js?v=2"></script>
     <script src="/static/chat/render.js?v=3"></script>
     <script src="/static/chat/history.js?v=2"></script>
-    <script src="/static/chat/socket.js?v=5"></script>
+    <script src="/static/chat/socket.js?v=6"></script>
     <script src="/static/chat/settings.js?v=5"></script>
     <script src="/static/chat/panels.js?v=15"></script>
     <script src="/static/chat/roles.js?v=7"></script>

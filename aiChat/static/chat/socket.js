@@ -29,6 +29,7 @@ function handleServerEvent(event) {
     }
     if (event.type === 'history_complete') {
         earlierHistory = Object.assign(Object.create(null), event.has_more);
+        window.WebPortSettings?.reconnected?.();
         historyReceived = true;
         scheduleHistoryRender();
         return;
@@ -298,6 +299,7 @@ function connectWebSocket() {
         }
         console.log('Disconnected, reconnecting in 2s...');
         setReconnecting(true);
+        window.WebPortSettings?.checkRestart?.();
         resetEarlierHistory();
         soundEnabled = false;  // suppress sounds during reconnect history replay
         historyGeneration++;
