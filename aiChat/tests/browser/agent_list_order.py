@@ -183,10 +183,16 @@ def check_lists(browser, directory, screenshot, fallback_screenshot):
             const events = window.renameEvents = [];
             ws.addEventListener('close', event => events.push(['close', event.code]));
             ws.addEventListener('message', ({data}) => {
-                const event = JSON.parse(data);
-                if (event.type === 'agents') events.push(['agents', Object.keys(event.data || {})]);
-                if (event.type === 'agent_renamed') events.push([event.type, event.old_name, event.new_name]);
-                if (event.type === 'settings') events.push(['settings', event.data?.agent_pill_order?.length]);
+                try {
+                    const event = JSON.parse(data);
+                    if (event.type === 'agents') events.push(['agents', Object.keys(event.data || {})]);
+                    if (event.type === 'agent_renamed') events.push([event.type, event.old_name, event.new_name]);
+                    if (event.type === 'settings') events.push(['settings', event.data?.agent_pill_order?.length]);
+                } catch {
+                    // Diagnostic observers must not turn malformed frames into page errors.
+                    events.push(['unparsed']);
+                }
+                if (events.length > 12) events.shift();
             });
         }""")
         token = second.evaluate("window.SESSION_TOKEN")
