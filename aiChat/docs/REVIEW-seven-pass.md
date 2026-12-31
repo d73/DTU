@@ -1,5 +1,7 @@
 # Seven-pass review following b558066
 
+> **Historical** — The old assignment cycle and Pyright count below predate [shared Job contracts](../aichat/jobs/contracts.py) and the [later type cleanup](REVIEW-pyright.md). [Archive import](../aichat/server/archive.py) still calls `RuleStore.restore_rule`.
+
 ## 1. Layout and architecture
 - Pre-existing · aichat/jobs/assignment.py:15 and waiting.py:90. Waiting imports assignment lazily while assignment imports the wait error. Moving the lazy import to module scope could break initialization. Extract shared exceptions before changing this boundary.
 
@@ -16,7 +18,7 @@
 - Important · aichat/server/rules.py:187,268,334. Encoding failure on a lone surrogate left an unsaved active record and advanced epoch in memory. Reproduced and fixed both create and edit rollback. Serialize epoch reads with the write lock. All 34 rule tests passed. Atomic UTF-8 writes and original paths remain unchanged.
 
 ## 6. Bugs and coverage
-- Pre-existing · requirements.txt:1–4. Broad FastAPI and HTTP client ranges already emit TestClient deprecation warnings. Validate a locked CI combination before changing runtime support. Retain legacy migration in aichat/server/rules.py:68 because list-format input is still supported. The clean starting tree excluded live config.
+- Pre-existing · tools/requirements.txt (originally requirements.txt:1–4). Broad FastAPI and HTTP client ranges already emit TestClient deprecation warnings. Validate a locked CI combination before changing runtime support. Retain legacy migration in aichat/server/rules.py:68 because list-format input is still supported. The clean starting tree excluded live config.
 
 ### Phase 6 verification
 - Important · tests/test_config_layout.py:35, tests/test_decision_mail_relay.py:50, tests/test_migrate_mcp_settings.py:29. Five assertions compared Windows temporary directory spellings with different capitalization. Resolve fixture roots just as production does. All three test modules passed on rerun, 65 run with two skips. Launcher and attachment checks remain strict.
@@ -30,4 +32,4 @@
 - Pre-existing · aichat/server/app.py:200,207 and aichat/server/context.py:30. Dispatch before initialization would encounter absent services. Model the ready lifecycle separately and test early startup and shutdown before narrowing access. This spans service wiring outside the changed stores.
 - Pre-existing · aichat/jobs/assignment.py:52,61 and aichat/jobs/waiting.py:90. Mixins rely on members provided by JobStore at runtime. A standalone mixin lacks those members. Define a shared interface and verify the assignment and wait permission tests before changing inheritance.
 - Pre-existing · aichat/common/config_file_access.py:75 and aichat/server/run.py:169. Check platform-specific file access on POSIX and startup bindings on Windows. A Windows-only analysis cannot validate both.
-- Pre-existing · [Pyright locations](REVIEW-pyright.md). The changed production modules pass. Package-wide checking still reports 405 diagnostics across 32 files, identical to b558066. This gate remains open. Separately verify lifecycle, mixin and platform contracts before enabling a zero-error CI requirement. No diagnostics were suppressed.
+- Pre-existing · [Pyright locations](REVIEW-pyright.md). The changed production modules pass. Package-wide checking still reports 405 diagnostics across 32 files, identical to b558066. This gate was open at the reviewed revision. Separately verify lifecycle, mixin and platform contracts before enabling a zero-error CI requirement. No diagnostics were suppressed.

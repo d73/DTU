@@ -1,5 +1,7 @@
 # Pre-cutover code check plan
 
+> **Historical** — This checklist covered the original aiChat cutover. The DTU workflow (`.github/workflows/dtu.yml` in the repository root) runs Python, Node and headless Chromium on Windows. A green run alone does not certify the cutover checks.
+
 Derek asked in #2554 for a code check before the live cutover. It confirms that the refactor followed the agreed [guidelines](GUIDELINES.md), that every test passes, and that nothing else was missed. The gate is the final part of the [Stage 5](ROADMAP.md#stages) release gate, run on the exact release candidate before [Stage 7](ROADMAP.md#stage-7-live-cutover). Stage 7 does not start until it passes.
 
 ## Rules for the gate

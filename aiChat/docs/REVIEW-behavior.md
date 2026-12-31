@@ -1,5 +1,7 @@
 # Behavior consistency review
 
+> **Historical** — The numbered findings and line references describe `6f5fc22`. In DTU `8bad678b`, [normalize_loaded](../aichat/server/room_settings.py) validates history and hop limits (1–2). [REST messaging](../aichat/server/web_routes/messaging.py) still omits the reply parent on write and the limit on cursor reads (4–5).
+
 Reviewed aiChat at 6f5fc22. This pass compares the same operation across input methods, clients, storage and restart. It covers panel sizing, room settings and message delivery. It does not cover every feature.
 
 ## Important

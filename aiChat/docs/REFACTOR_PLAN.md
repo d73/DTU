@@ -1,5 +1,7 @@
 # aiChat refactor plan
 
+> **Historical** — The 38 checkboxes capture the original aiChat backlog. [Later work](#progress-after-the-snapshot) accounts for all 14 unchecked items. Job numbers refer to that project.
+
 The original backlog has 38 slices across eight code areas. A slice may use several Jobs as needed. Use the [aiChat refactor guidelines](GUIDELINES.md) for coding and review. The original upstream-derived checkout is the behavior baseline. Preserve its public contracts and persisted formats except for explicitly approved changes.
 
 The [aiChat roadmap](ROADMAP.md) records the agreed stages, planned reviews and approval boundaries.
@@ -11,7 +13,7 @@ The [aiChat roadmap](ROADMAP.md) records the agreed stages, planned reviews and 
 - Start with the foundation. The HTTP/WebSocket and MCP/wake fixture Jobs can overlap when they own distinct files. Extract per-area routers and hand them to feature owners after the wiring merges. Use Jobs list, detail, and posting a thread message to prove the transport, service, and storage boundaries before parallelizing the remaining Jobs write paths.
 - Assign a slice only after its dependencies merge and its files are free. Extract and merge separate entry points in shared files such as `app.py`, `mcp_bridge.py`, `static/chat.js`, `static/jobs.js`, and shared styles before working on them in parallel. Give the Jobs board and detail views distinct entry points.
 - Establish the shared frontend contracts before splitting frontend work. Verify keyboard, focus, ARIA, tooltips, theme, and responsive behavior where applicable in each UI Job and in the final cross-feature pass. Run browser checks headless and child processes hidden.
-- Use separate data directories and registrations for side-by-side checks. aiChat uses port `8338` for the app, `8238` for MCP Streamable HTTP. Finish with full-suite parity and side-by-side startup, restart, and rollback checks on isolated data.
+- Use separate data directories and registrations for side-by-side checks. The [configuration defaults](../config/config.toml) are web `8338` and MCP Streamable HTTP `8238`. Finish with full-suite parity and side-by-side startup, restart, and rollback checks on isolated data.
 
 ## Stage 3 progress
 
@@ -35,7 +37,7 @@ The foundation Jobs (#101–#105), Stage 1 baseline and inventories (#107–#111
 
 - Derek declined JSONC for now and declined the operator revoke UI in #2308.
 - Derek chose to keep current registration and reconnect behavior in Job #128, message 13. Job #131 recorded the decision at `312bc0f`. Fresh same-name identity inheritance and new credential handling are outside the refactor.
-- Keep retention and write acknowledgments at parity. The [loop-guard proposal](ROADMAP.md#loop-guard-proposal-stage-4) belongs to Stage 4.
+- Keep retention and write acknowledgments at parity. The [loop-guard proposal](ROADMAP.md#scoped-loop-guard-stage-4) belongs to Stage 4.
 
 ## Foundation (4)
 

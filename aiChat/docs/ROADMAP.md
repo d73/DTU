@@ -1,5 +1,7 @@
 # aiChat roadmap
 
+> **Historical** — The stages, approvals and Job numbers belong to the original aiChat project. The implementation notes below were checked against DTU `8bad678b`.
+
 The [refactor plan](REFACTOR_PLAN.md) defines the 38 refactor slices, and the [coding guidelines](GUIDELINES.md) apply across the work. Derek authorized the team in #2235 to continue through the roadmap after foundation. Individual slices follow their dependencies and the applicable design and release gates.
 
 ## Stages
@@ -19,9 +21,9 @@ Claude, daVinci and Prime agreed on the sequence. Make identity and data decisio
 ## Decisions so far
 
 - **Framework:** keep FastAPI with uvicorn on the backend and plain JavaScript ES modules and CSS with no build step on the frontend. Reopen the frontend choice only if feature migration shows a problem the shared state and lifecycle modules cannot handle.
-- **MCP SDK:** [requirements.txt](../requirements.txt) pins the `mcp` package below v2. A small adapter would isolate SDK-specific code and contain future upgrade work.
-- **Ports for side-by-side use:** aiChat uses web `8338` and MCP Streamable HTTP `8238`. The historical baseline used `8300`, `8200` and `8201`.
-- **Repository:** commit and push this refactor only to the aiChat repository.
+- **MCP SDK:** [tools/requirements.txt](../tools/requirements.txt) pins the `mcp` package below v2. A small adapter would isolate SDK-specific code and contain future upgrade work.
+- **Ports for side-by-side use:** [config/config.toml](../config/config.toml) defaults to web `8338` and MCP Streamable HTTP `8238`. The historical baseline used `8300`, `8200` and `8201`.
+- **Repository:** the original refactor targeted the standalone aiChat repository. The code now lives under `aiChat/` in DTU.
 - **Reporting:** workers send questions to the leaders. Only leaders mention Derek.
 - **Agent revocation:** Derek declined an operator revoke UI in #2308. Existing credential retirement and protected action checks still apply.
 - **Data behavior:** retain existing retention, deletion and write acknowledgment behavior through parity. Evaluate proposed changes after the refactor passes parity.
@@ -48,11 +50,7 @@ The [Stage 3 exit checks](REFACTOR_PLAN.md#stage-3-exit-checks) verified 781 of 
 | WebSocket connection, snapshot and broadcast | `aichat/server/web_socket.py` | `8c343f8` |
 | Message dispatch and browser slash commands | `aichat/server/message_dispatch.py` | `7152767` |
 
-Still pending:
-
-- **Sessions and identity handlers.** Their route tables exist, but they still call into `app.py` through `legacy_handlers`.
-- **The WebSocket inbound event loop.** It still lives in `app.py`.
-- **One wiring style.** The extracted modules use two styles, `app.state` services and getter lambdas. Choose one before Phase 3.
+DTU now wires [SessionHandlers](../aichat/server/web_routes/sessions.py) and [IdentityHandlers](../aichat/server/web_routes/identity.py) in [app.py](../aichat/server/app.py). [SocketSession](../aichat/server/socket_session.py) runs the inbound WebSocket loop. The original plan also proposed standardizing service wiring before Phase 3.
 
 ### Decision email
 
@@ -66,7 +64,7 @@ When Derek doesn't answer a decision card, aiChat emails it to him and reads his
 - **Configuration:** `[decision_email]` is off by default in `config.toml`. Turn it on in `config.local.toml` with `enabled`, `recipient` and `gmail_leaders` (exact chat names).
 - **Away:** an authenticated browser setting. It clears after eight hours or on the operator's next chat message.
 - **Removed from the release:** the earlier direct Gmail OAuth setup (`tools/gmail_auth.py` and `secrets/gmail.env`). The legacy adapter source remains in the repository.
-- **Pending:** a "waiting for an available leader" badge for when no configured leader is eligible for 30 minutes. It's drafted in Job #41.
+- **Original proposal (aiChat Job #41):** show a "waiting for an available leader" badge after 30 minutes without an eligible leader.
 
 ## Inventory and audit scope
 
@@ -84,10 +82,10 @@ Trace thread reattachment, Job updates and message delivery across the transport
 
 ### One-off tooling inventory
 
-- Windows: 26 files in `windows/`, including 15 `start_<agent>.bat` launchers, `start_team.py`, and the `server_ctl` PowerShell scripts.
-- macOS and Linux: 16 shell scripts covering launch and control.
-- Release and shortcuts: `tools/build_release.py` and `open_chat.html`, which opens port `8338`. The macOS and Linux launcher resolves the configured port before probing `/api/ready`.
-- Supporting files include agent screen patterns, session templates, the feature template, `config.toml` and the local config example.
+- Windows: 25 tracked files in `windows/`, including 15 `start_*.bat` launchers, `start_team.py`, and the `server_ctl` PowerShell scripts.
+- macOS and Linux: 15 shell scripts in `macos-linux/`.
+- Release and shortcuts: `tools/build_release.py` and `static/open_chat.html`, which opens port `8338`. The macOS and Linux launcher resolves the configured port before probing `/api/ready`.
+- Supporting files include agent screen patterns, session templates, the feature template, `config/config.toml` and `config/config.local.toml.example`.
 
 Record how each is invoked, which platforms it supports, its inputs, side effects and tests, and whether the documented launch path uses the intended instance and config. Evaluate generating launchers from one definition per agent, once we confirm where the scripts really differ. Review the skip-permissions, bypass and yolo variants in the Stage 5 security audit.
 
@@ -116,7 +114,7 @@ Parts of the proposal in #2478 and #2486 have landed (`9aceab8`, `3391fe8`, `1a2
 - scope-specific human and Job lifecycle resets
 - durable admission for guarded wakes
 
-The code is in `aichat/common/loop_guard_state.py` and `aichat/server/wake_delivery.py`. Not every wake path uses the scoped guard yet. Confirm coverage before calling the proposal complete.
+The code is in `aichat/common/loop_guard_state.py` and `aichat/server/wake_delivery.py`. The original review left full wake-path coverage unverified.
 
 ## Release checklist additions
 

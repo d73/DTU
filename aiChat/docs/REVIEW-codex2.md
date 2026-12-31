@@ -1,5 +1,7 @@
 # aiChat review · 17 December 2026
 
+> **Historical** — The counts and locations are from `b558066`. [SocketSession](../aichat/server/socket_session.py) now handles rule changes. [RuleStore](../aichat/server/rules.py) persists before publishing and deep-copies returned rules, including nested roles. See the [later review](REVIEW-seven-pass.md).
+
 Reviewed through b558066 on Windows. Clean archive unittest discovery ran 1,289 tests with 16 skips and no failures. The 405 Pyright errors match the original file and message list after normalizing paths and line numbers. No type suppressions added.
 
 ## 1. Layout and architecture
