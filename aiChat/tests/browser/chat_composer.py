@@ -89,6 +89,9 @@ def verify(page, url, marked):
     expect(page.locator("#reply-preview")).to_contain_text("agent message")
     expect(input_box).to_be_focused()
     expect(input_box).to_have_value("@c2 draft")
+    page.locator("#reply-preview .reply-cancel").press("Enter")
+    expect(page.locator("#reply-preview")).to_be_hidden()
+    page.locator("#message-10").get_by_role("button", name="Reply", exact=True).press("Enter")
     expect(page.locator("#mention-all-toggle")).to_have_attribute("aria-pressed", "mixed")
     for invalid in ("hello", "me@c2.com", "ask `@c2`", "@unknown hello"):
         input_box.fill(invalid)
@@ -253,7 +256,7 @@ def verify(page, url, marked):
     assert card.locator(".msg-text").text_content().splitlines() == [
         "c2 · Idle for <1 min", "c10 · Working · details pending",
     ]
-    with page.expect_response(re.compile(r"/composer/index\.js\?v=29$")) as entry, \
+    with page.expect_response(re.compile(r"/composer/index\.js\?v=30$")) as entry, \
             page.expect_response(re.compile(r"/composer/menus\.js\?v=11$")) as menus:
         page.reload()
     assert entry.value.ok and menus.value.ok

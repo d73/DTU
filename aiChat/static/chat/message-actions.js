@@ -345,9 +345,10 @@ function renderTodosPanel() {
         const check = status === 'done' ? '&#10003;' : '&#9675;';
         const checkClass = status === 'done' ? 'todo-check done' : 'todo-check';
 
-        item.innerHTML = `<button class="${checkClass}" onclick="todoToggle(${id})">${check}</button><span class="msg-time" style="color:var(--accent);font-weight:600;margin-right:4px">#${escapeHtml(msgChannel)}</span> <span class="msg-time">${escapeHtml(time)}</span> <span class="msg-sender" style="color: ${escapeHtml(senderColor)}">${escapeHtml(sender)}</span> <button type="button" class="msg-text">${escapeHtml(text)}</button><button class="dismiss-btn danger" onclick="todoRemove(${id})" aria-label="Remove from todos" data-hint="Remove from todos">&times;</button>`;
+        item.innerHTML = `<button class="${checkClass}">${check}</button><span class="msg-time" style="color:var(--accent);font-weight:600;margin-right:4px">#${escapeHtml(msgChannel)}</span> <span class="msg-time">${escapeHtml(time)}</span> <span class="msg-sender" style="color: ${escapeHtml(senderColor)}">${escapeHtml(sender)}</span> <button type="button" class="msg-text">${escapeHtml(text)}</button><button class="dismiss-btn danger" aria-label="Remove from todos" data-hint="Remove from todos">&times;</button>`;
         item.addEventListener('click', (e) => {
-            if (e.target.closest('.todo-check, .dismiss-btn')) return;
+            if (e.target.closest('.todo-check')) return todoToggle(id);
+            if (e.target.closest('.dismiss-btn')) return todoRemove(id);
             // Cross-channel pin: switch channel if needed
             if (msgChannel !== activeChannel) {
                 switchChannel(msgChannel);

@@ -35,7 +35,7 @@ export function buildSessionCastEditor(tmpl, cast, assignees) {
             ).join('');
             return `<div class="session-cast-row">
                 <span class="session-cast-role">${window.escapeHtml(role)}</span>
-                <select class="session-cast-select" data-role="${window.escapeHtml(role)}" onchange="syncSessionCastRole(this)">${options}</select>
+                <select class="session-cast-select" data-role="${window.escapeHtml(role)}">${options}</select>
             </div>`;
         }).join('');
     }

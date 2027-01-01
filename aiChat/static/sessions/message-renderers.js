@@ -63,7 +63,7 @@ function session_draft(el, msg) {
                 <ul class="session-draft-errors">${errorList}</ul>
                 <div class="proposal-actions">
                     <button class="proposal-request-changes" data-request-changes>Request Changes</button>
-                    <button class="proposal-dismiss" onclick="dismissDraft(${msg.id})">Dismiss</button>
+                    <button class="proposal-dismiss">Dismiss</button>
                 </div>
             </div>`;
     } else {
@@ -100,10 +100,10 @@ function session_draft(el, msg) {
                     ${phasesDetailHtml}
                 </div>
                 <div class="proposal-actions">
-                    <button class="proposal-accept" onclick="runDraft(${msg.id})">Run</button>
-                    <button class="proposal-request-changes session-draft-btn-save" onclick="saveDraft(${msg.id}, this)">Save Template</button>
+                    <button class="proposal-accept">Run</button>
+                    <button class="proposal-request-changes session-draft-btn-save">Save Template</button>
                     <button class="proposal-request-changes" data-request-changes>Request Changes</button>
-                    <button class="proposal-dismiss" onclick="dismissDraft(${msg.id})">Dismiss</button>
+                    <button class="proposal-dismiss">Dismiss</button>
                 </div>
             </div>`;
         // Supersede older revisions of the same draft
@@ -111,8 +111,13 @@ function session_draft(el, msg) {
             setTimeout(() => _supersedePreviousDrafts(draftId, revision), 0);
         }
     }
-    el.querySelector('[data-request-changes]')?.addEventListener('click', () => {
-        window.requestDraftChanges(draftId, proposedBy, msg.id);
+    el.querySelector('.proposal-actions')?.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (button.matches('[data-request-changes]')) window.requestDraftChanges(draftId, proposedBy, msg.id);
+        else if (button.matches('.proposal-accept')) window.runDraft(msg.id);
+        else if (button.matches('.session-draft-btn-save')) window.saveDraft(msg.id, button);
+        else if (button.matches('.proposal-dismiss')) window.dismissDraft(msg.id);
     });
 }
 

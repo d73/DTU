@@ -86,7 +86,7 @@ function registerJobPresentation(id, stages) {
 // Keep the classic entry points for inline handlers, attachments and chat.js.
 // Board rendering and WebSocket record updates can run while the detail loads.
 let jobDetail;
-const jobDetailReady = import('./jobs/detail.js?v=28').then(({ createJobDetail }) => {
+const jobDetailReady = import('./jobs/detail.js?v=29').then(({ createJobDetail }) => {
     jobDetail = createJobDetail({
         getJob: id => jobsData.find(job => job.id === id),
         onActiveJobChange: id => {
@@ -133,6 +133,7 @@ function openJobConversation(jobId, mentionTarget, options) {
 
 if (!window._messageRenderers) window._messageRenderers = {};
 
+const breadcrumbJobs = new WeakMap();
 window._messageRenderers['job_created'] = function (el, msg) {
     el.classList.add('system-msg', 'job-breadcrumb');
     const actId = msg.metadata?.job_id;
@@ -141,7 +142,11 @@ window._messageRenderers['job_created'] = function (el, msg) {
         el.dataset.hiddenReason = 'no-job-data';
     }
     if (actId) {
-        el.innerHTML = `<span class="job-breadcrumb-link" onclick="openJobFromBreadcrumb(${actId})">
+        breadcrumbJobs.set(el, Number(actId));
+        el.addEventListener('click', event => {
+            if (event.target.closest('.job-breadcrumb-link')) openJobFromBreadcrumb(actId);
+        });
+        el.innerHTML = `<span class="job-breadcrumb-link">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="vertical-align:-2px;margin-right:4px;opacity:0.6"><rect x="2" y="1" width="5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="8" width="5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
             New job: <em>${window.escapeHtml(msg.text.replace('Job created: ', ''))}</em></span>`;
     } else {
@@ -161,11 +166,7 @@ function _unhideResolvedBreadcrumbs() {
     // unhiding off-channel breadcrumbs hidden by the channel filter.
     const validIds = new Set(jobsData.map(a => a.id));
     document.querySelectorAll('.job-breadcrumb[data-hidden-reason="no-job-data"]').forEach(el => {
-        const link = el.querySelector('.job-breadcrumb-link');
-        if (!link) return;
-        const onclick = link.getAttribute('onclick') || '';
-        const m = onclick.match(/openJobFromBreadcrumb\((\d+)\)/);
-        if (m && validIds.has(Number(m[1]))) {
+        if (validIds.has(breadcrumbJobs.get(el))) {
             el.style.display = '';
             delete el.dataset.hiddenReason;
         }
@@ -716,14 +717,10 @@ function handleJobEvent(action, data) {
         delete jobUnread[data.id];
         // Remove breadcrumb from timeline and fix stale group wrappers
         document.querySelectorAll('.job-breadcrumb').forEach(el => {
-            const link = el.querySelector('.job-breadcrumb-link');
-            if (link) {
-                const onclick = link.getAttribute('onclick') || '';
-                if (onclick.includes(`openJobFromBreadcrumb(${data.id})`)) {
-                    const group = el.closest('.job-group');
-                    el.remove();
-                    if (group) _repairJobGroup(group);
-                }
+            if (breadcrumbJobs.get(el) === Number(data.id)) {
+                const group = el.closest('.job-group');
+                el.remove();
+                if (group) _repairJobGroup(group);
             }
         });
         jobDetail?.forgetDeletedJob(data.id);

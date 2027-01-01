@@ -1,4 +1,4 @@
-import { readLaunchInputs } from './cast.js?v=2';
+import { readLaunchInputs, syncSessionCastRole } from './cast.js?v=3';
 
 export function createSessionModal() {
     document.getElementById('session-launcher-modal')?.remove();
@@ -6,7 +6,12 @@ export function createSessionModal() {
     const modal = document.createElement('div');
     modal.id = 'session-launcher-modal';
     modal.className = 'session-launcher-overlay';
-    modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+    modal.addEventListener('click', event => {
+        if (event.target === modal || event.target.closest('.session-launcher-header button')) modal.remove();
+    });
+    modal.addEventListener('change', event => {
+        if (event.target.matches('.session-cast-select')) syncSessionCastRole(event.target);
+    });
     return modal;
 }
 

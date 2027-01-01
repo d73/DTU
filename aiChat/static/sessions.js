@@ -1,19 +1,19 @@
 import { createActiveSessionPanel } from './sessions/active-panel.js?v=2';
-import { syncSessionCastRole } from './sessions/cast.js?v=2';
+import { syncSessionCastRole } from './sessions/cast.js?v=3';
 import {
     dismissDraft, dismissDraftChanges, launchDraftSession, requestDraftChanges,
     runDraft, saveDraft, submitDraftChanges,
-} from './sessions/draft-actions.js?v=5';
+} from './sessions/draft-actions.js?v=6';
 import {
     fetchSessionTemplates, launchSessionWithCast, sendDesignRequest, sessionCastBack,
     showCastPreview, showSessionLauncher, toggleDeleteSessionTemplateConfirm,
-} from './sessions/launcher.js?v=5';
-import { scrollToSessionOutput, sessionMessageRenderers } from './sessions/message-renderers.js';
+} from './sessions/launcher.js?v=6';
+import { scrollToSessionOutput, sessionMessageRenderers } from './sessions/message-renderers.js?v=1';
 
 const panel = createActiveSessionPanel(window.Hub, window.Store);
 panel.mount();
 
-// Preserve the classic chat caller and the existing inline controls.
+// Preserve the classic chat and page control APIs.
 window.Sessions = {
     init() {
         fetchSessionTemplates();

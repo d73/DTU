@@ -1,6 +1,6 @@
-import { autoCast, buildSessionCastEditor, getAvailableAgents } from './cast.js?v=2';
-import { createSessionModal, startSession } from './launch-form.js';
-import { fetchSessionTemplates } from './launcher.js?v=5';
+import { autoCast, buildSessionCastEditor, getAvailableAgents } from './cast.js?v=3';
+import { createSessionModal, startSession } from './launch-form.js?v=1';
+import { fetchSessionTemplates } from './launcher.js?v=6';
 
 export function runDraft(msgId) {
     const el = document.querySelector(`.message[data-id="${msgId}"]`);
@@ -24,17 +24,20 @@ function showDraftCastPreview(tmpl, draftMsgId) {
         <div class="session-launcher-dialog">
             <div class="session-launcher-header">
                 <span>${window.escapeHtml(tmpl.name || '?')} -- Cast</span>
-                <button onclick="this.closest('.session-launcher-overlay').remove()">&times;</button>
+                <button>&times;</button>
             </div>
             <div class="session-launcher-goal">
                 <input id="session-goal-input" type="text" placeholder="Goal (optional)" />
             </div>
             <div id="session-step-cast">
                 <div class="session-cast-list">${roleRows}</div>
-                <button class="session-start-btn" onclick="launchDraftSession(${draftMsgId})">Start Session</button>
+                <button class="session-start-btn">Start Session</button>
             </div>
         </div>
     `;
+    modal.addEventListener('click', event => {
+        if (event.target.closest('.session-start-btn')) launchDraftSession(draftMsgId);
+    });
     document.body.appendChild(modal);
 }
 
@@ -87,9 +90,10 @@ export function requestDraftChanges(draftId, proposedBy, msgId) {
         <textarea class="draft-changes-textarea" rows="2" placeholder="What changes do you want?"></textarea>
         <div class="draft-changes-btns">
             <button class="session-draft-btn run">Send</button>
-            <button class="session-draft-btn dismiss" onclick="dismissDraftChanges(this)">Cancel</button>
+            <button class="session-draft-btn dismiss">Cancel</button>
         </div>
     `;
+    inputRow.querySelector('.dismiss').addEventListener('click', event => dismissDraftChanges(event.currentTarget));
     inputRow.querySelector('.run').addEventListener('click', () => submitDraftChanges(draftId, proposedBy, msgId));
     actions.after(inputRow);
     const ta = inputRow.querySelector('textarea');

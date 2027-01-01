@@ -34,12 +34,15 @@ export function createReplies({ renderedSender, senderAppearance, escapeHtml, se
         if (!container) {
             container = document.createElement('div');
             container.id = 'reply-preview';
+            container.addEventListener('click', event => {
+                if (event.target.closest('.reply-cancel')) cancelReply();
+            });
             const inputRow = document.getElementById('input-row');
             inputRow.parentNode.insertBefore(container, inputRow);
         }
         const truncated = replyingTo.text.length > 100 ? replyingTo.text.slice(0, 100) + '...' : replyingTo.text;
         const { color, name } = senderAppearance(replyingTo.sender);
-        container.innerHTML = `<span class="reply-preview-label">replying to</span> <span style="color: ${color}; font-weight: 600">${escapeHtml(name)}</span>: ${escapeHtml(truncated)} <button class="dismiss-btn reply-cancel" onclick="cancelReply()">&times;</button>`;
+        container.innerHTML = `<span class="reply-preview-label">replying to</span> <span style="color: ${color}; font-weight: 600">${escapeHtml(name)}</span>: ${escapeHtml(truncated)} <button class="dismiss-btn reply-cancel">&times;</button>`;
     }
 
     function cancelReply() {

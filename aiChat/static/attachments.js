@@ -16,7 +16,7 @@ function attachmentMarkup(att, pending = false) {
     const name = escapeHtml(att.name || 'Attachment').replace(/"/g, '&quot;');
     const url = escapeHtml(att.url);
     if (attachmentIsImage(att)) {
-        return `<img src="${url}" alt="${name}" onclick="openImageModal('${url}')" data-hint="${name}">`;
+        return `<img src="${url}" alt="${name}" data-hint="${name}">`;
     }
     const filename = att.name || '';
     const type = filename.lastIndexOf('.') > 0 ? filename.split('.').pop().toUpperCase() : 'FILE';
@@ -26,7 +26,7 @@ function attachmentMarkup(att, pending = false) {
             <span class="file-attachment-detail">${escapeHtml(detail)}</span>
         </span>`;
     if (pending) return `<div class="file-attachment">${info}</div>`;
-    return `<a class="file-attachment" href="${url}" data-name="${name}" data-hint="Download ${name}" aria-label="Download ${name}" onclick="downloadAttachment(event, this)">
+    return `<a class="file-attachment" href="${url}" data-name="${name}" data-hint="Download ${name}" aria-label="Download ${name}">
         ${info}
         <svg class="file-download-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -35,10 +35,20 @@ function attachmentMarkup(att, pending = false) {
     </a>`;
 }
 
+function bindAttachmentActions(container) {
+    container.addEventListener('click', event => {
+        const image = event.target.closest('img');
+        if (image) openImageModal(image.getAttribute('src'));
+        const file = event.target.closest('a.file-attachment');
+        if (file) downloadAttachment(event, file);
+    });
+}
+
 function createAttachmentPreview(att, onRemove) {
     const wrap = document.createElement('div');
     wrap.className = 'attachment-preview';
     wrap.innerHTML = attachmentMarkup(att, true);
+    bindAttachmentActions(wrap);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'attachment-remove';

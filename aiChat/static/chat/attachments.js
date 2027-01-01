@@ -10,7 +10,7 @@ function getAllChatImages() {
 
 function openImageModal(url) {
     modalImages = getAllChatImages();
-    // Match by endsWith since onclick passes relative URL but img.src is absolute
+    // Match by endsWith since the attachment uses a relative URL but img.src is absolute
     modalIndex = modalImages.findIndex(src => src.endsWith(url) || src === url);
     if (modalIndex === -1) {
         // Image not in chat gallery (e.g. composer preview) — show it standalone
@@ -23,8 +23,13 @@ function openImageModal(url) {
         modal = document.createElement('div');
         modal.id = 'image-modal';
         modal.className = 'hidden';
-        modal.innerHTML = `<button class="modal-nav modal-prev" onclick="modalPrev(event)">&lsaquo;</button><img onclick="event.stopPropagation()"><button class="modal-nav modal-next" onclick="modalNext(event)">&rsaquo;</button><span class="modal-counter"></span>`;
-        modal.addEventListener('click', closeImageModal);
+        modal.innerHTML = `<button class="modal-nav modal-prev">&lsaquo;</button><img><button class="modal-nav modal-next">&rsaquo;</button><span class="modal-counter"></span>`;
+        modal.addEventListener('click', event => {
+            if (event.target.closest('.modal-prev')) return modalPrev(event);
+            if (event.target.closest('.modal-next')) return modalNext(event);
+            if (event.target.closest('img')) return event.stopPropagation();
+            closeImageModal();
+        });
         document.body.appendChild(modal);
     }
     updateModalImage(modal);

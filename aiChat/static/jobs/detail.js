@@ -1,7 +1,7 @@
 import { draftRecipients } from '../composer/mentions.js?v=8';
 import { comparePersonOptions } from '../composer/menus.js';
 import { createJobScroll } from './scroll.js?v=1';
-import { createJobThread } from './thread.js?v=10';
+import { createJobThread } from './thread.js?v=11';
 import { jobIsActive, waitingOptions, waitingSelection } from './waiting.js?v=3';
 
 const jobStates = [

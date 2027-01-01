@@ -22,7 +22,11 @@ test('the timeline treats a legacy message clock as text', () => {
                 return {
                     dataset: {},
                     querySelector() {
-                        return { append() {}, querySelectorAll: selector => selector === '.message-header-name' ? [{}] : [] };
+                        return {
+                            append() {}, addEventListener() {},
+                            parentElement: { querySelector: () => null },
+                            querySelectorAll: selector => selector === '.message-header-name' ? [{}] : [],
+                        };
                     },
                     classList: { add() {} },
                     set textContent(text) { value = String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); },

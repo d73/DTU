@@ -164,6 +164,12 @@ window.MessageHeaders = (() => {
         const names = header.querySelectorAll('.message-header-name');
         sources.set(names[0], message);
         recipients.slice(0, 2).forEach((recipient, index) => sources.set(names[index + 1], recipient));
+        header.addEventListener('click', event => {
+            const role = event.target.closest('.bubble-role');
+            if (role) window.showBubbleRolePicker(role);
+        });
+        const attachments = header.parentElement.querySelector('.msg-attachments');
+        if (attachments) bindAttachmentActions(attachments);
         queueColors(header);
     }
 
@@ -497,7 +503,8 @@ window.createChatTimeline = function createChatTimeline({
                 ${status === 'accepted' ? '<div class="proposal-status-resolved">Accepted</div>' : ''}
                 ${status === 'dismissed' ? '<div class="proposal-status-resolved">Dismissed</div>' : ''}
             </div>
-            <div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)" data-hint="Reply" aria-label="Reply">${window.MessageToolbar.icon('reply')}</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" data-hint="Delete" aria-label="Delete">${window.MessageToolbar.icon('delete')}</button></div>`;
+            <div class="msg-actions"><button class="reply-btn" data-hint="Reply" aria-label="Reply">${window.MessageToolbar.icon('reply')}</button><button class="delete-btn" data-hint="Delete" aria-label="Delete">${window.MessageToolbar.icon('delete')}</button></div>`;
+        bindProposalActions(el, msg.id);
         if (hasJobLink) {
             const link = document.createElement('a');
             link.href = `/?job=${meta.job_id}`;
@@ -528,15 +535,28 @@ window.createChatTimeline = function createChatTimeline({
                 <div class="rule-proposal-text">${ruleText}</div>
                 ${isPending ? `
                     <div class="proposal-actions">
-                        <button class="proposal-accept" onclick="resolveRuleProposal(${msg.id}, 'activate')">Activate</button>
-                        <button class="proposal-request-changes" onclick="resolveRuleProposal(${msg.id}, 'draft')">Add to drafts</button>
-                        <button class="proposal-dismiss" onclick="dismissRuleProposal(${msg.id})">Dismiss</button>
+                        <button class="proposal-accept">Activate</button>
+                        <button class="proposal-request-changes">Add to drafts</button>
+                        <button class="proposal-dismiss">Dismiss</button>
                     </div>
                 ` : `
                     <div class="proposal-status-resolved">${status === 'activated' ? 'Activated' : status === 'drafted' ? 'Added to drafts' : 'Dismissed'}</div>
                 `}
             </div>
-            ${!isPending ? `<div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)" data-hint="Reply" aria-label="Reply">${window.MessageToolbar.icon('reply')}</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" data-hint="Delete" aria-label="Delete">${window.MessageToolbar.icon('delete')}</button></div>` : ''}`;
+            ${!isPending ? `<div class="msg-actions"><button class="reply-btn" data-hint="Reply" aria-label="Reply">${window.MessageToolbar.icon('reply')}</button><button class="delete-btn" data-hint="Delete" aria-label="Delete">${window.MessageToolbar.icon('delete')}</button></div>` : ''}`;
+        bindProposalActions(el, msg.id);
+    }
+
+    function bindProposalActions(el, id) {
+        el.addEventListener('click', event => {
+            const button = event.target.closest('button');
+            if (!button) return;
+            if (button.matches('.reply-btn')) window.startReply(id, event);
+            else if (button.matches('.delete-btn')) window.deleteClick(id, event);
+            else if (button.matches('.proposal-accept')) window.resolveRuleProposal(id, 'activate');
+            else if (button.matches('.proposal-request-changes')) window.resolveRuleProposal(id, 'draft');
+            else if (button.matches('.proposal-dismiss')) window.dismissRuleProposal(id);
+        });
     }
 
     function renderSystem(el, msg) {
@@ -580,7 +600,7 @@ window.createChatTimeline = function createChatTimeline({
         const roleClass = senderRole ? 'bubble-role has-role' : 'bubble-role';
         const roleLabel = escapeHtml(senderRole || 'choose a role');
         const roleTitle = escapeHtml(senderRole || 'Set role').replaceAll('"', '&quot;');
-        const rolePillHtml = !isSelf ? `<button class="${roleClass}" onclick="showBubbleRolePicker(this)" data-hint="${roleTitle}">${roleLabel}</button>` : '';
+        const rolePillHtml = !isSelf ? `<button class="${roleClass}" data-hint="${roleTitle}">${roleLabel}</button>` : '';
         return { avatarHtml: isSelf ? '' : avatarHtml, rolePillHtml, senderColor, name: appearance.name };
     }
 

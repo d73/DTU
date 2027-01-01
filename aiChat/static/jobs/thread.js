@@ -218,6 +218,11 @@ export function createJobThread({ getActiveJobId, getJob, scroll, attachmentMark
         });
         if (msg.type === 'suggestion') {
             const resolved = msg.resolved;
+            const jobId = activeJobId;
+            bubble.addEventListener('click', event => {
+                if (event.target.closest('.suggestion-accept')) window.acceptSuggestion(jobId, msg.id);
+                if (event.target.closest('.suggestion-dismiss')) window.dismissSuggestion(jobId, msg.id);
+            });
             bubble.innerHTML = `
                 <div class="job-msg-header bubble-header message-header">
                     <span class="suggestion-pill">Suggestion</span>
@@ -226,7 +231,7 @@ export function createJobThread({ getActiveJobId, getJob, scroll, attachmentMark
                 <div class="job-msg-text msg-text"></div>
                 <div class="suggestion-actions">${resolved
                     ? `<span class="suggestion-resolved">${window.escapeHtml(resolved)}</span>`
-                    : `<button class="suggestion-accept" onclick="acceptSuggestion(${activeJobId}, ${msg.id})">Accept</button><button class="suggestion-dismiss" onclick="dismissSuggestion(${activeJobId}, ${msg.id})">Dismiss</button>`
+                    : `<button class="suggestion-accept">Accept</button><button class="suggestion-dismiss">Dismiss</button>`
                 }</div>
             `;
         } else {

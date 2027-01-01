@@ -1,5 +1,5 @@
-import { autoCast, buildSessionCastEditor, getAvailableAgents } from './cast.js?v=2';
-import { createSessionModal, startSession } from './launch-form.js';
+import { autoCast, buildSessionCastEditor, getAvailableAgents } from './cast.js?v=3';
+import { createSessionModal, startSession } from './launch-form.js?v=1';
 
 let sessionTemplates = [];
 
@@ -38,7 +38,7 @@ export function showSessionLauncher() {
             <div class="session-design-row">
                 <select id="session-design-agent" class="session-design-select">${agentOptions}</select>
                 <input id="session-design-desc" type="text" class="session-design-input" placeholder="Describe the session you want..." />
-                <button class="session-draft-btn run" onclick="sendDesignRequest()">Ask</button>
+                <button class="session-draft-btn run">Ask</button>
             </div>
         </div>`;
 
@@ -46,7 +46,7 @@ export function showSessionLauncher() {
         <div class="session-launcher-dialog">
             <div class="session-launcher-header">
                 <span>Start a Session</span>
-                <button onclick="this.closest('.session-launcher-overlay').remove()">&times;</button>
+                <button>&times;</button>
             </div>
             <div class="session-launcher-goal">
                 <input id="session-goal-input" type="text" placeholder="Goal (optional) -- what should this session achieve?" />
@@ -63,6 +63,10 @@ export function showSessionLauncher() {
         const remove = card.querySelector('.session-tmpl-delete');
         remove?.addEventListener('click', event => toggleDeleteSessionTemplateConfirm(remove, id, event));
     }
+    modal.addEventListener('click', event => {
+        if (event.target.closest('.session-design-row .run')) sendDesignRequest();
+        if (event.target.closest('.session-back-btn')) sessionCastBack();
+    });
     document.body.appendChild(modal);
     document.getElementById('session-goal-input')?.focus();
 }
@@ -106,7 +110,7 @@ export function showCastPreview(templateId) {
 
     castStep.innerHTML = `
         <div class="session-cast-header">
-            <button class="session-back-btn" onclick="sessionCastBack()">&larr;</button>
+            <button class="session-back-btn">&larr;</button>
             <span>${window.escapeHtml(tmpl.name)} -- Cast</span>
         </div>
         <div class="session-cast-list">${roleRows}</div>
