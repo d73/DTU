@@ -18,14 +18,14 @@ SESSION_TOKEN = "test-session-token"
 
 
 @contextmanager
-def web_server(folder: Path) -> Iterator[httpx.Client]:
+def web_server(folder: Path, *, script: Path | None = None) -> Iterator[httpx.Client]:
     port_path = folder / "web-port"
     port_path.unlink(missing_ok=True)
     log_path = folder / "web.log"
     with (
         log_path.open("wb") as log,
         subprocess.Popen(
-            [sys.executable, "-B", str(Path(__file__).resolve()), str(folder)],
+            [sys.executable, "-B", str(script or Path(__file__).resolve()), str(folder)],
             cwd=folder,
             stdin=subprocess.PIPE,
             stdout=log,
@@ -88,7 +88,7 @@ def web_socket(http: httpx.Client) -> Iterator[ClientConnection]:
         yield ws
 
 
-def _serve(folder: Path) -> None:
+def _serve(folder: Path, *, on_loop=None) -> None:
     import uvicorn
 
     sys.path.insert(0, str(ROOT))
@@ -103,6 +103,8 @@ def _serve(folder: Path) -> None:
 
         async def serve() -> None:
             room.set_event_loop(asyncio.get_running_loop())
+            if on_loop is not None:
+                on_loop(room, mcp_bridge)
             await server.serve(sockets=[listener])
 
         def stop_on_eof() -> None:
