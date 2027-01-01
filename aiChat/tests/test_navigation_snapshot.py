@@ -67,6 +67,7 @@ class NavigationSnapshotTests(unittest.TestCase):
             process.name.return_value = name
             process.num_handles.return_value = 15
         psutil = SimpleNamespace(net_connections=Mock(return_value=rows), process_iter=lambda: processes)
+        psutil.Process = lambda pid: SimpleNamespace(name=lambda: f"app{pid}.exe")
         netsh = Mock(side_effect=[
             b"----------    --------\r\n  20000   20009 *\r\n 50000 50059\r\n" + secret.encode(),
             b"Start Port : 49152\r\nNumber of Ports : 16384\r\n" + secret.encode(),
@@ -75,7 +76,8 @@ class NavigationSnapshotTests(unittest.TestCase):
             report = nav["snapshot"]()
         psutil.net_connections.assert_called_once_with(kind="tcp")
         for value in ("'IPv4': {'TIME_WAIT': 1}", "'IPv6': {'ESTABLISHED': 21}",
-                      "[(6, 6), (5, 5), (4, 4), (3, 3), (2, 2)]",
+                      ("[('app6.exe', 6, 6), ('app5.exe', 5, 5), ('app4.exe', 4, 4), "
+                      "('app3.exe', 3, 3), ('app2.exe', 2, 2)]"),
                       "'chrome.exe': 30", "'python.exe': 15", "[(20000, 20009), (50000, 50059)]",
                       "'start': 49152", "'count': 16384"):
             self.assertIn(value, report)

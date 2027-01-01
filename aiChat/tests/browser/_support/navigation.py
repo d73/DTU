@@ -41,8 +41,15 @@ def tcp_summary():
         # PID zero is common for TIME_WAIT, not an owning application.
         if row.pid:
             owners[row.pid] += 1
+    top = []
+    for pid, count in owners.most_common(5):
+        try:
+            name = psutil.Process(pid).name()
+        except psutil.Error:
+            name = "unavailable"
+        top.append((name, pid, count))
     return {"IPv4": dict(states[socket.AF_INET]), "IPv6": dict(states[socket.AF_INET6]),
-            "top5_pid_rows": owners.most_common(5)}
+            "top5_name_pid_rows": top}
 
 
 def handle_totals():
