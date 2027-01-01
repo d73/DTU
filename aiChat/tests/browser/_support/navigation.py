@@ -74,8 +74,8 @@ def measure(probe):
         return "unavailable"
 
 
-def snapshot():
-    return (f"ERR_NO_BUFFER_SPACE TCP {measure(tcp_summary)} handles {measure(handle_totals)} "
+def snapshot(label="ERR_NO_BUFFER_SPACE"):
+    return (f"{label} TCP {measure(tcp_summary)} handles {measure(handle_totals)} "
             f"IPv4 excluded {measure(excluded_ranges)} dynamic {measure(dynamic_range)}")
 
 

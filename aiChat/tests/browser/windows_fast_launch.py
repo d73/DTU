@@ -19,6 +19,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from _support import lease_probe, usage
 from _support.fallback_trace import FallbackTrace
+from _support.navigation import measure, snapshot
 from _support.ports import (
     CANDIDATES,
     available,
@@ -28,6 +29,7 @@ from _support.ports import (
     free_ports,
     owner_report,
 )
+from _support.reopen import ReopenTrace
 from _support.windows import win32api, win32event, winerror
 from playwright.sync_api import expect, sync_playwright
 
@@ -244,8 +246,7 @@ class LaunchFixture:
         wait_for(lambda: self.port_is_closed(self.mcp), "fixture MCP listener stayed open")
 
 
-def controller_result(process):
-    code = process.poll()
+def controller_result(process, code):
     if code is None:
         return "running output=pending"
     if not hasattr(process, "communicate"):
@@ -284,7 +285,7 @@ def reopen_status(fixture, generation):
     )
 
 
-def wait_for_reopen(fixture, process, generation):
+def wait_for_reopen(fixture, process, generation, trace, control_start):
     started = time.monotonic()
     count = None
 
@@ -298,8 +299,14 @@ def wait_for_reopen(fixture, process, generation):
     except AssertionError as error:
         error.add_note(f"activations={count} elapsed={time.monotonic() - started:.3f}s")
         # Never attach controller output, activation URLs or raw status to the failure.
-        error.add_note(controller_result(process))
-        error.add_note(reopen_status(fixture, generation))
+        code = measure(process.poll)
+        error.add_note(measure(lambda: trace.timing(control_start, process, code)))
+        if code != "unavailable":
+            error.add_note(measure(lambda: controller_result(process, code)))
+        else:
+            error.add_note("controller=unavailable")
+        error.add_note(measure(lambda: reopen_status(fixture, generation)))
+        error.add_note(measure(lambda: snapshot("REOPEN_TIMEOUT")))
         raise
 
 
@@ -310,13 +317,23 @@ def test_reopen_diagnostics():
     process = Mock()
     process.communicate.return_value = ("Reusing aiChat on port 1234. private", None)
 
+    trace = ReopenTrace(fixture.activations)
+    with patch(__name__ + ".snapshot") as capture:
+        fixture.activation_urls.return_value = ["private", "private"]
+        wait_for_reopen(fixture, process, "private", trace, 0)
+        capture.assert_not_called()
+        process.poll.assert_not_called()
+        fixture.request_status.assert_not_called()
+    fixture.activation_urls.return_value = ["private"]
+
     def missing(predicate, description):
         assert not predicate()
-        raise AssertionError(description)
+        assert description == str(original)
+        raise original
 
     # InteractiveLaunch supports poll but has no subprocess output pipe.
     interactive = Mock(spec=["poll"])
-    for controller, code, expected, snapshot in (
+    for controller, code, expected, expected_status in (
         (interactive, 0, "exit=0 output=unavailable", "generation_match=True"),
         (process, 0, "exit=0 output=reused", "pid=42 state=ready tab=True reconnecting=False generation_match=True"),
         (process, None, "running output=pending", "generation_match=True"),
@@ -326,17 +343,68 @@ def test_reopen_diagnostics():
         if code == 1:
             fixture.request_status.side_effect = AssertionError("private")
             process.communicate.return_value = ("private", None)
-        with patch(__name__ + ".wait_for", missing):
+        original = AssertionError("closed tab was not reopened")
+        with (patch(__name__ + ".wait_for", missing),
+              patch(__name__ + ".snapshot", return_value="aggregate") as capture):
             try:
-                wait_for_reopen(fixture, controller, "private")
+                wait_for_reopen(fixture, controller, "private", trace, 0)
             except AssertionError as error:
-                assert str(error) == "closed tab was not reopened"
+                assert error is original
+                capture.assert_called_once_with("REOPEN_TIMEOUT")
+                assert "aggregate" in error.__notes__
+                assert "close_utc=missing" in " ".join(error.__notes__)
                 notes = " ".join(error.__notes__)
-                assert "activations=1 elapsed=" in notes and expected in notes and snapshot in notes
+                assert "activations=1 elapsed=" in notes and expected in notes and expected_status in notes
                 assert "private" not in notes
             else:
                 raise AssertionError("missing activation passed")
     assert process.communicate.call_count == 2
+    original = AssertionError("closed tab was not reopened")
+    process.poll.side_effect = OSError("private")
+    with (patch(__name__ + ".wait_for", missing),
+          patch(__name__ + ".snapshot", side_effect=OSError("private"))):
+        try:
+            wait_for_reopen(fixture, process, "private", trace, 0)
+        except AssertionError as error:
+            assert error is original
+            assert "controller=unavailable" in error.__notes__ and "unavailable" in error.__notes__
+            assert "private" not in " ".join(error.__notes__)
+        else:
+            raise AssertionError("probe failure masked timeout")
+
+
+def test_reopen_timing():
+    path = Mock()
+    path.stat.return_value.st_mtime_ns = 900_000_000
+    trace = ReopenTrace(path)
+    process = Mock(spec=["_handle"])
+    process._handle = 42
+    shell = Mock(spec=["process"])
+    shell.process = 43
+    exited = Mock()
+    exited.timestamp.return_value = 1.25
+    with (patch("_support.reopen.monotonic", return_value=10.0) as clock,
+          patch("_support.reopen.time", return_value=1.0) as wall,
+          patch("_support.reopen.win32process.GetProcessTimes", return_value={"ExitTime": exited}) as times):
+        trace.on_close(None)
+        clock.return_value = 45.012
+        wall.return_value = 36.012
+        pending = trace.timing(10.025, process, None)
+        times.assert_not_called()
+        assert "close_to_exit_ms=pending" in pending and "close_to_activation_mtime_ms=missing" in pending
+        path.stat.return_value.st_mtime_ns = 1_200_000_000
+        for child, handle in ((process, 42), (shell, 43)):
+            report = trace.timing(10.025, child, 1)
+            times.assert_called_with(handle)
+            assert "close_utc=1970-01-01T00:00:01.000+00:00" in report
+            assert "timeout_utc=1970-01-01T00:00:36.012+00:00" in report
+            assert "close_age_ms=35012 close_to_control_ms=25" in report
+            assert "close_to_activation_mtime_ms=200 close_to_exit_ms=250" in report
+        path.stat.side_effect = OSError("private")
+        times.side_effect = OSError("private")
+        report = trace.timing(10.025, process, 1)
+        assert "close_to_activation_mtime_ms=unavailable close_to_exit_ms=unavailable" in report
+        assert "private" not in report
 
 
 def check_tab_worker(page, fixture):
@@ -551,10 +619,13 @@ def test_launch(browser, scratch):
         assert len(fixture.activation_urls()) == 1, fixture.activation_urls()
         assert fixture.activation_urls()[0].startswith(fixture.origin + "/startup#")
         assert fixture.listener_pid() == pid
+        trace = ReopenTrace(fixture.activations)
+        page.once("close", trace.on_close)
         page.close()
         fixture.phase = "reopen"
+        control_start = time.monotonic()
         reopen = fixture.control()
-        wait_for_reopen(fixture, reopen, status["generation"])
+        wait_for_reopen(fixture, reopen, status["generation"], trace, control_start)
         next_page = browser.new_page()
         next_page.goto(fixture.activation_urls()[1])
         next_page.wait_for_url(fixture.origin + "/")
@@ -921,6 +992,7 @@ if __name__ == "__main__":
             test_claim_inheritance(scratch)
             test_readiness_failure()
             test_reopen_diagnostics()
+            test_reopen_timing()
             test_late_listener(scratch)
             test_launch(browser, scratch)
             test_paused_failure(browser)
