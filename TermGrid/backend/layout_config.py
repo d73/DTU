@@ -205,106 +205,106 @@ def workspace_layout_option_error(key, value):
     return None
 
 
-def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, offline=False):
-    panes: list[PaneDefinition] = []
-    workspaces: list[Workspace] = []
-    pane_names, pane_ids, space_names, space_ids = set(), set(), set(), set()
-    locations = {}
-    sources = {}
-    instruction_sources = {}
-    for workspace in location.elements():
-        fields = workspace.members()
-        check_setting_names(fields)
-        options = {}
-        for key in WORKSPACE_LAYOUT_OPTIONS:
-            if key in fields:
-                option = bindings.resolve(fields[key])
-                value = option.value
-                if error := workspace_layout_option_error(key, value):
-                    raise option.document.error(error, option.node.start)
-                options[key] = value
-        title = bindings.resolve(require(fields, "workspace", workspace))
-        name = title.text()
-        space_id = validate_id(bindings.resolve(fields["id"])) if "id" in fields else make_id(name, "workspace")
-        if name.casefold() in space_names or space_id.casefold() in space_ids:
-            raise title.error(f"duplicate workspace name or ID: {title.describe(repr(name))}")
-        space_names.add(name.casefold())
-        space_ids.add(space_id.casefold())
-        kind = bindings.resolve(fields["type"]).text() if "type" in fields else None
-        if kind not in (None, "web", "chrome", "webview2"):
-            raise fields["type"].error("expected chrome, webview2 or web")
-        host = kind if kind in ("chrome", "webview2") else None
-        if "url" in fields and kind is None:
-            raise fields["url"].error("a URL requires type web, chrome or webview2")
-        if "port" in fields and "url" not in fields:
-            raise fields["port"].error("a workspace port requires a URL")
-        if kind == "web" or "url" in fields:
-            url = bindings.resolve(require(fields, "url", workspace))
-            port = bindings.resolve(fields["port"]).value if "port" in fields else None
-            try:
-                if "port" in fields and port is None:
-                    raise ValueError("port cannot be null")
-                destination = web_url(url.text(), port)
-            except ValueError as exc:
-                raise url.error(str(exc)) from exc
-            if "panes" in fields and fields["panes"].value != []:
-                raise fields["panes"].error("a web workspace cannot contain terminal panes")
-            if "layout" in fields and fields["layout"].value != {}:
-                raise fields["layout"].error("a web workspace requires an empty layout")
-            if "maximized" in fields and fields["maximized"].value is not None:
-                raise fields["maximized"].error("web workspaces have no panes to maximize")
-            if fields.keys() - {"workspace", "id", "type", "url", "port", "panes", "layout", "maximized"}:
-                raise workspace.error("unsupported web workspace field")
-            if destination == BUILDER_URL and any(space.get("url") == BUILDER_URL for space in workspaces):
-                raise url.error("only one Team Builder workspace is allowed")
-            page: Workspace = {"id": space_id, "name": name, "type": "web", "url": destination,
-                               "layout": {}, "maximized": None}
-            if host:
-                page["host"] = host
-            workspaces.append(page)
-            continue
+def _workspace_options(fields, bindings):
+    options = {}
+    for key in WORKSPACE_LAYOUT_OPTIONS:
+        if key in fields:
+            option = bindings.resolve(fields[key])
+            value = option.value
+            if error := workspace_layout_option_error(key, value):
+                raise option.document.error(error, option.node.start)
+            options[key] = value
+    return options
+
+
+def _workspace_kind(fields, bindings):
+    kind = bindings.resolve(fields["type"]).text() if "type" in fields else None
+    if kind not in (None, "web", "chrome", "webview2"):
+        raise fields["type"].error("expected chrome, webview2 or web")
+    if "url" in fields and kind is None:
+        raise fields["url"].error("a URL requires type web, chrome or webview2")
+    if "port" in fields and "url" not in fields:
+        raise fields["port"].error("a workspace port requires a URL")
+    return kind
+
+
+def _web_workspace(workspace, fields, bindings, space_id, name, host, workspaces):
+    url = bindings.resolve(require(fields, "url", workspace))
+    port = bindings.resolve(fields["port"]).value if "port" in fields else None
+    try:
+        if "port" in fields and port is None:
+            raise ValueError("port cannot be null")
+        destination = web_url(url.text(), port)
+    except ValueError as exc:
+        raise url.error(str(exc)) from exc
+    if "panes" in fields and fields["panes"].value != []:
+        raise fields["panes"].error("a web workspace cannot contain terminal panes")
+    if "layout" in fields and fields["layout"].value != {}:
+        raise fields["layout"].error("a web workspace requires an empty layout")
+    if "maximized" in fields and fields["maximized"].value is not None:
+        raise fields["maximized"].error("web workspaces have no panes to maximize")
+    if fields.keys() - {"workspace", "id", "type", "url", "port", "panes", "layout", "maximized"}:
+        raise workspace.error("unsupported web workspace field")
+    if destination == BUILDER_URL and any(space.get("url") == BUILDER_URL for space in workspaces):
+        raise url.error("only one Team Builder workspace is allowed")
+    page: Workspace = {"id": space_id, "name": name, "type": "web", "url": destination,
+                       "layout": {}, "maximized": None}
+    if host:
+        page["host"] = host
+    return page
+
+
+def _terminal_workspace(fields, bindings, space_id, name, host, ordered, options):
+    if "layout" in fields:
+        fields["layout"] = bindings.resolve(fields["layout"])
+    layout = workspace_geometry(fields, ordered)
+    maximized = bindings.resolve(fields["maximized"]).value if "maximized" in fields else None
+    if maximized is not None and maximized not in ordered:
+        raise fields["maximized"].error("maximized must reference a pane ID in this workspace")
+    resolved: Workspace = {"id": space_id, "name": name, "layout": layout, "maximized": maximized}
+    for key in ("sidePane", "sideWidth", "layoutStyle", "minColumnWidthPx", "minRowHeightPx"):
+        if key in options:
+            resolved[key] = options[key]
+    if host:
+        resolved["host"] = host
+    return resolved
+
+
+class _LayoutPanes:
+    """Track pane identity and source locations across all terminal workspaces."""
+
+    def __init__(self):
+        self.panes: list[PaneDefinition] = []
+        self.names: set[str] = set()
+        self.ids: set[str] = set()
+        self.locations: dict[str, Field] = {}
+        self.sources: dict[str, tuple] = {}
+        self.instruction_sources: dict[str, Field] = {}
+
+    def add_workspace(self, entries, catalog, bindings, workspace_setup, offline):
         ordered = []
-        for entry in require(fields, "panes", workspace).elements():
+        for entry in entries:
             template, names, explicit_id, overrides, reference, job_title = pane_entries(entry, bindings)
             for index, member in enumerate(names):
                 title = member.text()
                 pane_id = explicit_id or make_id(title, "pane")
-                if title.casefold() in pane_names or pane_id.casefold() in pane_ids:
+                if title.casefold() in self.names or pane_id.casefold() in self.ids:
                     raise member.error(f"duplicate pane name or ID: {member.describe(repr(title))}")
-                if len(panes) >= 32:
+                if len(self.panes) >= 32:
                     raise member.error("a layout can contain at most 32 panes")
                 pane = catalog.resolve_pane(template, title, overrides, pane_id, reference, workspace_setup,
                                             job_title=job_title, override_bindings=bindings, offline=offline)
-                instruction_sources[pane_id] = job_title or reference
-                pane_names.add(title.casefold())
-                pane_ids.add(pane_id.casefold())
-                locations[pane_id] = catalog.readiness_location(template, overrides, entry)
-                sources[pane_id] = (entry.value, index)
+                self.instruction_sources[pane_id] = job_title or reference
+                self.names.add(title.casefold())
+                self.ids.add(pane_id.casefold())
+                self.locations[pane_id] = catalog.readiness_location(template, overrides, entry)
+                self.sources[pane_id] = (entry.value, index)
                 ordered.append(pane_id)
-                panes.append(pane)
-        if "layout" in fields:
-            fields["layout"] = bindings.resolve(fields["layout"])
-        layout = workspace_geometry(fields, ordered)
-        maximized = bindings.resolve(fields["maximized"]).value if "maximized" in fields else None
-        if maximized is not None and maximized not in ordered:
-            raise fields["maximized"].error("maximized must reference a pane ID in this workspace")
-        resolved: Workspace = {"id": space_id, "name": name, "layout": layout, "maximized": maximized}
-        if "sidePane" in options:
-            resolved["sidePane"] = options["sidePane"]
-        if "sideWidth" in options:
-            resolved["sideWidth"] = options["sideWidth"]
-        if "layoutStyle" in options:
-            resolved["layoutStyle"] = options["layoutStyle"]
-        if "minColumnWidthPx" in options:
-            resolved["minColumnWidthPx"] = options["minColumnWidthPx"]
-        if "minRowHeightPx" in options:
-            resolved["minRowHeightPx"] = options["minRowHeightPx"]
-        if host:
-            resolved["host"] = host
-        workspaces.append(resolved)
-    if not workspaces:
-        raise location.error("a layout needs at least one workspace")
+                self.panes.append(pane)
+        return ordered
 
+
+def _resolve_readiness(panes, locations):
     pane_by_id = {pane["id"]: pane for pane in panes}
     pane_by_name = {pane["title"]: pane["id"] for pane in panes}
     for pane in panes:
@@ -329,7 +329,37 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
     done = set()
     for pane_id in pane_by_id:
         visit(pane_id, set(), done)
-    return panes, workspaces, sources, instruction_sources
+
+
+def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, offline=False):
+    collected = _LayoutPanes()
+    workspaces: list[Workspace] = []
+    space_names, space_ids = set(), set()
+    for workspace in location.elements():
+        fields = workspace.members()
+        check_setting_names(fields)
+        options = _workspace_options(fields, bindings)
+        title = bindings.resolve(require(fields, "workspace", workspace))
+        name = title.text()
+        space_id = validate_id(bindings.resolve(fields["id"])) if "id" in fields else make_id(name, "workspace")
+        if name.casefold() in space_names or space_id.casefold() in space_ids:
+            raise title.error(f"duplicate workspace name or ID: {title.describe(repr(name))}")
+        space_names.add(name.casefold())
+        space_ids.add(space_id.casefold())
+        kind = _workspace_kind(fields, bindings)
+        host = kind if kind in ("chrome", "webview2") else None
+        if kind == "web" or "url" in fields:
+            resolved = _web_workspace(workspace, fields, bindings, space_id, name, host, workspaces)
+        else:
+            entries = require(fields, "panes", workspace).elements()
+            ordered = collected.add_workspace(entries, catalog, bindings, workspace_setup, offline)
+            resolved = _terminal_workspace(fields, bindings, space_id, name, host, ordered, options)
+        workspaces.append(resolved)
+    if not workspaces:
+        raise location.error("a layout needs at least one workspace")
+
+    _resolve_readiness(collected.panes, collected.locations)
+    return collected.panes, workspaces, collected.sources, collected.instruction_sources
 
 
 def layout_profile(path, fields, location):
