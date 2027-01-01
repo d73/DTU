@@ -1,0 +1,69 @@
+"""Failure diagnostics for the Windows interactive launch harness."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows startup fixture")
+class LaunchFailureTests(unittest.TestCase):
+    def test_warm_failure_has_no_new_child_or_stale_stderr(self):
+        from browser._support import launch_failure as probe
+
+        with (patch.object(probe, "owners", return_value=[(20008, 123), (20009, 123)]),
+              patch.object(probe, "excluded_ranges", return_value=[(20009, 20012)]),
+              patch.object(probe, "stderr_summary") as stderr):
+            result = probe.report(None, 20008, 20009, 1, "fixture child=not-spawned\n")
+        stderr.assert_not_called()
+        self.assertIn("child=not-spawned", result)
+        self.assertIn("held(port,pid)=[(20008, 123), (20009, 123)] excluded=[20009]", result)
+
+    def test_child_failure_uses_only_safe_fields(self):
+        from browser._support import launch_failure as probe
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(probe, "owners", side_effect=OSError("private")),
+              patch.object(probe, "excluded_ranges", side_effect=ValueError("private"))):
+            root = Path(folder)
+            (root / "logs").mkdir()
+            private = "https://127.0.0.1:20008/private#secret"
+            (root / "logs/server-startup.stderr.log").write_text(f"OSError: [WinError 10048] {private}")
+            result = probe.report(root, 20008, 20009, 1, f"{private}\nfixture child=7\n")
+        self.assertIn("child=7 startup-stderr=OSError code=10048", result)
+        self.assertIn("held(port,pid)=unavailable excluded=unavailable", result)
+        self.assertNotIn("private", result)
+        self.assertNotIn("127.0.0.1", result)
+
+    def test_caught_error_visible_only_on_failed_controller(self):
+        from browser._support import launch_failure as probe
+
+        helper = Path(probe.__file__).with_name("record-activations.ps1")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "windows").mkdir()
+            for code in (0, 1):
+                (root / "windows/server_ctl.ps1").write_text(
+                    "function Test-Warm {\n"
+                    "    throw 'C:\\private\\test https://127.0.0.1:20008/private#secret'\n"
+                    "}\n"
+                    "try { Test-Warm } catch { exit " + str(code) + " }\n",
+                    encoding="ascii",
+                )
+                result = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                     "-File", helper, root, "start", root / "activations.txt"],
+                    creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, text=True, timeout=10, check=False,
+                )
+                self.assertEqual(result.returncode, code)
+                self.assertEqual(result.stdout, "")
+                expected = "fixture child=not-spawned\nfixture line=2 function=Test-Warm type=RuntimeException\n"
+                self.assertEqual(result.stderr, expected if code else "")
+                if code:
+                    with (patch.object(probe, "owners", return_value=[]),
+                          patch.object(probe, "excluded_ranges", return_value=[])):
+                        report = probe.report(root, 20008, 20009, code, result.stderr)
+                    self.assertIn("line=2 function=Test-Warm type=RuntimeException", report)
+                    self.assertNotRegex(report, r"private|127\.0\.0\.1|https:|[/\\]")

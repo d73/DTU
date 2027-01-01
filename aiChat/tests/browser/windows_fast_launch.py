@@ -17,7 +17,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from _support import lease_probe, usage
+from _support import launch_failure, lease_probe, usage
 from _support.fallback_trace import FallbackTrace
 from _support.navigation import measure, snapshot
 from _support.ports import (
@@ -37,24 +37,6 @@ PROJECT = Path(__file__).resolve().parents[2]
 HIDDEN = subprocess.CREATE_NO_WINDOW
 STARTUP_TIMEOUT = 35
 HTTP = build_opener(ProxyHandler({}))
-CONTROLLER = r"""
-param($Root, $Action, $Activations, [switch]$Quiet)
-function global:Start-Process {
-    param($FilePath, $ArgumentList, $WorkingDirectory, $WindowStyle, [switch]$PassThru)
-    if ($FilePath -like 'http://127.0.0.1:*') {
-        [IO.File]::AppendAllLines($Activations, [string[]]@($FilePath))
-        return
-    }
-    Microsoft.PowerShell.Management\Start-Process -FilePath $FilePath -ArgumentList $ArgumentList `
-        -WorkingDirectory $WorkingDirectory -WindowStyle $WindowStyle -PassThru:$PassThru
-}
-if ($Action -eq 'start' -and -not $Quiet) {
-    & (Join-Path $Root 'windows\server_ctl.ps1') $Action -Interactive
-} else {
-    & (Join-Path $Root 'windows\server_ctl.ps1') $Action
-}
-exit $LASTEXITCODE
-"""
 
 
 def wait_for(predicate, description, timeout=STARTUP_TIMEOUT):
@@ -76,7 +58,7 @@ class LaunchFixture:
         self.root.mkdir()
         self.activations = self.root / "activations.txt"
         self.helper = self.root / "record-activations.ps1"
-        self.helper.write_text(CONTROLLER, encoding="ascii")
+        shutil.copyfile(Path(__file__).parent / "_support" / self.helper.name, self.helper)
         for folder in ("aichat", "windows", "static", "config", "patterns", "session_templates"):
             shutil.copytree(PROJECT / folder, self.root / folder, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(PROJECT / "scripts", self.root / "scripts")
@@ -155,8 +137,7 @@ class LaunchFixture:
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
         )
 
-    @staticmethod
-    def finish(process, *, success=True):
+    def finish(self, process, *, success=True):
         try:
             output, _ = process.communicate(timeout=45)
         except subprocess.TimeoutExpired as error:
@@ -168,6 +149,8 @@ class LaunchFixture:
                 error.add_note(f"Controller cleanup failed: {cleanup_error!r}")
             error.add_note(f"Controller returncode={process.returncode}, output={output!r}")
             raise
+        if success and process.returncode and "The local aiChat server could not be started." in output:
+            raise AssertionError(launch_failure.report(self.root, self.web, self.mcp, process.returncode, output))
         assert (process.returncode == 0) == success, (process.returncode, output)
         return output
 
@@ -710,7 +693,11 @@ def test_failure(browser, scratch):
         page.get_by_role("button", name="Check again").click()
         page.wait_for_timeout(50)
         assert requests == [("GET", fixture.origin + "/startup/status")], requests
-        fixture.finish(launch, success=False)
+        output = fixture.finish(launch, success=False)
+        if isinstance(launch, subprocess.Popen):
+            # The direct launcher uses a separate controller without the PowerShell probe.
+            assert "fixture line=" in output and "child=not-spawned" not in output
+            assert "FIXTURE sensitive diagnostic" not in output
         wait_for(lambda: fixture.port_is_closed(fixture.web), "failed startup left the web listener")
         wait_for(lambda: fixture.port_is_closed(fixture.mcp), "failed startup left the MCP listener")
 
@@ -836,6 +823,7 @@ def test_late_listener(scratch):
                 fixture.finish(fixture.control())
         except AssertionError as error:
             assert "Another service is using the configured port." in str(error), error
+            assert "child=not-spawned" in str(error), error
             notes = "\n".join(getattr(error, "__notes__", []))
             assert f"cold start web={fixture.web} mcp={fixture.mcp}" in notes, notes
             assert f"port {fixture.web} taken by PID {os.getpid()} (python.exe)" in notes, notes
