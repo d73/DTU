@@ -57,6 +57,18 @@ class ChurnTests(unittest.TestCase):
         self.assertNotIn("20002", output.getvalue())
         self.assertNotIn("127.0.", output.getvalue())
 
+    def test_sample_cost_excludes_interval(self):
+        monitor = Monitor()
+        fake = SimpleNamespace(net_connections=lambda **kwargs: [])
+        with (patch.dict(sys.modules, psutil=fake),
+              patch.dict(Monitor.monitor.__globals__, perf_counter=iter([1, 1.01, 2, 2.03]).__next__),
+              patch.object(monitor.stop, "is_set", side_effect=[False, False, True]),
+              patch.object(monitor.stop, "wait")):
+            monitor.monitor()
+        self.assertEqual(monitor.samples, 2)
+        self.assertAlmostEqual(monitor.total_ms / monitor.samples, 20)
+        self.assertAlmostEqual(monitor.max_ms, 30)
+
     def test_hosted_launch_tracks_child_only_until_exit(self):
         with patch.object(sys, "path", sys.path.copy()), patch.dict(sys.modules):
             launch = runpy.run_path(str(RUNNER))["launch"]

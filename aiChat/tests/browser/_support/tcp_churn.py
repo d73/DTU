@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from threading import Event, Lock, Thread
+from time import perf_counter
 
 
 def connections(rows):
@@ -80,6 +81,8 @@ class Monitor:
         self.lock = Lock()
         self.stop = Event()
         self.churn = Churn()
+        self.samples = 0
+        self.total_ms = self.max_ms = 0.0
 
     @contextmanager
     def track(self, name, pid, port=None):
@@ -105,6 +108,7 @@ class Monitor:
             import psutil
 
             while not self.stop.is_set():
+                started = perf_counter()
                 with self.lock:
                     active = self.active.copy()
                 owners = {}
@@ -119,6 +123,10 @@ class Monitor:
                     except (psutil.NoSuchProcess, psutil.AccessDenied):
                         continue
                 self.churn.observe(psutil.net_connections(kind="tcp4"), owners, extra)
+                cost = (perf_counter() - started) * 1000
+                self.samples += 1
+                self.total_ms += cost
+                self.max_ms = max(self.max_ms, cost)
                 self.stop.wait(0.5)
         except Exception as exc:  # noqa: BLE001 - diagnostics cannot fail a browser test
             print("Loopback diagnostics unavailable:", type(exc).__name__)
@@ -132,4 +140,7 @@ class Monitor:
         finally:
             self.stop.set()
             thread.join()
+            if self.samples:
+                print(f"Loopback monitor samples={self.samples} mean_ms={self.total_ms / self.samples:.3f} "
+                      f"max_ms={self.max_ms:.3f}")
             self.churn.report()
