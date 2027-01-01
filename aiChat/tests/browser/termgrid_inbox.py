@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from _support.assets import watch_assets
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 from side_panels import mock_chat_routes
 
@@ -20,6 +21,20 @@ sys.path.insert(0, str(ROOT))
 from aichat.server.csp_reports import index_policy, termgrid_port
 
 HOST = f"http://127.0.0.1:{termgrid_port()}"
+
+
+def fixture_path(url):
+    path = urlsplit(url).path
+    if path == "/" or re.fullmatch(r"/static/[\w./-]+", path):
+        return path[:100]
+    return "<other>"
+
+
+def browser_timing(request):
+    # startTime is epoch ms. The response offsets are relative to that start,
+    # not to the Python monotonic clock. -1 means the event isn't available.
+    timing = request.timing
+    return {key: timing.get(key, -1) for key in ("startTime", "responseStart", "responseEnd")}
 
 
 class TimedRoute:
@@ -55,8 +70,27 @@ class InboxRoutes:
         page.on("request", lambda request: self._mark(request, "request"))
         page.on("requestfinished", lambda request: self._mark(request, "finished"))
         page.on("requestfailed", lambda request: self._mark(request, "failed", request.failure))
-        page.on("framenavigated", lambda frame: self.stage(urlsplit(frame.url).path[:100]))
+        self.loading_host = False
+        self.chat_committed = False
+        self.violations = deque(maxlen=8)
+        page.on("framenavigated", self._navigated)
+        page.on("console", self._console)
+        page.add_init_script("""document.addEventListener('securitypolicyviolation', event => {
+            const role = window === window.top ? 'host' : 'child';
+            console.debug('inbox-csp ' + role + ' ' + event.effectiveDirective + ' ' + event.disposition);
+        });""")
         page.on("domcontentloaded", lambda: self.stage("DOMContentLoaded"))
+
+    def _navigated(self, frame):
+        self.stage(fixture_path(frame.url))
+        if frame.parent_frame and frame.url.partition("?")[0].partition("#")[0] == CHAT + "/static/index.html":
+            self.chat_committed = True
+
+    def _console(self, message):
+        if message.type == "debug" and re.fullmatch(
+            r"inbox-csp (host|child) [a-z-]{1,48} (enforce|report)", message.text
+        ):
+            self.violations.append((self._ms(), message.text))
 
     def _ms(self):
         return round((monotonic() - self._start) * 1000, 2)
@@ -67,18 +101,26 @@ class InboxRoutes:
     def _mark(self, request, event, detail=None):
         events = self._requests.setdefault(request, {})
         events[event] = self._ms()
-        if detail:
-            events["error"] = detail[:80]
+        if detail and re.fullmatch(r"(?:net::ERR_[A-Z_]+|[A-Za-z]+Error)", detail):
+            events["error"] = detail
 
     def route(self, pattern, handler, **options):
         def handle(route):
             request = route.request
             self._mark(request, "handler")
-            return handler(TimedRoute(route, lambda *args: self._mark(request, *args)))
+            try:
+                return handler(TimedRoute(route, lambda *args: self._mark(request, *args)))
+            finally:
+                self._mark(request, "handler_exit")
 
         self._page.route(pattern, handle, **options)
 
-    def report(self):
+    def _navigation_report(self):
+        frames = [("child" if f.parent_frame else "host", fixture_path(f.url)) for f in self._page.frames]
+        return (f"frames={len(frames)} {frames} chat_committed={self.chat_committed} "
+                f"CSP={list(self.violations)}; browser startTime epoch ms, response offsets ms (-1 unavailable)")
+
+    def report(self, navigation_timeout=False):
         # A finish event can precede the return from fulfill. Keep both signals.
         outstanding = 0
         rows = []
@@ -86,14 +128,22 @@ class InboxRoutes:
             url = urlsplit(request.url)
             pending = "finished" not in events and "failed" not in events
             outstanding += pending
-            priority = (url.path == "/static/web-workspaces.js", pending,
+            workspace = url.path == "/static/web-workspaces.js"
+            priority = (workspace, pending,
                         "call" in events and "return" not in events, "failed" in events,
                         events.get("return", 0) - events.get("call", 0))
-            rows.append((priority, f"#{number} {url.port} {url.path[:100]} {events}"))
+            line = f"#{number} {url.port} {fixture_path(request.url)} {events}"
+            if navigation_timeout and (workspace or pending):
+                line += f" browser={browser_timing(request)}"
+            rows.append((priority, line))
         rows.sort(key=lambda row: row[0], reverse=True)
         header = (f"Inbox navigation: {list(self._stages)} (monotonic ms, now={self._ms()}), "
-                  f"outstanding={outstanding}, total={len(rows)}, page errors={str(self.errors[-4:])[:400]}")
-        return "\n".join([header, *(line for _, line in rows[:12])])
+                  f"outstanding={outstanding}, total={len(rows)}, page error count={len(self.errors)}")
+        if navigation_timeout:
+            header += "\n" + self._navigation_report()
+        # Workspace first, then every pending request, even when there are more than 12.
+        limit = max(12, outstanding + 1) if navigation_timeout else 12
+        return "\n".join([header, *(line for _, line in rows[:limit])])
 
 
 def check(page, termgrid, screenshots):
@@ -102,7 +152,7 @@ def check(page, termgrid, screenshots):
         check_inbox(page, routes, termgrid, screenshots)
     except Exception as exc:
         try:
-            exc.add_note(routes.report())
+            exc.add_note(routes.report(isinstance(exc, PlaywrightTimeoutError) and routes.loading_host))
         except (ValueError, PlaywrightError) as diagnostic_error:
             exc.add_note(f"Inbox route diagnostics unavailable: {type(diagnostic_error).__name__}")
         raise
@@ -185,7 +235,9 @@ def check_inbox(page, routes, termgrid, screenshots):
     routes.route(CHAT + "/api/**/resolve*", api)
     watch_assets(page)
     routes.stage("goto")
+    routes.loading_host = True
     page.goto(HOST)
+    routes.loading_host = False
     routes.stage("loaded")
     expect(page.locator(".workspace-inbox")).to_have_count(0)
     button = page.frame_locator("iframe").get_by_role("button", name="Inbox, 2 unanswered")
