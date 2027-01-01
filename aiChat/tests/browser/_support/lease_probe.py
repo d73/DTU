@@ -33,26 +33,33 @@ def install():
             wrapped = super().wrap(app, hold=hold)
 
             async def traced(scope, receive, send):
+                if (scope["type"] == "http" and scope.get("path") == startup_page.STATUS
+                        and (startup_page.RESERVE_HEADER.lower().encode(), b"1") in scope["headers"]):
+                    self.mark("reservation requested")
                 if scope["type"] != "websocket" or scope.get("path") != startup_page.CLIENT:
                     return await wrapped(scope, receive, send)
                 self.sequence += 1
                 number = self.sequence
                 challenge = scope["query_string"] == b"fixture-fallback"
-                hello = False
+                hello = authenticated = challenged = False
                 self.mark(f"{number} handshake")
 
                 async def incoming():
-                    nonlocal hello, challenge
-                    # Only an authenticated socket reaches receive again after hello.
-                    if challenge and hello:
-                        challenge = False
+                    nonlocal hello, authenticated, challenged
+                    if challenge and hello and not authenticated:
+                        authenticated = True
                         self.mark(f"{number} authenticated")
-                        self.mark(f"{number} fixture ping sent")
-                        await send({"type": "websocket.send", "text": "ping:fixture"})
                     message = await receive()
                     if message["type"] == "websocket.receive":
+                        # The server only requests a second frame after authenticating hello.
+                        if authenticated and not challenged and message.get("text") == "fixture-ready":
+                            challenged = True
+                            self.mark(f"{number} room ready")
+                            self.mark(f"{number} fixture ping sent")
+                            await send({"type": "websocket.send", "text": "ping:fixture"})
+                            return await incoming()
                         self.mark(f"{number} {'pong' if hello else 'hello'}")
-                        if hello and message.get("text") == "pong:fixture":
+                        if challenged and message.get("text") == "pong:fixture":
                             self.mark(f"{number} fixture pong received")
                             event = win32event.OpenEvent(win32event.EVENT_MODIFY_STATE, False, event_name(self.port))
                             try:

@@ -372,18 +372,41 @@ def check_worker_fallback(page, fixture):
     page.context.route("**/static/startup-client.js*", lambda route: route.fulfill(status=404), times=1)
     # Tag only the new main-thread socket. The departing worker cannot satisfy the gate.
     page.add_init_script("""{
+        const loaded = new Promise(resolve => addEventListener('load', resolve, {once: true}));
+        const rendered = loaded.then(() => new Promise(resolve => {
+            const observer = new MutationObserver(check);
+            function check() {
+                if (historyReceived && !historyLoading) {
+                    observer.disconnect();
+                    resolve();
+                }
+            }
+            observer.observe(document.getElementById('loading-indicator'), {attributes: true});
+            check();
+        }));
         window.WebSocket = class extends WebSocket {
             constructor(url, ...args) {
-                super(String(url).endsWith('/startup/client') ? url + '?fixture-fallback' : url, ...args);
+                const fallback = String(url).endsWith('/startup/client');
+                super(fallback ? url + '?fixture-fallback' : url, ...args);
+                if (fallback) {
+                    // The application's onopen sends hello before the next animation frame.
+                    this.addEventListener('open', () => rendered.then(() => requestAnimationFrame(() => {
+                        if (this.readyState === WebSocket.OPEN) this.send('fixture-ready');
+                    })), {once: true});
+                }
             }
         };
     }""")
+    timing = []
+    page.once("load", lambda _: timing.append(f"{time.monotonic():.3f} room load"))
     ready = win32event.CreateEvent(None, True, False, lease_probe.event_name(fixture.web))
     try:
         with page.expect_websocket(lambda socket: "/startup/client?" in socket.url):
             page.reload(wait_until="domcontentloaded")
         deadline = time.monotonic() + STARTUP_TIMEOUT
-        assert win32event.WaitForSingleObject(ready, STARTUP_TIMEOUT * 1000) == win32event.WAIT_OBJECT_0, (
+        page.wait_for_load_state("load", timeout=STARTUP_TIMEOUT * 1000)
+        remaining = max(0, int((deadline - time.monotonic()) * 1000))
+        assert win32event.WaitForSingleObject(ready, remaining) == win32event.WAIT_OBJECT_0, (
             "No authenticated fallback pong"
         )
         assert fixture.wait_ready(deadline, reload=True)["tab"], "fallback lost its lease"
@@ -392,6 +415,7 @@ def check_worker_fallback(page, fixture):
         check_blocked_fallback(page, fixture)
     except Exception as error:
         try:
+            error.add_note(" | ".join(timing) or "Room load not observed")
             error.add_note((fixture.root / "scripts/lease.txt").read_text("ascii"))
         except OSError:
             error.add_note("Fallback trace unavailable")
@@ -403,6 +427,7 @@ def check_worker_fallback(page, fixture):
 def check_blocked_fallback(page, fixture):
     fixture.phase = "blocked fallback"
     observed = []
+    failures = []
 
     def hold_renderer(route):
         try:
@@ -412,6 +437,9 @@ def check_blocked_fallback(page, fixture):
             trace = (fixture.root / "scripts/lease.txt").read_text("ascii")
             observed.append((status["tab"], trace.split(" | ")[-1]))
             fixture.finish(fixture.control())
+        except (AssertionError, OSError, subprocess.SubprocessError) as error:
+            # Surface controller failures here, before Playwright defers them to browser.close.
+            failures.append(error)
         finally:
             route.fulfill(status=204)
 
@@ -422,6 +450,8 @@ def check_blocked_fallback(page, fixture):
         request.open('GET', '/hold-fallback', false);
         request.send();
     }""")
+    if failures:
+        raise failures[0]
     assert len(observed) == 1
     tab, probe = observed[0]
     assert probe.endswith("probe clients=1 silent=1"), probe
