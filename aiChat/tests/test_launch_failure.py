@@ -1,5 +1,7 @@
 """Failure diagnostics for the Windows interactive launch harness."""
 
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -86,3 +88,41 @@ class LaunchFailureTests(unittest.TestCase):
                         report = probe.report(root, 20008, 20009, code, result.stderr, 0)
                     self.assertIn("line=2 function=Test-Warm type=RuntimeException", report)
                     self.assertNotRegex(report, r"private|127\.0\.0\.1|https:|[/\\]")
+
+    def test_direct_controller_exposes_caught_chain_without_messages(self):
+        from browser._support import launch_failure as probe
+
+        script = """
+import sys
+from unittest.mock import patch
+from aichat.server import windows_start
+
+def nested():
+    raise OSError("https://127.0.0.1/private")
+
+def reuse():
+    try:
+        nested()
+    except OSError as error:
+        raise windows_start.LaunchError("C:/private") from error
+
+with patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdout, "isatty", return_value=True):
+    windows_start.launch_interactive = reuse
+    raise SystemExit(windows_start.main())
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            diagnostic = root / "console.txt"
+            shutil.copyfile(Path(probe.__file__).with_name("direct_console.py"), root / "sitecustomize.py")
+            result = subprocess.run(
+                [sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
+                env=os.environ | {"PYTHONPATH": folder, "AICHAT_TEST_CONSOLE": str(diagnostic)},
+                creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, text=True, timeout=10, check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            output = diagnostic.read_text("utf-8")
+            self.assertIn("fixture child=not-spawned", output)
+            self.assertRegex(output, r"fixture line=\d+ function=reuse type=LaunchError")
+            self.assertRegex(output, r"fixture line=\d+ function=nested type=OSError")
+            self.assertNotRegex(output, r"private|127\.0\.0\.1|https:|[/\\]")
+            self.assertEqual(result.stderr.strip(), "The local aiChat server could not be started.")

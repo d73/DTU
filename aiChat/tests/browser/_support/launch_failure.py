@@ -1,4 +1,4 @@
-"""Report only allowlisted facts from a failed interactive PowerShell start."""
+"""Report only allowlisted facts from a failed interactive Windows start."""
 
 import re
 

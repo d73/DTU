@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -19,30 +20,6 @@ from playwright.sync_api import sync_playwright
 HIDDEN = subprocess.CREATE_NO_WINDOW
 PAINT_TARGET_MS = 1000
 COLD_RUNS = 5
-CONSOLE_SHIM = """
-import os
-from pathlib import Path
-import sys
-import time
-
-def record(url):
-    Path(os.environ["AICHAT_TEST_DISPATCH"]).write_text(str(time.time_ns()), "ascii")
-    with Path(os.environ["AICHAT_TEST_ACTIVATIONS"]).open("a", encoding="ascii") as stream:
-        stream.write(url + "\\n")
-
-class ErrorRecorder:
-    def __init__(self, original):
-        self.original = original
-    def __getattr__(self, attr):
-        return getattr(self.original, attr)
-    def write(self, text):
-        with Path(os.environ["AICHAT_TEST_CONSOLE"]).open("a", encoding="utf-8") as stream:
-            stream.write(text)
-        return self.original.write(text)
-
-os.startfile = record
-sys.stderr = ErrorRecorder(sys.stderr)
-"""
 
 
 class InteractiveLaunch:
@@ -110,7 +87,7 @@ class DirectFixture(common.LaunchFixture):
         (self.root / "windows" / "pause_if_interactive.bat").write_text("@exit /b 0\n", "ascii")
         self.instrumentation = self.root / "instrumentation"
         self.instrumentation.mkdir()
-        (self.instrumentation / "sitecustomize.py").write_text(CONSOLE_SHIM, "utf-8")
+        shutil.copyfile(Path(__file__).parent / "_support/direct_console.py", self.instrumentation / "sitecustomize.py")
         self.interactive = ExitStack()
         self.launches = 0
         self.dispatch = self.root / "dispatch.txt"
@@ -133,7 +110,9 @@ class DirectFixture(common.LaunchFixture):
             "AICHAT_TEST_CONSOLE": str(diagnostic),
             "AICHAT_TEST_DISPATCH": str(self.dispatch),
         }
+        offset = common.launch_failure.stderr_offset(self.root)
         child = InteractiveLaunch(arguments, self.root, env, diagnostic)
+        child.startup_stderr_offset = offset
         self.interactive.callback(child.close)
         return child
 
@@ -148,9 +127,9 @@ class DirectFixture(common.LaunchFixture):
         # The foreign-listener case must never call the server stop command.
         with nullcontext() if success else common.cleanup(process.close):
             code = process.wait()
+            exited = time.monotonic()
             output = process.diagnostic.read_text("utf-8") if process.diagnostic.exists() else ""
-            assert (code == 0) == success, (code, output)
-            return output
+            return self.check_exit(process, code, output, success, exited)
 
 
 def warm_loopback_renderer(browser):

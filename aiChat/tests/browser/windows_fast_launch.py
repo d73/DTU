@@ -52,6 +52,7 @@ def wait_for(predicate, description, timeout=STARTUP_TIMEOUT):
 class LaunchFixture:
     # Two disjoint pairs per block of four. DirectFixture takes the second.
     candidates = CANDIDATES[::2]
+    last_tab_action = None
 
     def __init__(self, scratch, name, *, fail=False):
         self.root = scratch / name
@@ -152,14 +153,20 @@ class LaunchFixture:
                 error.add_note(f"Controller cleanup failed: {cleanup_error!r}")
             error.add_note(f"Controller returncode={process.returncode}, output={output!r}")
             raise
+        return self.check_exit(process, process.returncode, output, success, time.monotonic())
+
+    def check_exit(self, process, code, output, success, exited):
         try:
-            assert (process.returncode == 0) == success, (process.returncode, output)
+            assert (code == 0) == success, (code, output)
         except AssertionError as error:
             if success and "The local aiChat server could not be started." in output:
                 error.add_note(launch_failure.report(
-                    self.root, self.web, self.mcp, process.returncode, output,
+                    self.root, self.web, self.mcp, code, output,
                     getattr(process, "startup_stderr_offset", None),
                 ))
+                if self.last_tab_action:
+                    action, started = self.last_tab_action
+                    error.add_note(f"{action} to observed controller exit: {(exited - started) * 1000:.1f} ms")
             raise
         return output
 
@@ -406,9 +413,15 @@ def check_tab_worker(page, fixture):
     fixture.phase = "busy tab"
     # Hold the renderer in a synchronous request while the real controller
     # decides whether to reuse the tab. The dedicated worker can still reply.
+    failures = []
+
     def hold_renderer(route):
+        fixture.last_tab_action = ("busy hold", time.monotonic())
         try:
             fixture.finish(fixture.control())
+        except (AssertionError, OSError, subprocess.SubprocessError) as error:
+            # Playwright can otherwise rethrow at the next navigation without the diagnostic notes.
+            failures.append(error)
         finally:
             route.fulfill(status=204)
 
@@ -419,6 +432,8 @@ def check_tab_worker(page, fixture):
         request.send();
         if (request.status !== 204) throw new Error('renderer gate did not run');
     }""")
+    if failures:
+        raise failures[0]
     assert len(fixture.activation_urls()) == 1, "busy tab was duplicated"
     print("Busy main thread: existing launcher tab reused.")
 
@@ -428,6 +443,7 @@ def check_tab_worker(page, fixture):
     deadline = time.monotonic() + STARTUP_TIMEOUT
     wait_for(lambda: fixture.request_status(deadline)["reconnecting"], "hidden tab kept its lease")
     with page.expect_worker(lambda worker: "/static/startup-client.js" in worker.url):
+        fixture.last_tab_action = ("persisted pageshow", time.monotonic())
         page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
     assert fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)["tab"]
     assert worker_count() == 1, "expected one restored launcher worker"
@@ -540,6 +556,7 @@ def check_blocked_fallback(page, fixture):
     failures = []
 
     def hold_renderer(route):
+        fixture.last_tab_action = ("blocked fallback hold", time.monotonic())
         try:
             status = fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)
             # Snapshot this probe before the controller issues more status reads
@@ -611,6 +628,7 @@ def test_launch(browser, scratch):
         assert len(fixture.activation_urls()) == 1, fixture.activation_urls()
         assert fixture.activation_urls()[0].startswith(fixture.origin + "/startup#")
         assert fixture.listener_pid() == pid
+        fixture.last_tab_action = None
         trace = ReopenTrace(fixture.activations)
         page.once("close", trace.on_close)
         page.close()
@@ -703,10 +721,9 @@ def test_failure(browser, scratch):
         page.wait_for_timeout(50)
         assert requests == [("GET", fixture.origin + "/startup/status")], requests
         output = fixture.finish(launch, success=False)
-        if isinstance(launch, subprocess.Popen):
-            # The direct launcher uses a separate controller without the PowerShell probe.
-            assert "fixture line=" in output and "child=not-spawned" not in output
-            assert "FIXTURE sensitive diagnostic" not in output
+        assert "fixture line=" in output and "fixture child=" in output
+        assert "child=not-spawned" not in output and "child=unknown" not in output
+        assert "FIXTURE sensitive diagnostic" not in output
         wait_for(lambda: fixture.port_is_closed(fixture.web), "failed startup left the web listener")
         wait_for(lambda: fixture.port_is_closed(fixture.mcp), "failed startup left the MCP listener")
 
