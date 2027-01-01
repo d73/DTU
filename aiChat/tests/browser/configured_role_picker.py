@@ -10,10 +10,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from traceback import extract_tb
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import agent_pill_order
+from _support.registration_probe import RegistrationProbe
 from agent_pill_order import free_ports, heartbeat, post, server
 from playwright.sync_api import expect, sync_playwright
 from role_mentions import fixture_install
@@ -26,7 +28,7 @@ TITLES = ["Architect", "Builder", "Designer", "Orchestrator", "QA", "Reviewer", 
 
 
 @contextmanager
-def keep_online(url):
+def keep_online(url, probe):
     # Registration can expire during a slow picker action, before the next step.
     agents = []
     stop = Event()
@@ -36,15 +38,31 @@ def keep_online(url):
             for agent in agents.copy():
                 if stop.is_set():
                     return
-                heartbeat(url, agent)
+                try:
+                    heartbeat(url, agent)
+                except Exception:
+                    probe.capture()
+                    raise
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         worker = pool.submit(refresh)
+        primary = None
         try:
             yield agents.append
+        except BaseException as exc:
+            primary = exc
+            probe.capture()
+            raise
         finally:
             stop.set()
-            worker.result()
+            try:
+                worker.result()
+            except Exception as heartbeat_error:
+                if primary is None:
+                    raise
+                frames = extract_tb(heartbeat_error.__traceback__, limit=-10)
+                stack = " -> ".join(f"{frame.name}:{frame.lineno}" for frame in frames)
+                primary.add_note(f"Concurrent heartbeat failed: {type(heartbeat_error).__name__} in {stack}")
 
 
 def check_picker(page, directory, setting, screenshot_dir):
@@ -58,7 +76,12 @@ def check_picker(page, directory, setting, screenshot_dir):
     data.mkdir()
     (data / "roles.json").write_text(json.dumps({"legacy": "Worker"}), encoding="utf-8")
     ports = free_ports()
-    with patch.object(agent_pill_order, "ROOT", install), server(directory, ports) as url, keep_online(url) as track:
+    probe = RegistrationProbe()
+    with (
+        patch.object(agent_pill_order, "ROOT", install),
+        server(directory, ports, probe=probe) as url,
+        keep_online(url, probe) as track,
+    ):
         legacy = post(url, "/api/register", {"base": "codex", "name": "legacy"})
         track(legacy)
         sent = post(url, "/api/send", {"text": "Role picker fixture"}, {"Authorization": f"Bearer {legacy['token']}"})
@@ -169,7 +192,12 @@ def check_equivalent_leader_title(page, directory):
     presence = MessageStore(data / "messages.jsonl").add(
         "boss", "boss disconnected", msg_type="leave", channel="general",
     )
-    with patch.object(agent_pill_order, "ROOT", install), server(directory, free_ports()) as url, keep_online(url) as track:
+    probe = RegistrationProbe()
+    with (
+        patch.object(agent_pill_order, "ROOT", install),
+        server(directory, free_ports(), probe=probe) as url,
+        keep_online(url, probe) as track,
+    ):
         leader = post(url, "/api/register", {"base": "codex", "name": "boss", "role": "Boß"})
         track(leader)
         sent = post(url, "/api/send", {"text": "Boss fixture"}, {"Authorization": f"Bearer {leader['token']}"})

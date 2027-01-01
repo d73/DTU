@@ -3,13 +3,79 @@
 import argparse
 import json
 import os
+from collections import deque
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from _support.assets import watch_assets
 from agent_pill_order import free_ports, heartbeat, register, server
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error, expect, sync_playwright
 from toolbar_reorder import DEFAULT_ORDER, drag_before, wait_for_order
+
+
+class AwayTrace:
+    def __init__(self):
+        self.events = deque(maxlen=20)
+        self.revisions = {}
+
+    def watch(self, page, label):
+        def record(raw):
+            try:
+                event = json.loads(raw)
+            except (ValueError, TypeError):
+                return
+            if not isinstance(event, dict):
+                return
+            if event.get("type") == "operator_activity":
+                self.events.append(f"{label} sent activity {self.revision(event)}")
+            elif event.get("type") == "settings":
+                data = event.get("data")
+                away = data.get("away") if isinstance(data, dict) else None
+                if isinstance(away, dict):
+                    self.events.append(f"{label} received away={away.get('on') is True} {self.revision(away)}")
+
+        def opened(socket):
+            self.events.append(f"{label} open")
+            socket.on("close", lambda _: self.events.append(f"{label} closed"))
+            socket.on("framesent", record)
+            socket.on("framereceived", record)
+
+        page.on("websocket", opened)
+
+    def revision(self, data):
+        key = data.get("revision")
+        if not isinstance(key, str):
+            return "missing"
+        if key not in self.revisions and len(self.revisions) >= 20:
+            return "other"
+        return f"r{self.revisions.setdefault(key, len(self.revisions) + 1)}"
+
+    def check_tap(self, touch, first, moon):
+        touch.evaluate("""() => {
+            window.tapTrace = [];
+            for (const name of ['pointerdown', 'pointerup', 'click']) {
+                document.addEventListener(name, e => {
+                    tapTrace.push([name, e.isTrusted, e.pointerType, e.button, e.target.tagName,
+                        !!e.target.closest('#away-toggle'), document.visibilityState, ws?.readyState]);
+                    if (tapTrace.length > 8) tapTrace.shift();
+                }, true);
+            }
+        }""")
+        try:
+            touch.locator("header").tap()
+            expect(moon).to_have_attribute("aria-pressed", "false")
+        except Exception as exc:
+            exc.add_note(f"Away socket order: {list(self.events)}")
+            for label, page in (("touch", touch), ("first", first)):
+                try:
+                    state = page.locator("body").evaluate("""() => ({
+                        pressed: document.querySelector('#away-toggle')?.getAttribute('aria-pressed'),
+                        socket: ws?.readyState, input: window.tapTrace
+                    })""", timeout=500)
+                    exc.add_note(f"{label} Away state: {state}")
+                except Error:
+                    exc.add_note(f"{label} Away state unavailable")
+            raise
 
 
 def open_room(page, url):
@@ -278,6 +344,8 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
 
     # Disposable restart preserves Away, the eight-control order, and the selected timer.
     with server(directory, ports) as url:
+        trace = AwayTrace()
+        trace.watch(first, "first")
         open_room(first, url)
         wait_for_order(first, wrapped_order)
         expect(moon).to_have_attribute("aria-pressed", "true")
@@ -293,10 +361,10 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
         touch.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
             body="window.marked = {setOptions() {}, parse: text => text};",
         ))
+        trace.watch(touch, "touch")
         open_room(touch, url)
         expect(touch.locator("#away-banner")).to_be_visible()
-        touch.locator("header").tap()
-        expect(moon).to_have_attribute("aria-pressed", "false")
+        trace.check_tap(touch, first, moon)
         touch.close()
 
     context.close()

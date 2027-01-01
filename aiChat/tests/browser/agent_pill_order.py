@@ -452,7 +452,8 @@ def server(directory, ports, *, root=None, access_log=None, probe=None):
     creationflags = (subprocess.CREATE_NO_WINDOW | _CREATE_SUSPENDED) if job is not None else 0
     try:
         with usage.checked(directory), subprocess.Popen([
-            sys.executable, usage.__file__, str(directory.resolve()), str(root / "scripts/run.py"), "--port", str(web),
+            sys.executable, getattr(probe, "runner", usage.__file__), str(directory.resolve()),
+            str(root / "scripts/run.py"), "--port", str(web),
             "--mcp-http-port", str(http),
             "--data-dir", str(directory / "data"), "--upload-dir", str(directory / "uploads"),
         ], cwd=root, env=env, stdin=subprocess.PIPE if probe else None,
@@ -498,13 +499,15 @@ def server(directory, ports, *, root=None, access_log=None, probe=None):
                     for port, pid in windows_ports.owners(web, http):
                         if pid not in members:
                             raise RuntimeError(f"Outside listener on port {port} (PID {pid})")
+                if probe:
+                    probe.process = process
                 yield url
             except BaseException as exc:
-                if job is not None:
-                    exc.add_note(windows_ports.owner_report(web, http))
                 primary_error = exc
                 if probe:
                     probe.report(process, exc)
+                if job is not None:
+                    exc.add_note(windows_ports.owner_report(web, http))
                 raise
             finally:
                 teardown_deadline = time.monotonic() + 8

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from _support.registration_probe import RegistrationProbe
 from agent_pill_order import (
     free_ports,
     heartbeat,
@@ -74,7 +75,7 @@ def check_browser(page, directory, screenshot):
     ports = free_ports()
     settings_path = directory / "config" / "settings.json"
     toolbar = page.get_by_role("group", name="Header actions")
-    with server(directory, ports) as url:
+    with server(directory, ports, probe=RegistrationProbe()) as url:
         agents = [register(url, name, name.title()) for name in ("zulu", "alpha")]
         for agent in agents:
             heartbeat(url, agent)
