@@ -4,9 +4,9 @@ import argparse
 import json
 import re
 import sys
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import urlsplit
 
 from _support.assets import watch_assets
@@ -64,8 +64,9 @@ class InboxRoutes:
         self.route_web_socket = page.route_web_socket
         self._start = monotonic()
         self._requests = {}
-        self.errors = []
-        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.errors = Counter()
+        page.on("pageerror", self._page_error)
+        self.goto_clock = None
         self._stages = deque(maxlen=8)
         page.on("request", lambda request: self._mark(request, "request"))
         page.on("requestfinished", lambda request: self._mark(request, "finished"))
@@ -80,6 +81,11 @@ class InboxRoutes:
             console.debug('inbox-csp ' + role + ' ' + event.effectiveDirective + ' ' + event.disposition);
         });""")
         page.on("domcontentloaded", lambda: self.stage("DOMContentLoaded"))
+
+    def _page_error(self, error):
+        allowed = {"Error", "TypeError", "ReferenceError", "SyntaxError", "RangeError", "URIError", "EvalError"}
+        name = getattr(error, "name", None)
+        self.errors[name if name in allowed else "other"] += 1
 
     def _navigated(self, frame):
         self.stage(fixture_path(frame.url))
@@ -96,7 +102,10 @@ class InboxRoutes:
         return round((monotonic() - self._start) * 1000, 2)
 
     def stage(self, name):
-        self._stages.append((self._ms(), name))
+        stamp = self._ms()
+        if name == "goto":
+            self.goto_clock = (stamp, round(time() * 1000, 3))
+        self._stages.append((stamp, name))
 
     def _mark(self, request, event, detail=None):
         events = self._requests.setdefault(request, {})
@@ -117,7 +126,8 @@ class InboxRoutes:
 
     def _navigation_report(self):
         frames = [("child" if f.parent_frame else "host", fixture_path(f.url)) for f in self._page.frames]
-        return (f"frames={len(frames)} {frames} chat_committed={self.chat_committed} "
+        return (f"goto (monotonic ms, epoch ms)={self.goto_clock} "
+                f"frames={len(frames)} {frames} chat_committed={self.chat_committed} "
                 f"CSP={list(self.violations)}; browser startTime epoch ms, response offsets ms (-1 unavailable)")
 
     def report(self, navigation_timeout=False):
@@ -138,7 +148,7 @@ class InboxRoutes:
             rows.append((priority, line))
         rows.sort(key=lambda row: row[0], reverse=True)
         header = (f"Inbox navigation: {list(self._stages)} (monotonic ms, now={self._ms()}), "
-                  f"outstanding={outstanding}, total={len(rows)}, page error count={len(self.errors)}")
+                  f"outstanding={outstanding}, total={len(rows)}, page errors={dict(self.errors)}")
         if navigation_timeout:
             header += "\n" + self._navigation_report()
         # Workspace first, then every pending request, even when there are more than 12.
