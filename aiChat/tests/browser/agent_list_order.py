@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from _support.assets import watch_assets
+from _support.online import keep_online
 from agent_pill_order import ROOT, free_ports, heartbeat, post, register, server
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -82,9 +83,12 @@ def check_lists(browser, directory, screenshot, fallback_screenshot, *, check_ex
     ScheduleStore(data / "schedules.json").create("Order targets", ["num-ten", "all", "num-two"])
     roster = [("num-ten", "c10"), ("upper", "Coder"), ("num-two", "c2"), ("lower", "coder")]
     ports = free_ports()
-    with server(directory, ports) as url:
-        agents = {name: register(url, name, label) for name, label in roster}
-        for agent in agents.values():
+    # The registry expires a one-shot heartbeat after 15 s, even while a room is loading.
+    with server(directory, ports) as url, keep_online(url) as track:
+        agents = {}
+        for name, label in roster:
+            agent = agents[name] = register(url, name, label)
+            track(agent)
             heartbeat(url, agent)
         first, second = open_room(browser, url), open_room(browser, url)
         errors = []
