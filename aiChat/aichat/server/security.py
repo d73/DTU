@@ -17,7 +17,12 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp
 
 from aichat.common.attachment_storage import IMAGE_UPLOAD_EXTS
-from aichat.server.csp_reports import POLICY, REPORT_PATH, ReportCollector
+from aichat.server.csp_reports import (
+    REPORT_ONLY,
+    REPORT_PATH,
+    ReportCollector,
+    index_policy,
+)
 from aichat.server.http_errors import error_response
 from aichat.server.quota_reports import QUOTA_REPORT_PATH
 from aichat.server.web_routes.inspector import ASSETS as INSPECTOR_ASSETS
@@ -112,6 +117,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         resolve_agent: Callable[[str], object], ready_path: str, plugin_asset_prefix: str,
     ) -> None:
         super().__init__(app)
+        self.index_policy = index_policy()
         self.csp_reports = ReportCollector()
         self.port = port
         self.session_token = session_token
@@ -135,7 +141,8 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         if path in ("/", "/static/index.html"):
             response = await call_next(request)
             if response.status_code == 200 and response.headers.get("content-type", "").startswith("text/html"):
-                response.headers["Content-Security-Policy-Report-Only"] = POLICY
+                response.headers["Content-Security-Policy"] = self.index_policy
+                response.headers["Content-Security-Policy-Report-Only"] = REPORT_ONLY
             return response
         if path.startswith("/static/") or public_roles or public_image:
             return await call_next(request)

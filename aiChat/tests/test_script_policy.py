@@ -106,4 +106,5 @@ class ServedScriptTests(LocalServerTestCase):
         self.wait_for_readiness(web, server, 200)
         page = self.client.get(base_url(web))
         self.assertEqual(page.status_code, 200)
+        self.assertIn("script-src 'self'", page.headers["content-security-policy"])
         self.assertFalse(scan_html(page.text))

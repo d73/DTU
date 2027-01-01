@@ -1,4 +1,4 @@
-"""Bounded, local telemetry for the aiChat index report-only policy."""
+"""Enforced and report-only policies for the aiChat index and local violation intake."""
 import json
 import logging
 import time
@@ -8,13 +8,11 @@ from urllib.parse import urlsplit
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import Response
 
+from aichat.common.jsonc import read_jsonc
 from aichat.paths import INSTALL_ROOT
 
 REPORT_PATH = "/csp-report"
-POLICY = (
-    "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; "
-    "frame-ancestors 'self'; img-src 'self' data:; report-uri " + REPORT_PATH
-)
+REPORT_ONLY = "default-src 'self'; style-src 'self'; img-src 'self' data:; report-uri " + REPORT_PATH
 MAX_BYTES = 16 * 1024
 MAX_REPORTS = 120
 DIRECTIVES = frozenset({
@@ -23,6 +21,24 @@ DIRECTIVES = frozenset({
     "font-src", "media-src", "worker-src", "manifest-src", "child-src",
 })
 log = logging.getLogger(__name__)
+
+
+def termgrid_port():
+    """Only the primary desktop port is approved, not the fallback range."""
+    try:
+        defaults = read_jsonc(INSTALL_ROOT.parent / "TermGrid/config/default.template.jsonc")
+        port = defaults["min_port"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+    return port if type(port) is int and 1024 <= port <= 65535 else None
+
+
+def index_policy():
+    policy = "script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+    port = termgrid_port()
+    if port is None:
+        return policy
+    return f"{policy} http://127.0.0.1:{port} http://localhost:{port}"
 
 
 @cache

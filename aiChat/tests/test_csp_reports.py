@@ -1,8 +1,11 @@
-"""Report-only policy and local violation intake."""
+"""Index policies and local violation intake."""
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+from aichat.server.csp_reports import index_policy
 from aichat.server.security import SecurityMiddleware
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
@@ -35,19 +38,38 @@ class ReportTests(unittest.TestCase):
         async def index():
             return HTMLResponse("<script>window.loaded = true</script>", headers={"Cache-Control": "no-store"})
 
-        self.client = self.enterContext(TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 1234)))
+        with patch("aichat.server.csp_reports.termgrid_port", return_value=19123):
+            self.client = self.enterContext(TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 1234)))
 
-    def test_only_index_is_report_only(self):
+    def test_index_policies(self):
         header = "Content-Security-Policy-Report-Only"
         for path in ("/", "/static/index.html"):
             response = self.client.get(path)
-            self.assertNotIn("Content-Security-Policy", response.headers)
+            self.assertEqual(response.headers["Content-Security-Policy"], (
+                "script-src 'self'; object-src 'none'; base-uri 'self'; "
+                "frame-ancestors 'self' http://127.0.0.1:19123 http://localhost:19123"
+            ))
             self.assertEqual(response.headers["cache-control"], "no-store")
             self.assertEqual(set(response.headers[header].split("; ")), {
-                "default-src 'self'", "script-src 'self'", "object-src 'none'", "base-uri 'self'",
-                "frame-ancestors 'self'", "img-src 'self' data:", "report-uri /csp-report",
+                "default-src 'self'", "style-src 'self'", "img-src 'self' data:", "report-uri /csp-report",
             })
-        self.assertNotIn(header, self.client.get("/static/other.html").headers)
+        other = self.client.get("/static/other.html")
+        self.assertNotIn(header, other.headers)
+        self.assertNotIn("Content-Security-Policy", other.headers)
+
+    def test_termgrid_config_is_optional_and_only_allows_the_primary_port(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            config = root / "TermGrid/config/default.template.jsonc"
+            config.parent.mkdir(parents=True)
+            with patch("aichat.server.csp_reports.INSTALL_ROOT", root / "aiChat"):
+                base = "script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+                self.assertEqual(index_policy(), base)
+                for value in ("true", "1234.0", "0", "65536", '"1234; *"', "invalid"):
+                    config.write_text('{"min_port": ' + value + '}', encoding="utf8")
+                    self.assertEqual(index_policy(), base)
+                config.write_text('{/* desktop */ "min_port": 9123, "max_port": 9130,}', encoding="utf8")
+                self.assertEqual(index_policy(), base + " http://127.0.0.1:9123 http://localhost:9123")
 
     def test_invalid_reports(self):
         for body in (b"{", b"[]", b'{"csp-report":{}}', b'{"csp-report":1}', b"[" * 2000):

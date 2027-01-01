@@ -2,12 +2,12 @@
 
 import json
 import os
-import re
 from functools import lru_cache
 from pathlib import Path
 
+from aichat.common.jsonc import read_jsonc
+
 ROOT = Path(__file__).resolve().parents[3] / "termgrid"
-_JSONC = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.DOTALL)
 
 
 def _active_name(root):
@@ -30,12 +30,7 @@ def _active_name(root):
 
 @lru_cache(maxsize=4)
 def _profile(path, team, revision):
-    def strip(match):
-        return match[0] if match[0].startswith('"') else " "
-
-    source = path.read_text(encoding="utf-8-sig")
-    # The second pass also handles a trailing comma followed by a comment.
-    directory = json.loads(_JSONC.sub(strip, _JSONC.sub(strip, source)))
+    directory = read_jsonc(path)
     profile = directory["teams"][team]
     details = {
         name.casefold(): {"model": agent.get("model") or "Default model",

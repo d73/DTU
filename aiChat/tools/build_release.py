@@ -42,6 +42,7 @@ DISTRIBUTION = (
     "aichat/common/activity_labels.py",
     "aichat/common/chat_ids.py",
     "aichat/common/mention_text.py",
+    "aichat/common/jsonc.py",
     "aichat/common/profile_groups.py",
     "aichat/common/quota_retirements.py",
     "aichat/jobs/__init__.py",

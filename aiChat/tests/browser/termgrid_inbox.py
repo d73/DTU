@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import sys
 from collections import deque
 from pathlib import Path
 from time import monotonic
@@ -14,8 +15,11 @@ from playwright.sync_api import expect, sync_playwright
 from side_panels import mock_chat_routes
 
 CHAT = "http://127.0.0.1:18338"
-HOST = "http://127.0.0.1:18791"
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from aichat.server.csp_reports import index_policy, termgrid_port
+
+HOST = f"http://127.0.0.1:{termgrid_port()}"
 
 
 class TimedRoute:
@@ -104,6 +108,30 @@ def check(page, termgrid, screenshots):
         raise
 
 
+def check_inline_blocked(frame):
+    frame.evaluate("""() => {
+        document.addEventListener("securitypolicyviolation", event => {
+            if (event.blockedURI === "inline" && event.disposition === "enforce"
+                    && event.effectiveDirective === "script-src-elem") window.inlineBlocked = true;
+        });
+        const script = document.createElement("script");
+        script.textContent = "window.inlineRan = true";
+        document.head.append(script);
+    }""")
+    frame.wait_for_function("() => window.inlineBlocked === true || window.inlineRan === true")
+    assert frame.evaluate("() => window.inlineBlocked === true && !window.inlineRan")
+
+
+def check_foreign_parent(page):
+    foreign = "http://127.0.0.1:81/"
+    page.route(foreign, lambda r: r.fulfill(
+        content_type="text/html", body=f'<iframe src="{CHAT}/static/index.html"></iframe>',
+    ))
+    with page.expect_console_message(lambda msg: "frame-ancestors" in msg.text and msg.type == "error"):
+        page.goto(foreign)
+    assert all(frame.url != CHAT + "/static/index.html" for frame in page.frames)
+
+
 def check_inbox(page, routes, termgrid, screenshots):
     posts = []
 
@@ -117,8 +145,13 @@ def check_inbox(page, routes, termgrid, screenshots):
         socket.on_message(receive)
 
     mock_chat_routes(routes, connected)
+    # Keep all requests on the configured desktop origin inside the fixture.
+    page.route(HOST + "/**", lambda route: route.abort())
     page.add_init_script("window.__SESSION_TOKEN__ = 'browser-test-token'")
     routes.route(CHAT + "/static/**", lambda r: r.fulfill(path=ROOT / urlsplit(r.request.url).path[1:]))
+    routes.route(CHAT + "/static/index.html", lambda r: r.fulfill(
+        path=ROOT / "static/index.html", headers={"Content-Security-Policy": index_policy()},
+    ))
     routes.route(HOST + "/static/**", lambda r: r.fulfill(path=termgrid / urlsplit(r.request.url).path[1:]))
     markup = (termgrid / "static/index.html").read_text(encoding="utf-8")
     body = markup.split("<body>")[1].split("</template>")[0]
@@ -158,6 +191,7 @@ def check_inbox(page, routes, termgrid, screenshots):
     button = page.frame_locator("iframe").get_by_role("button", name="Inbox, 2 unanswered")
     expect(button).to_be_visible()
     frame = page.frames[1]
+    check_inline_blocked(frame)
     frame.evaluate("""() => {
       Hub.emit('jobs', {data:[{id:42,title:'Review',status:'open',channel:'general',messages:[]}]});
       handleServerEvent({type:'history',messages:[{id:10,channel:'general',sender:'worker',
@@ -281,5 +315,6 @@ if __name__ == "__main__":
         page = browser.new_page(reduced_motion="reduce")
         page.set_default_timeout(4000)
         check(page, args.termgrid, args.screenshots)
+        check_foreign_parent(page)
         browser.close()
         print("PASS: TermGrid Inbox navigation, choices and workspace visibility")
