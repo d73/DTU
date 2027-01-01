@@ -5,14 +5,15 @@ Playwright in a Python 3.13 virtual environment, after playwright install chromi
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-
-from playwright.sync_api import sync_playwright
+from threading import Event, Thread
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = ROOT / "aiChat"
@@ -37,6 +38,9 @@ def run(script, chromium):
             args.extend(["--browser", chromium])
         if name in {"windows_fast_launch", "windows_direct_launch"}:
             args.append(work)
+        if name == "windows_direct_launch":
+            # Exercise cold paint once. Standalone acceptance still measures five starts.
+            args.extend(["--runs", "1"])
         if name == "termgrid_inbox":
             args.append(ROOT / "TermGrid")
         if name == "voice_typing":
@@ -57,12 +61,65 @@ def run(script, chromium):
         return True
 
 
+def tcp_states():
+    table = subprocess.check_output(
+        ["netstat.exe", "-an", "-p", "tcp"], creationflags=subprocess.CREATE_NO_WINDOW, timeout=5,
+    )
+    # Strictly allow state names, never endpoints or process identifiers.
+    return Counter(fields[3].decode("ascii") for line in table.splitlines()
+                   if len(fields := line.split()) == 4 and fields[0] == b"TCP"
+                   and re.fullmatch(rb"[A-Z_]+[12]?", fields[3]))
+
+
+@contextmanager
+def tcp_diagnostics():
+    stop = Event()
+    peak = None
+
+    def sample():
+        nonlocal peak
+        try:
+            counts = tcp_states()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if counts and (peak is None or counts["TIME_WAIT"] > peak["TIME_WAIT"]):
+            peak = counts
+        return counts
+
+    def monitor():
+        while not stop.is_set():
+            sample()
+            stop.wait(5)
+
+    thread = Thread(target=monitor, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+        final = sample()
+        print("IPv4 TCP final counts", dict(final) if final else "unavailable")
+        print("IPv4 TCP sampled peak TIME_WAIT", peak["TIME_WAIT"] if peak else "unavailable")
+        try:
+            ports = subprocess.check_output(
+                ["netsh.exe", "int", "ipv4", "show", "dynamicport", "tcp"],
+                creationflags=subprocess.CREATE_NO_WINDOW, timeout=5,
+            )
+            start, count = re.findall(rb":\s*(\d+)\s*$", ports, re.MULTILINE)
+            print("IPv4 TCP dynamic start", int(start), "count", int(count))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            print("IPv4 TCP dynamic range unavailable")
+
+
 def main():
     if sys.platform != "win32" or sys.prefix == sys.base_prefix:
         raise SystemExit("The Windows launcher and port restart tests require a Windows virtual environment.")
     from _support.ports import owner_report
+    from playwright.sync_api import sync_playwright
 
     print("TCP 49903 (outside fixture range):", owner_report(49903, all_states=True), flush=True)
+
     scripts = sorted(BROWSER.glob("*.py"))
     if len(scripts) < 49:
         raise SystemExit(f"Incomplete browser suite ({len(scripts)} scripts)")
@@ -70,7 +127,10 @@ def main():
         chromium = playwright.chromium.executable_path
     # Start the longer launcher fixtures early. Each test owns its process and scratch directory.
     scripts.sort(key=lambda path: not path.stem.startswith("windows_"))
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ExitStack() as stack:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            stack.enter_context(tcp_diagnostics())
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=4))
         passed = sum(pool.map(lambda script: run(script, chromium), scripts))
     print(f"Chromium: {passed}/{len(scripts)} passed")
     return int(passed != len(scripts))
