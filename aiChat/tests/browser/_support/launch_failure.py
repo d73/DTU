@@ -1,20 +1,9 @@
 """Report only allowlisted facts from a failed interactive PowerShell start."""
 
 import re
-import subprocess
 
+from .navigation import excluded_ranges, measure
 from .ports import owners
-
-
-def excluded_ranges():
-    output = subprocess.check_output(
-        ["netsh.exe", "int", "ipv4", "show", "excludedportrange", "protocol=tcp"],
-        creationflags=subprocess.CREATE_NO_WINDOW, stderr=subprocess.DEVNULL, timeout=5,
-    )
-    if not re.search(rb"^-+[ \t]+-+[ \t]*\r?$", output, re.MULTILINE):
-        raise ValueError("Unknown range format")
-    ranges = re.findall(rb"^[ \t]*(\d+)[ \t]+(\d+)[ \t]*\*?[ \t]*\r?$", output, re.MULTILINE)
-    return [(int(start), int(end)) for start, end in ranges]
 
 
 def stderr_offset(root):
@@ -40,13 +29,6 @@ def stderr_summary(root, offset):
     )
     codes = re.findall(r"\[(?:WinError|Errno) (\d{1,5})\]", tail)
     return f"{errors[-1] if errors else 'other'} code={codes[-1] if codes else 'unknown'}"
-
-
-def measure(probe):
-    try:
-        return probe()
-    except Exception:  # noqa: BLE001 - diagnostics must never replace the original failure or leak command output.
-        return "unavailable"
 
 
 def report(root, web, mcp, controller_exit, output, offset):
