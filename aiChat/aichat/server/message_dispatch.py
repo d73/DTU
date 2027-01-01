@@ -199,12 +199,9 @@ class MessageDispatcher:
                 await self._handle_status_command(msg)
             return
         store = self._get_store()
-        if sender_is_agent and msg_type == "chat" and msg.get("reply_to") is not None:
-            parent = store.get_by_id(msg["reply_to"])
-            if (parent and parent.get("type") == "chat" and parent.get("channel") == channel
-                    and agent_status.STATUS_COMMAND.match(parent["text"])):
-                await self._broadcast(msg)
-                return
+        if sender_is_agent and msg_type == "chat" and self._is_status_reply(store, msg, channel):
+            await self._broadcast(msg)
+            return
         # Strip @mentions before checking for /continue and durable mention delivery.
         stripped = re.sub(r"@[\w-]+\s*", "", text).strip().lower()
         draft_match = _SESSION_DRAFT.search(text) if sender_is_agent else None
@@ -231,12 +228,7 @@ class MessageDispatcher:
 
         # Check for slash commands — use stripped text (sans @mentions)
         if stripped == "/continue":
-            if sender_is_agent:
-                store.add("system", f"Loop guard: only humans can /continue. {sender} tried to self-resume.", channel=channel)
-                return
-            self._get_router().continue_routing(channel)
-            store.add("system", f"Routing resumed by {sender}.", channel=channel)
-            await self._broadcast_status()
+            await self._continue_routing(store, channel, sender, sender_is_agent)
             return
 
         if draft_match:
@@ -245,6 +237,22 @@ class MessageDispatcher:
         # A write now yields the loop. Keep each message's target list together.
         async with self._wake_batch:
             await self._route_wakes(msg, stripped)
+
+    @staticmethod
+    def _is_status_reply(store, msg, channel):
+        if msg.get("reply_to") is None:
+            return False
+        parent = store.get_by_id(msg["reply_to"])
+        return bool(parent and parent.get("type") == "chat" and parent.get("channel") == channel
+                    and agent_status.STATUS_COMMAND.match(parent["text"]))
+
+    async def _continue_routing(self, store, channel, sender, sender_is_agent):
+        if sender_is_agent:
+            store.add("system", f"Loop guard: only humans can /continue. {sender} tried to self-resume.", channel=channel)
+            return
+        self._get_router().continue_routing(channel)
+        store.add("system", f"Routing resumed by {sender}.", channel=channel)
+        await self._broadcast_status()
 
     async def _route_wakes(self, msg, stripped):
         store = self._get_store()

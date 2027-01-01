@@ -120,132 +120,8 @@ class McpIdentityProxy:
             self._token = value
 
     def start(self):
-        proxy = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, format, *args):
-                pass  # silence request logs
-
-            def _upstream_url(self) -> str:
-                return f"{proxy._upstream_base}{self.path}"
-
-            def _send_response_headers(self, headers):
-                for key in (
-                    "Content-Type",
-                    "Mcp-Session-Id",
-                    "Cache-Control",
-                    "X-Accel-Buffering",
-                    "Connection",
-                ):
-                    val = headers.get(key)
-                    if val:
-                        self.send_header(key, val)
-
-            def _upstream_request(self, method, forwarded_headers, data=None):
-                """Build an authenticated upstream request carrying the selected client headers."""
-                request = Request(self._upstream_url(), data=data, method=method)
-                for header, value in forwarded_headers:
-                    request.add_header(header, value)
-                request.add_header("Authorization", f"Bearer {proxy.token}")
-                request.add_header("X-Agent-Token", proxy.token)
-                return request
-
-            def _client_headers(self, *excluded):
-                return [(header, value) for header, value in self.headers.items()
-                        if header.lower() not in ("host", *excluded)]
-
-            def _send_buffered(self, status, headers, body):
-                self.send_response(status)
-                self._send_response_headers(headers)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                if body:
-                    self.wfile.write(body)
-
-            def _forward_buffered(self, request, timeout):
-                try:
-                    with urlopen(request, timeout=timeout) as response:
-                        status, headers, body = response.status, response.headers, response.read()
-                except HTTPError as error:
-                    status, headers, body = error.code, error.headers, error.read()
-                except (URLError, OSError) as error:
-                    self.send_error(502, f"Upstream error: {error}")
-                    return
-                self._send_buffered(status, headers, body)
-
-            def do_POST(self):
-                length = int(self.headers.get("Content-Length", 0))
-                raw = self.rfile.read(length) if length else b""
-                body = self._maybe_inject_sender(raw)
-                request = self._upstream_request("POST", self._client_headers("content-length"), body)
-                self._forward_buffered(request, timeout=30)
-
-            def do_GET(self):
-                """Forward the Streamable HTTP event stream without modifying events."""
-                try:
-                    response = urlopen(self._upstream_request("GET", self._client_headers()), timeout=300)
-                except HTTPError as error:
-                    self._send_buffered(error.code, error.headers, error.read())
-                    return
-                except BrokenPipeError:
-                    return
-                except (URLError, OSError) as error:
-                    self.send_error(502, f"Upstream error: {error}")
-                    return
-
-                self.send_response(response.status)
-                self._send_response_headers(response.headers)
-                self.end_headers()
-
-                try:
-                    with response:
-                        for line in response:
-                            self.wfile.write(line)
-                            self.wfile.flush()
-                except BrokenPipeError:
-                    pass
-
-            def do_DELETE(self):
-                session_headers = [(header, self.headers[header]) for header in ("Mcp-Session-Id", "Mcp-Protocol-Version")
-                                   if self.headers.get(header)]
-                self._forward_buffered(self._upstream_request("DELETE", session_headers), timeout=10)
-
-            def _maybe_inject_sender(self, raw: bytes) -> bytes:
-                """Parse JSON-RPC, inject sender for tools/call if missing."""
-                if not raw:
-                    return raw
-                try:
-                    data = json.loads(raw)
-                except (json.JSONDecodeError, UnicodeDecodeError):
-                    return raw
-
-                # Handle both single requests and batches
-                messages = data if isinstance(data, list) else [data]
-                modified = False
-
-                for msg in messages:
-                    if not isinstance(msg, dict):
-                        continue
-                    if msg.get("method") != "tools/call":
-                        continue
-
-                    params = msg.get("params", {})
-                    tool_name = params.get("name", "")
-                    args = params.get("arguments", {})
-
-                    sender_key = _SENDER_PARAMS.get(tool_name)
-                    if sender_key is None:
-                        continue
-
-                    current = args.get(sender_key, "")
-                    if current != proxy.agent_name:
-                        args[sender_key] = proxy.agent_name
-                        params["arguments"] = args
-                        modified = True
-
-                if modified:
-                    return json.dumps(data).encode("utf-8")
-                return raw
+        class Handler(_ProxyHandler):
+            proxy = self
 
         try:
             self._server = _ThreadingHTTPServer(("127.0.0.1", self._port), Handler)
@@ -268,3 +144,131 @@ class McpIdentityProxy:
             self._server.shutdown()
             self._server.server_close()
             self._server = None
+
+
+class _ProxyHandler(BaseHTTPRequestHandler):
+    proxy: McpIdentityProxy
+
+    def log_message(self, format, *args):
+        pass  # silence request logs
+
+    def _upstream_url(self) -> str:
+        return f"{self.proxy._upstream_base}{self.path}"
+
+    def _send_response_headers(self, headers):
+        for key in (
+            "Content-Type",
+            "Mcp-Session-Id",
+            "Cache-Control",
+            "X-Accel-Buffering",
+            "Connection",
+        ):
+            val = headers.get(key)
+            if val:
+                self.send_header(key, val)
+
+    def _upstream_request(self, method, forwarded_headers, data=None):
+        """Build an authenticated upstream request carrying the selected client headers."""
+        request = Request(self._upstream_url(), data=data, method=method)
+        for header, value in forwarded_headers:
+            request.add_header(header, value)
+        request.add_header("Authorization", f"Bearer {self.proxy.token}")
+        request.add_header("X-Agent-Token", self.proxy.token)
+        return request
+
+    def _client_headers(self, *excluded):
+        return [(header, value) for header, value in self.headers.items()
+                if header.lower() not in ("host", *excluded)]
+
+    def _send_buffered(self, status, headers, body):
+        self.send_response(status)
+        self._send_response_headers(headers)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _forward_buffered(self, request, timeout):
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                status, headers, body = response.status, response.headers, response.read()
+        except HTTPError as error:
+            status, headers, body = error.code, error.headers, error.read()
+        except (URLError, OSError) as error:
+            self.send_error(502, f"Upstream error: {error}")
+            return
+        self._send_buffered(status, headers, body)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length) if length else b""
+        body = self._maybe_inject_sender(raw)
+        request = self._upstream_request("POST", self._client_headers("content-length"), body)
+        self._forward_buffered(request, timeout=30)
+
+    def do_GET(self):
+        """Forward the Streamable HTTP event stream without modifying events."""
+        try:
+            response = urlopen(self._upstream_request("GET", self._client_headers()), timeout=300)
+        except HTTPError as error:
+            self._send_buffered(error.code, error.headers, error.read())
+            return
+        except BrokenPipeError:
+            return
+        except (URLError, OSError) as error:
+            self.send_error(502, f"Upstream error: {error}")
+            return
+
+        self.send_response(response.status)
+        self._send_response_headers(response.headers)
+        self.end_headers()
+
+        try:
+            with response:
+                for line in response:
+                    self.wfile.write(line)
+                    self.wfile.flush()
+        except BrokenPipeError:
+            pass
+
+    def do_DELETE(self):
+        session_headers = [(header, self.headers[header]) for header in ("Mcp-Session-Id", "Mcp-Protocol-Version")
+                           if self.headers.get(header)]
+        self._forward_buffered(self._upstream_request("DELETE", session_headers), timeout=10)
+
+    def _maybe_inject_sender(self, raw: bytes) -> bytes:
+        """Parse JSON-RPC, inject sender for tools/call if missing."""
+        if not raw:
+            return raw
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return raw
+
+        # Handle both single requests and batches
+        messages = data if isinstance(data, list) else [data]
+        modified = False
+
+        for msg in messages:
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("method") != "tools/call":
+                continue
+
+            params = msg.get("params", {})
+            tool_name = params.get("name", "")
+            args = params.get("arguments", {})
+
+            sender_key = _SENDER_PARAMS.get(tool_name)
+            if sender_key is None:
+                continue
+
+            current = args.get(sender_key, "")
+            if current != self.proxy.agent_name:
+                args[sender_key] = self.proxy.agent_name
+                params["arguments"] = args
+                modified = True
+
+        if modified:
+            return json.dumps(data).encode("utf-8")
+        return raw

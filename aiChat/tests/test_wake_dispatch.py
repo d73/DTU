@@ -162,7 +162,7 @@ def test_agent_continue_reply_only_bypasses_guard_for_same_channel_status():
         broadcast_clear=AsyncMock(), broadcast_status=AsyncMock(), record_activity=AsyncMock(),
         store_session_draft=Mock(), logger=Mock(),
     )
-    msg = dict(id=2, reply_to=1, sender="one", sender_kind="agent", channel="dtu", text="@two /continue")
+    msg = {"id": 2, "reply_to": 1, "sender": "one", "sender_kind": "agent", "channel": "dtu", "text": "@two /continue"}
     asyncio.run(dispatcher.dispatch(msg))
     broadcast.assert_awaited_once_with(msg)
     store.delete.assert_not_called()

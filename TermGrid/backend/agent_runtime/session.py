@@ -278,47 +278,82 @@ class Session:
         if key in self.commands:
             return "duplicate" if self.commands[key] == (worker, digest) else "stale"
         action = data.get("action")
-        # Chat addresses this session, not a particular turn. Resolve its
-        # action now, even if the previous turn ended in transit.
         minimum = 0 if chat else (self.queue_revision if action == "queue" else self.revision)
         if not minimum <= data["revision"] <= self.revision or self.state in ("connecting", "offline"):
             return "stale"
+        # Chat addresses this session, not a particular turn. Resolve its
+        # action now, even if the previous turn ended in transit.
         if chat:
             action = self.chat_action(turn_action)
             if not action:
                 return "busy"
         elif worker and action != "send":
             return "denied"
+        error = self._apply_command(data, key, action, worker)
+        if error:
+            return error
+        # Every accepted command advances the revision. Evicted packets remain stale.
+        if len(self.commands) >= 4096:
+            del self.commands[next(iter(self.commands))]
+        self.commands[key] = (worker, digest)
+        self.change()
+        return "queued"
+
+    def _apply_command(self, data, key, action, worker):
+        """Return an error on rejection. Only successful commands get a receipt."""
         if action in ("send", "queue", "steer"):
-            text = data.get("text")
-            if not isinstance(text, str) or not text.strip() or len(text.encode()) > 65536:
-                return "invalid"
-            if action == "steer":
-                if self.state != "working" or self.requests or self.interrupting or self.incident:
-                    return "busy"
-                if "steer" not in self.adapter.capabilities:
-                    return "unsupported"
-                if not self.adapter.steer(key, text):
-                    return "busy"
-                self._append_message("user", text[-8192:], source="aichat" if worker else "terminal", steer=key)
-            elif action == "queue":
-                if self.state != "working":
-                    return "busy"
-                if len(self.followups) >= 10:
-                    return "full"
-                item = {"id": key, "text": text}
-                if worker:
-                    item["source"] = "aichat"
-                self.followups.append(item)
-                if self.interrupting:
-                    self._pause("interrupt")
-                elif self.incident:
-                    self._pause("error")
-            else:
-                if self.state != "idle" or worker and (self.incident or self.followups):
-                    return "busy"
-                self._start(key, text, worker=worker)
-        elif action == "queue_remove":
+            return self._submit_text(action, key, data.get("text"), worker)
+        if action == "answer" and not self.interrupting:
+            return self._answer(data)
+        return self._control(action, data)
+
+    def _submit_text(self, action, key, text, worker):
+        if not isinstance(text, str) or not text.strip() or len(text.encode()) > 65536:
+            return "invalid"
+        if action == "steer":
+            return self._steer(key, text, worker)
+        if action == "queue":
+            return self._queue(key, text, worker)
+        if self.state != "idle" or worker and (self.incident or self.followups):
+            return "busy"
+        self._start(key, text, worker=worker)
+
+    def _steer(self, key, text, worker):
+        if self.state != "working" or self.requests or self.interrupting or self.incident:
+            return "busy"
+        if "steer" not in self.adapter.capabilities:
+            return "unsupported"
+        if not self.adapter.steer(key, text):
+            return "busy"
+        self._append_message("user", text[-8192:], source="aichat" if worker else "terminal", steer=key)
+
+    def _queue(self, key, text, worker):
+        if self.state != "working":
+            return "busy"
+        if len(self.followups) >= 10:
+            return "full"
+        item = {"id": key, "text": text}
+        if worker:
+            item["source"] = "aichat"
+        self.followups.append(item)
+        if self.interrupting:
+            self._pause("interrupt")
+        elif self.incident:
+            self._pause("error")
+
+    def _answer(self, data):
+        req = data.get("request")
+        answer = data.get("answer")
+        if not isinstance(req, str) or req not in self.requests:
+            return "stale"
+        if not isinstance(answer, str) or not answer.strip() or len(answer) > 4096:
+            return "invalid"
+        if not self.adapter.answer(req, answer):
+            return "invalid"
+        del self.requests[req]
+
+    def _control(self, action, data):
+        if action == "queue_remove":
             remaining = [item for item in self.followups if item["id"] != data.get("item")]
             if len(remaining) == len(self.followups):
                 return "stale"
@@ -337,24 +372,8 @@ class Session:
                 return "unsupported"
             self.interrupting = True
             self._pause("interrupt")
-        elif action == "answer" and not self.interrupting:
-            req = data.get("request")
-            answer = data.get("answer")
-            if not isinstance(req, str) or req not in self.requests:
-                return "stale"
-            if not isinstance(answer, str) or not answer.strip() or len(answer) > 4096:
-                return "invalid"
-            if not self.adapter.answer(req, answer):
-                return "invalid"
-            del self.requests[req]
         else:
             return "unsupported"
-        # Every accepted command advances the revision. Evicted packets remain stale.
-        if len(self.commands) >= 4096:
-            del self.commands[next(iter(self.commands))]
-        self.commands[key] = (worker, digest)
-        self.change()
-        return "queued"
 
 
 class Fake:
