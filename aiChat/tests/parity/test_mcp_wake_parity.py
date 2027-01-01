@@ -82,7 +82,7 @@ class McpWakeParityTests(LocalServerTestCase):
 
     def test_channel_folder_lookup_leaves_existing_mcp_arrays_unchanged(self):
         web = base_url(self.web)
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', self.client.get(web).text)[1]
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', self.client.get(web).text)[1]
         operator = {"X-Session-Token": token}
         agent = wrapper._register_instance(self.web, "codex", name="folder-reader")
         folder = self.temp / "plain folder"
@@ -117,7 +117,7 @@ class McpWakeParityTests(LocalServerTestCase):
         web = base_url(self.web)
         page = self.client.get(web)
         page.raise_for_status()
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)[1]
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)[1]
         for agent, active in ((idle, False), (busy, True)):
             response = self.client.post(
                 f"{web}/api/heartbeat/{agent['name']}",
@@ -226,7 +226,7 @@ class McpWakeParityTests(LocalServerTestCase):
         web = base_url(self.web)
         page = self.client.get(web)
         page.raise_for_status()
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)
         self.assertIsNotNone(token)
         headers = {"X-Session-Token": token[1]}
         response = self.client.patch(f"{web}/api/jobs/{job_id}", headers=headers, json={"waiting_on": "Derek"})
@@ -289,7 +289,7 @@ class McpWakeParityTests(LocalServerTestCase):
         observer = wrapper._register_instance(self.web, "gemini", name="slash-observer")
         page = self.client.get(base_url(self.web))
         page.raise_for_status()
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)[1]
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)[1]
         retired = [
             "/hatmaking", "/artchallenge", "/artchallenge Night Sky", "/roastreview",
             "/poetry", "/poetry haiku", "/poetry limerick", "/poetry sonnet", "/poetry other",
@@ -362,7 +362,7 @@ class McpWakeParityTests(LocalServerTestCase):
         web = base_url(self.web)
         page = self.client.get(web)
         page.raise_for_status()
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)[1]
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)[1]
 
         def receive(socket, event_type, *, channel=None):
             deadline = time.monotonic() + 8
@@ -495,7 +495,7 @@ class McpWakeParityTests(LocalServerTestCase):
         web = base_url(self.web)
         page = self.client.get(web)
         page.raise_for_status()
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)
         self.assertIsNotNone(token)
         headers = {"X-Session-Token": token[1]}
         assigned = json.loads(self.tool("job_assign", writer, assignee=recipient["name"],

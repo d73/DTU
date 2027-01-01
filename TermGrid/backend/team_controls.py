@@ -2,7 +2,6 @@
 import asyncio
 import http.client
 import json
-import re
 from pathlib import Path
 
 from backend import picker
@@ -10,6 +9,7 @@ from backend.chat_profile import chat_environment
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase, session_review
 from backend.paths import managed_team
+from backend.session_token import read_session_token
 from backend.team_store import TeamConflict
 
 
@@ -26,7 +26,7 @@ def stop_chat(runtime, *, expected_pid=None):
     try:
         connection.request("GET", "/")
         page = connection.getresponse()
-        token = re.search(rb'window\.__SESSION_TOKEN__="([0-9a-f]{64})"', page.read())
+        token = read_session_token(page.read())
         if page.status != 200 or not token:
             raise TeamConflict("Local aiChat operator session unavailable.")
         connection.request("GET", "/api/ready")
@@ -38,7 +38,7 @@ def stop_chat(runtime, *, expected_pid=None):
                 or info.get("ready") is not True or info.get("mcp_port") != endpoint["mcp_port"]):
             raise TeamConflict("Could not verify this team's aiChat process.")
         connection.request("POST", "/api/settings/server", b'{"action":"shutdown"}',
-                           {"Content-Type": "application/json", "X-Session-Token": token[1].decode()})
+                           {"Content-Type": "application/json", "X-Session-Token": token})
         if connection.getresponse().status != 202:
             raise TeamConflict("aiChat declined the shutdown request.")
     except (http.client.HTTPException, OSError, ValueError) as exc:

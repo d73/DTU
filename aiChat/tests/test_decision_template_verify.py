@@ -34,7 +34,7 @@ class DecisionTemplateVerifyTests(LocalServerTestCase):
         self.wait_for_readiness(web, server, 200)
         base = base_url(web)
         page = self.client.get(base + "/")
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)[1]
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)[1]
         return server, base + VERIFY, {"X-Session-Token": token}
 
     def test_verify_protects_local_paths_and_reads_fresh_edits(self):

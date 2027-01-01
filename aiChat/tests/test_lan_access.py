@@ -117,7 +117,7 @@ class WebSecurityHttpTests(LocalServerTestCase):
             self.assertEqual(response.status_code, 403, path)
             self.assertIn("origin not allowed", response.text)
         index = self.client.get(origin)
-        match = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', index.text)
+        match = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', index.text)
         self.assertIsNotNone(match)
         browser = {"X-Session-Token": match[1]}
         for headers in ({}, browser):

@@ -533,7 +533,7 @@ class DecisionMailWebTests(LocalServerTestCase):
         self.ws_url = f"ws://127.0.0.1:{web}/ws"
         page = self.client.get(self.origin)
         self.assertEqual(page.status_code, 200)
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)
         self.assertIsNotNone(token)
         self.token = token[1]
         self.headers = {"X-Session-Token": self.token}

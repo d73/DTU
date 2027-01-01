@@ -14,7 +14,6 @@ import csv
 import json
 import math
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -27,6 +26,7 @@ from urllib.request import Request
 
 from backend.instance import OPENER, live_records
 from backend.paths import profile_data_dir
+from backend.session_token import read_session_token
 
 try:
     import psutil
@@ -38,7 +38,6 @@ CONSOLES = {"conhost.exe", "openconsole.exe", "winpty-agent.exe"}
 PYTHONS = {"python.exe", "pythonw.exe"}
 AGENTS = {"codex.exe", "claude.exe", "agy.exe", "antigravity.exe", "gemini.exe", "qwen.exe", "kilo.exe"}
 WRAPPERS = {"wrapper.py", "managed.py", "pty_bridge.py"}
-TOKEN = re.compile(rb'window\.__SESSION_TOKEN__="([0-9a-f]{64})"')
 
 
 def read_url(port, path, headers=None):
@@ -53,10 +52,9 @@ def activity(port, names):
         ready = json.loads(read_url(port, "/api/ready"))
         if ready.get("service") != "aichat" or ready.get("ready") is not True:
             return None
-        token = TOKEN.search(read_url(port, "/"))
-        if token is None or not names:
+        epoch = read_session_token(read_url(port, "/"))
+        if epoch is None or not names:
             return None
-        epoch = token[1].decode()
         status = json.loads(read_url(port, "/api/status", {"X-Session-Token": epoch}))
         agents = [status.get(name) for name in names]
         known = [agent["busy"] for agent in agents if isinstance(agent, dict)

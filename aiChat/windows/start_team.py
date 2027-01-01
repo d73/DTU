@@ -235,6 +235,14 @@ def _ensure_wrapper_server(argv):
     raise RuntimeError(f"aiChat did not become ready at {url}. Check the server output.")
 
 
+def read_session_token(page):
+    """Read the exact local bootstrap marker, including pre-migration servers."""
+    match = re.search(rb'<script id="__SESSION_TOKEN__" type="application/json">"([0-9a-f]{64})"</script>', page)
+    if not match:
+        match = re.search(rb'window\.__SESSION_TOKEN__="([0-9a-f]{64})"(?=;|$)', page)
+    return match[1].decode("ascii") if match else None
+
+
 def server_session_token(url, warning):
     if not _server_ready(url, warning):
         return None
@@ -242,8 +250,7 @@ def server_session_token(url, warning):
         # The local page supplies the session token. Keep it in memory and
         # send it only as an HTTP header to the selected loopback server.
         with urllib.request.urlopen(url, timeout=1) as response:
-            marker = re.search(rb'window\.__SESSION_TOKEN__="([0-9a-f]{64})";', response.read())
-        return marker.group(1).decode("ascii") if marker else None
+            return read_session_token(response.read())
     except (OSError, urllib.error.URLError):
         return None
 

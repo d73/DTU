@@ -266,7 +266,7 @@ Server.startup = fail_web_bind
 
     def browser_token(self, web):
         page = self.client.get(base_url(web))
-        return re.search(r'window\.__SESSION_TOKEN__="([0-9a-f]+)"', page.text)[1]
+        return re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([0-9a-f]+)"', page.text)[1]
 
     def set_restart_wait(self, web, job_id):
         token = self.browser_token(web)

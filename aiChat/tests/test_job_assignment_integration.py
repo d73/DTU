@@ -81,7 +81,7 @@ class JobAssignmentIntegrationTests(LocalServerTestCase):
         origin = base_url(self.web)
         page = self.client.get(origin)
         self.assertEqual(page.status_code, 200)
-        session = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)
+        session = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)
         self.assertIsNotNone(session, "The local page did not provide its session credential.")
         response = self.client.request(
             method, f"{origin}{route}", json=fields,

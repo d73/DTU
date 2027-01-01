@@ -158,7 +158,7 @@ class WindowsWebPortRestartTests(unittest.TestCase):
 
     def token(self, port):
         page = self.request(port, "/").decode()
-        return re.search(r'window\.__SESSION_TOKEN__="([0-9a-f]+)"', page)[1]
+        return re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([0-9a-f]+)"', page)[1]
 
     def stage(self, current, requested):
         token = self.token(current)

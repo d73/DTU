@@ -150,7 +150,7 @@ class PackagedDecisionMailMcpTests(LocalServerTestCase):
         self.origin = base_url(self.web)
         page = self.client.get(self.origin)
         self.assertEqual(page.status_code, 200)
-        token = re.search(r'window\.__SESSION_TOKEN__="([^"]+)"', page.text)
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([^"]+)"', page.text)
         self.assertIsNotNone(token)
         self.headers = {"X-Session-Token": token[1]}
 

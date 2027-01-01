@@ -115,7 +115,7 @@ class ServerRuntimeTests(LocalServerTestCase):
         self.assertIsNone(process.poll())
 
         page = self.client.get(base_url(web))
-        match = re.search(r'window\.__SESSION_TOKEN__="([0-9a-f]{64})"', page.text)
+        match = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([0-9a-f]{64})"', page.text)
         self.assertIsNotNone(match)
         with (
             socket.create_connection(("127.0.0.1", web), timeout=5) as tcp,
@@ -162,7 +162,7 @@ sys.argv[1:] = ["--dtu"]
         port = json.loads(runtime.read_bytes())["port"]
         self.wait_for_readiness(port, server, 200)
         page = self.client.get(base_url(port))
-        token = re.search(r'window\.__SESSION_TOKEN__="([0-9a-f]{64})"', page.text)[1]
+        token = re.search(r'<script id="__SESSION_TOKEN__" type="application/json">"([0-9a-f]{64})"', page.text)[1]
         with socket.socket() as slow:
             slow.settimeout(5)
             slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)

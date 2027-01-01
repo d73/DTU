@@ -16,6 +16,17 @@ from aichat.paths import INSTALL_ROOT, logs_dir
 ROOT = INSTALL_ROOT
 
 
+def session_bootstrap(token):
+    # JSON's ASCII encoding also escapes the Unicode line and paragraph separators.
+    data = json.dumps(token, ensure_ascii=True).translate(str.maketrans({
+        "<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
+    }))
+    return (
+        f'<script id="__SESSION_TOKEN__" type="application/json">{data}</script>'
+        '<script src="/static/session-bootstrap.js?v=1"></script>'
+    )
+
+
 def _log_early_failure(exc_type, error, traceback):
     """Capture uncaught exceptions before imports and config can initialize logging."""
     try:
@@ -404,7 +415,7 @@ def serve(config, args, data_dir, host, port, browser_url, managed, locked_by, m
             html = plugins.render_assets(html)
         injected = html.replace(
             "</head>",
-            f'<script>window.__SESSION_TOKEN__="{session_token}";</script>\n</head>',
+            session_bootstrap(session_token) + "</head>",
         )
         return HTMLResponse(injected, headers={"Cache-Control": "no-store"})
 
