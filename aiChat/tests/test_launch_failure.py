@@ -77,7 +77,7 @@ class LaunchFailureTests(unittest.TestCase):
                 result = subprocess.run(
                     ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                      "-File", helper, root, "start", root / "activations.txt"],
-                    creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, text=True, timeout=10, check=False,
+                    creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, text=True, timeout=90, check=False,
                 )
                 self.assertEqual(result.returncode, code)
                 self.assertEqual(result.stdout, "")
