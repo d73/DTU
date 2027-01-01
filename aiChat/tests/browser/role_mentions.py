@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import agent_pill_order
 from _support import role_probe
+from _support.online import keep_online
 from agent_pill_order import free_ports, post, server
 from aichat.jobs.wake_queue import read_spooled_trigger
 from playwright.sync_api import Error as PlaywrightError
@@ -70,16 +71,23 @@ def check_browser(page, directory, screenshot, picker_only=False):
     data.mkdir()
     (data / "roles.json").write_text(json.dumps(saved_roles), encoding="utf-8")
     probe = role_probe.RoleProbe(page)
-    with profile(directory), patch.object(agent_pill_order, "ROOT", install), server(directory, free_ports(), probe=probe) as url:
-        agents = {
-            name: post(url, "/api/register", {"base": "codex", "name": name, "role": role})
-            for name, role in (
-                ("fischer", "Architect"), ("rev-a", "Reviewer"), ("orch-a", "Orchestrator"),
-                ("sec-a", "Security Lead"), ("ux-a", "UX Lead"), ("builder-a", "Builder"),
-            )
-        }
-        for name in ("watch-a", "custom-lead", "custom-work"):
-            agents[name] = post(url, "/api/register", {"base": "codex", "name": name})
+    with (
+        profile(directory),
+        patch.object(agent_pill_order, "ROOT", install),
+        server(directory, free_ports(), probe=probe) as url,
+        keep_online(url) as track,
+    ):
+        agents = {}
+        for name, role in (
+            ("fischer", "Architect"), ("rev-a", "Reviewer"), ("orch-a", "Orchestrator"),
+            ("sec-a", "Security Lead"), ("ux-a", "UX Lead"), ("builder-a", "Builder"),
+            ("watch-a", None), ("custom-lead", None), ("custom-work", None),
+        ):
+            registration = {"base": "codex", "name": name}
+            if role is not None:
+                registration["role"] = role
+            agents[name] = post(url, "/api/register", registration)
+            track(agents[name])
         page.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
             content_type="text/javascript",
             body="window.marked = {setOptions() {}, parse: text => text};",

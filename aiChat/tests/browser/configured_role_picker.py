@@ -5,18 +5,15 @@ import json
 import os
 import re
 import sys
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
-from traceback import extract_tb
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import agent_pill_order
+from _support.online import keep_online
 from _support.registration_probe import RegistrationProbe
-from agent_pill_order import free_ports, heartbeat, post, server
+from agent_pill_order import free_ports, post, server
 from playwright.sync_api import expect, sync_playwright
 from role_mentions import fixture_install
 
@@ -25,44 +22,6 @@ from aichat.server.store import MessageStore
 from aichat.wrappers.wrapper import _register_instance
 
 TITLES = ["Architect", "Builder", "Designer", "Orchestrator", "QA", "Reviewer", "Support", "Warden"]
-
-
-@contextmanager
-def keep_online(url, probe):
-    # Registration can expire during a slow picker action, before the next step.
-    agents = []
-    stop = Event()
-
-    def refresh():
-        while not stop.wait(3):
-            for agent in agents.copy():
-                if stop.is_set():
-                    return
-                try:
-                    heartbeat(url, agent)
-                except Exception:
-                    probe.capture()
-                    raise
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        worker = pool.submit(refresh)
-        primary = None
-        try:
-            yield agents.append
-        except BaseException as exc:
-            primary = exc
-            probe.capture()
-            raise
-        finally:
-            stop.set()
-            try:
-                worker.result()
-            except Exception as heartbeat_error:
-                if primary is None:
-                    raise
-                frames = extract_tb(heartbeat_error.__traceback__, limit=-10)
-                stack = " -> ".join(f"{frame.name}:{frame.lineno}" for frame in frames)
-                primary.add_note(f"Concurrent heartbeat failed: {type(heartbeat_error).__name__} in {stack}")
 
 
 def check_picker(page, directory, setting, screenshot_dir):
@@ -80,7 +39,7 @@ def check_picker(page, directory, setting, screenshot_dir):
     with (
         patch.object(agent_pill_order, "ROOT", install),
         server(directory, ports, probe=probe) as url,
-        keep_online(url, probe) as track,
+        keep_online(url, probe.capture) as track,
     ):
         legacy = post(url, "/api/register", {"base": "codex", "name": "legacy"})
         track(legacy)
@@ -196,7 +155,7 @@ def check_equivalent_leader_title(page, directory):
     with (
         patch.object(agent_pill_order, "ROOT", install),
         server(directory, free_ports(), probe=probe) as url,
-        keep_online(url, probe) as track,
+        keep_online(url, probe.capture) as track,
     ):
         leader = post(url, "/api/register", {"base": "codex", "name": "boss", "role": "Boß"})
         track(leader)
