@@ -294,6 +294,7 @@ DISTRIBUTION = (
     "static/mention-alerts.js",
     "static/mention-receipts.css",
     "static/mention-receipts.js",
+    "static/index-controls.js",
     "static/initial-theme.js",
     "static/markdown-bootstrap.js",
     "static/session-bootstrap.js",

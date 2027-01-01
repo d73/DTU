@@ -143,12 +143,17 @@ test('loading history suppresses bottom pinning during resize', () => {
 
 test('arrow click jumps to bottom, clears unread count and resumes scroll tracking', () => {
     const s = setup();
-    const html = fs.readFileSync(path.join(__dirname, '../../static/index.html'), 'utf8');
-    const click = html.match(/id="scroll-anchor"[^>]*onclick="([^"]+)"/);
-    assert.ok(click, 'Arrow must have a click handler');
+    const controls = fs.readFileSync(path.join(__dirname, '../../static/index-controls.js'), 'utf8');
+    s.run(`document.querySelectorAll = () => [];
+        document.querySelector = selector => ({
+            addEventListener(type, listener) {
+                if (selector === '#scroll-anchor' && type === 'click') globalThis.clickArrow = listener;
+            },
+        });`);
+    s.run(controls);
     s.update();
     assert.equal(s.hidden(), false);
-    s.run(click[1]);
+    s.run('clickArrow()');
     assert.equal(s.timeline.scrollTop, 1500);
     assert.equal(s.hidden(), true);
     s.state.autoScroll = false;
