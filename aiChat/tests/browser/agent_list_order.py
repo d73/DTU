@@ -29,11 +29,35 @@ def open_room(browser, url):
 
 
 def expect_order(page, selector, expected, key="agent"):
-    page.wait_for_function("""([selector, key, expected]) => {
-        const values = [...document.querySelectorAll(selector)].map(node =>
+    try:
+        page.wait_for_function("""([selector, key, expected]) => {
+            const values = [...document.querySelectorAll(selector)].map(node =>
+                key === 'value' ? (node.value ?? node.dataset.value) : node.dataset[key]);
+            return JSON.stringify(values) === JSON.stringify(expected);
+        }""", arg=[selector, key, expected])
+    except PlaywrightTimeoutError as exc:
+        exc.add_note(f"Order for {selector} ({key}): expected={expected}")
+        try:
+            exc.add_note(f"Room: {order_snapshot(page, selector, key)}")
+        except PlaywrightError as error:
+            exc.add_note(f"Order snapshot unavailable: {type(error).__name__}")
+        raise
+
+
+def order_snapshot(page, selector, key):
+    return page.evaluate("""([selector, key]) => {
+        const actual = [...document.querySelectorAll(selector)].map(node =>
             key === 'value' ? (node.value ?? node.dataset.value) : node.dataset[key]);
-        return JSON.stringify(values) === JSON.stringify(expected);
-    }""", arg=[selector, key, expected])
+        const pills = [...document.querySelectorAll('#agent-status .status-pill')];
+        const states = ['pending', 'available', 'working', 'offline', 'quota-paused'];
+        return {
+            actual, pillCount: pills.length,
+            pills: pills.map(p => [p.dataset.agent, states.find(s => p.classList.contains(s)) ?? 'unknown']),
+            roster: Object.entries(agentConfig).map(([name, cfg]) => [name, cfg.state]),
+            ready: _agentConfigReady, socket: ws?.readyState, historyLoading,
+            pendingOrder: pendingAppearanceSettings.has('agent_pill_order')
+        };
+    }""", [selector, key])
 
 
 def save_order(page, identities):
@@ -41,7 +65,15 @@ def save_order(page, identities):
     page.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
 
 
-def check_lists(browser, directory, screenshot, fallback_screenshot):
+def cross_lease_boundary(page, url):
+    """Hold setup until the server removes a later, unrenewed registration."""
+    sentinel = register(url, "lease-sentinel", "Lease sentinel")
+    heartbeat(url, sentinel)
+    page.wait_for_function("() => Object.hasOwn(agentConfig, 'lease-sentinel')")
+    page.wait_for_function("() => !Object.hasOwn(agentConfig, 'lease-sentinel')")
+
+
+def check_lists(browser, directory, screenshot, fallback_screenshot, *, check_expiry=False):
     data = directory / "data"
     data.mkdir()
     jobs = JobStore(data / "jobs.json")
@@ -58,6 +90,8 @@ def check_lists(browser, directory, screenshot, fallback_screenshot):
         errors = []
         for page in (first, second):
             page.on("pageerror", lambda error: errors.append(str(error)))
+        if check_expiry:
+            cross_lease_boundary(first, url)
         first.locator("#settings-toggle").click()
         first.get_by_text("Alerts & Sounds", exact=True).click()
         fallback = ["num-two", "num-ten", "lower", "upper"]
@@ -254,10 +288,11 @@ def main():
     parser.add_argument("--work-dir", type=Path)
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--fallback-screenshot", type=Path)
+    parser.add_argument("--check-expiry", action="store_true", help="Exercise a full registration lease before Settings")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="agent-list-order-", dir=args.work_dir) as scratch, sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
-        check_lists(browser, Path(scratch), args.screenshot, args.fallback_screenshot)
+        check_lists(browser, Path(scratch), args.screenshot, args.fallback_screenshot, check_expiry=args.check_expiry)
         browser.close()
     print("PASS: filtered agent ordering, focused menus, fallback, identity rename, reload, and cross-profile sync")
 
