@@ -16,7 +16,7 @@ class LaunchFailureTests(unittest.TestCase):
         with (patch.object(probe, "owners", return_value=[(20008, 123), (20009, 123)]),
               patch.object(probe, "excluded_ranges", return_value=[(20009, 20012)]),
               patch.object(probe, "stderr_summary") as stderr):
-            result = probe.report(None, 20008, 20009, 1, "fixture child=not-spawned\n")
+            result = probe.report(None, 20008, 20009, 1, "fixture child=not-spawned\n", 0)
         stderr.assert_not_called()
         self.assertIn("child=not-spawned", result)
         self.assertIn("held(port,pid)=[(20008, 123), (20009, 123)] excluded=[20009]", result)
@@ -31,11 +31,30 @@ class LaunchFailureTests(unittest.TestCase):
             (root / "logs").mkdir()
             private = "https://127.0.0.1:20008/private#secret"
             (root / "logs/server-startup.stderr.log").write_text(f"OSError: [WinError 10048] {private}")
-            result = probe.report(root, 20008, 20009, 1, f"{private}\nfixture child=7\n")
+            result = probe.report(root, 20008, 20009, 1, f"{private}\nfixture child=7\n", 0)
         self.assertIn("child=7 startup-stderr=OSError code=10048", result)
         self.assertIn("held(port,pid)=unavailable excluded=unavailable", result)
         self.assertNotIn("private", result)
         self.assertNotIn("127.0.0.1", result)
+
+    def test_silent_child_does_not_inherit_prior_startup_error(self):
+        from browser._support import launch_failure as probe
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(probe, "owners", return_value=[]),
+              patch.object(probe, "excluded_ranges", return_value=[])):
+            root = Path(folder)
+            self.assertEqual(probe.stderr_offset(root), 0)
+            (root / "logs").mkdir()
+            log = root / "logs/server-startup.stderr.log"
+            log.write_bytes(b"OSError: [WinError 10048]\n")
+            offset = probe.stderr_offset(root)
+            result = probe.report(root, 20008, 20009, 1, "fixture child=1\n", offset)
+            self.assertIn("startup-stderr=empty", result)
+            self.assertNotIn("10048", result)
+            with log.open("ab") as stream:
+                stream.write(b"RuntimeError: test\n")
+            self.assertEqual(probe.stderr_summary(root, offset), "RuntimeError code=unknown")
 
     def test_caught_error_visible_only_on_failed_controller(self):
         from browser._support import launch_failure as probe
@@ -64,6 +83,6 @@ class LaunchFailureTests(unittest.TestCase):
                 if code:
                     with (patch.object(probe, "owners", return_value=[]),
                           patch.object(probe, "excluded_ranges", return_value=[])):
-                        report = probe.report(root, 20008, 20009, code, result.stderr)
+                        report = probe.report(root, 20008, 20009, code, result.stderr, 0)
                     self.assertIn("line=2 function=Test-Warm type=RuntimeException", report)
                     self.assertNotRegex(report, r"private|127\.0\.0\.1|https:|[/\\]")

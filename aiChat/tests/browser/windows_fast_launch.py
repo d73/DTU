@@ -132,10 +132,13 @@ class LaunchFixture:
                 "-File", str(self.helper), str(self.root), action, str(self.activations)]
         if quiet:
             args.append("-Quiet")
-        return subprocess.Popen(
+        offset = launch_failure.stderr_offset(self.root)
+        process = subprocess.Popen(
             args, cwd=self.root, env=self.env, creationflags=HIDDEN, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
         )
+        process.startup_stderr_offset = offset
+        return process
 
     def finish(self, process, *, success=True):
         try:
@@ -149,9 +152,15 @@ class LaunchFixture:
                 error.add_note(f"Controller cleanup failed: {cleanup_error!r}")
             error.add_note(f"Controller returncode={process.returncode}, output={output!r}")
             raise
-        if success and process.returncode and "The local aiChat server could not be started." in output:
-            raise AssertionError(launch_failure.report(self.root, self.web, self.mcp, process.returncode, output))
-        assert (process.returncode == 0) == success, (process.returncode, output)
+        try:
+            assert (process.returncode == 0) == success, (process.returncode, output)
+        except AssertionError as error:
+            if success and "The local aiChat server could not be started." in output:
+                error.add_note(launch_failure.report(
+                    self.root, self.web, self.mcp, process.returncode, output,
+                    getattr(process, "startup_stderr_offset", None),
+                ))
+            raise
         return output
 
     @contextmanager

@@ -17,11 +17,22 @@ def excluded_ranges():
     return [(int(start), int(end)) for start, end in ranges]
 
 
-def stderr_summary(root):
+def stderr_offset(root):
+    try:
+        return (root / "logs/server-startup.stderr.log").stat().st_size
+    except FileNotFoundError:
+        return 0
+    except OSError:
+        return None
+
+
+def stderr_summary(root, offset):
+    if offset is None:
+        return "unavailable"
     path = root / "logs/server-startup.stderr.log"
     with path.open("rb") as stream:
-        stream.seek(max(0, path.stat().st_size - 8192))
-        tail = stream.read().decode("utf-8", "replace")
+        stream.seek(max(offset, path.stat().st_size - 8192))
+        tail = stream.read(8192).decode("utf-8", "replace")
     if not tail.strip():
         return "empty"
     errors = re.findall(
@@ -38,7 +49,7 @@ def measure(probe):
         return "unavailable"
 
 
-def report(root, web, mcp, controller_exit, output):
+def report(root, web, mcp, controller_exit, output, offset):
     marker = re.search(r"(?m)^fixture child=(not-spawned|running|-?[0-9]+)$", output)
     child = marker[1] if marker else "unknown"
     records = re.findall(
@@ -48,6 +59,6 @@ def report(root, web, mcp, controller_exit, output):
     ports = (web, mcp)
     held = measure(lambda: sorted(set(owners(*ports))))
     excluded = measure(lambda: [p for start, end in excluded_ranges() for p in ports if start <= p <= end])
-    stderr = "not-applicable" if child == "not-spawned" else measure(lambda: stderr_summary(root))
-    return (f"The local aiChat server could not be started. controller={controller_exit} trace=[{trace}] "
+    stderr = "not-applicable" if child == "not-spawned" else measure(lambda: stderr_summary(root, offset))
+    return (f"The local aiChat server could not be started. controller={controller_exit} trace(newest-first)=[{trace}] "
             f"child={child} startup-stderr={stderr} web={web} mcp={mcp} held(port,pid)={held} excluded={excluded}")
