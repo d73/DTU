@@ -53,7 +53,7 @@ class StartupPage:
     def _response(self, path, tab, reserve=False):
         if path == PAGE:
             html = self.template.read_text("utf-8").replace("__STARTUP_GENERATION__", self.generation)
-            return 200, "text/html; charset=utf-8", html.encode("utf-8")
+            return 200, "text/html; charset=utf-8", html.encode("utf-8"), False
         if path == STATUS:
             now = time.monotonic()
             reservation = None
@@ -68,19 +68,20 @@ class StartupPage:
                 if reserve and not active and now >= self._reserved_until:
                     reservation = self._tab_key = secrets.token_hex(24)
                     self._reserved_until = now + 5
+            failure = self.failure
             status = {
                 "service": "aichat", "pid": os.getpid(), "generation": self.generation,
                 "tab": active, "reconnecting": reconnecting,
-                "state": "failed" if self.failure else "ready" if self.ready() else "starting",
+                "state": "failed" if failure is not None else "ready" if self.ready() else "starting",
             }
             if reservation is not None:
                 status["reservation"] = reservation
-            if self.failure is not None:
-                status["reason"] = self.failure
-                if accepted_tab:
-                    self._failure_seen.set()
-            return 200, "application/json", json.dumps(status).encode("utf-8")
-        return 404, "text/plain", b"Not found"
+            if failure is not None:
+                status["reason"] = failure
+            # Only delivery of this exact failed response can release fail().
+            acknowledge = accepted_tab and failure is not None
+            return 200, "application/json", json.dumps(status).encode("utf-8"), acknowledge
+        return 404, "text/plain", b"Not found", False
 
     def _accepts_tab(self, key, now):
         return bool(
@@ -106,7 +107,7 @@ class StartupPage:
                     self.path, self.headers.get(TAB_HEADER), startup._is_reservation(self.headers),
                 ))
 
-            def _send(self, status, content_type, body):
+            def _send(self, status, content_type, body, acknowledge=False):
                 self.send_response(status)
                 for name, value in PAGE_HEADERS.items():
                     self.send_header(name, value)
@@ -114,6 +115,9 @@ class StartupPage:
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+                if acknowledge:
+                    self.wfile.flush()
+                    startup._failure_seen.set()
 
             def log_message(self, format, *args):
                 pass
@@ -247,6 +251,7 @@ class StartupPage:
                             self._reconnect_until = time.monotonic() + ROOM_RECONNECT_GRACE
                 return
             if kind == "http" and (path in (PAGE, STATUS) or hold and not self.ready()):
+                acknowledge = False
                 request = Request(scope, receive)
                 if not request.client or not self._valid(
                     request.client.host, request.headers.get("host"), request.headers.get("origin"),
@@ -257,11 +262,13 @@ class StartupPage:
                 else:
                     if path == STATUS:
                         await self._check_clients()
-                    status, content_type, body = self._response(
+                    status, content_type, body, acknowledge = self._response(
                         path, request.headers.get(TAB_HEADER), self._is_reservation(request.headers),
                     )
                     response = Response(body, status, PAGE_HEADERS | {"Content-Type": content_type})
                 await response(scope, receive, send)
+                if acknowledge:
+                    self._failure_seen.set()
                 return
             await app(scope, receive, send)
 

@@ -2,11 +2,18 @@ import asyncio
 import json
 import os
 import sys
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aichat.server.startup_page import CLIENT, RESERVE_HEADER, STATUS, StartupPage
+from aichat.server.startup_page import (
+    CLIENT,
+    RESERVE_HEADER,
+    STATUS,
+    TAB_HEADER,
+    StartupPage,
+)
 
 
 class StartupLiveness(unittest.IsolatedAsyncioTestCase):
@@ -43,6 +50,34 @@ class StartupLiveness(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.app(scope, None, response.put), 1)
         self.assertEqual(response.get_nowait()["status"], 200)
         return json.loads(response.get_nowait()["body"])
+
+    async def test_failed_send_does_not_acknowledge(self):
+        self.page.fail()
+        self.assertEqual((await self.status())["state"], "failed")
+        self.assertFalse(self.page._failure_seen.is_set())
+        self.address["headers"].append((TAB_HEADER.lower().encode(), self.key.encode()))
+        scope = dict(self.address, type="http", method="GET", path=STATUS, query_string=b"")
+
+        async def broken_send(message):
+            if message["type"] == "http.response.body":
+                raise BrokenPipeError
+
+        with self.assertRaises(BrokenPipeError):
+            await self.app(scope, None, broken_send)
+        self.assertFalse(self.page._failure_seen.is_set())
+        self.assertEqual((await self.status())["state"], "failed")
+        self.assertTrue(self.page._failure_seen.is_set())
+
+    def test_no_poll_shutdown_is_bounded(self):
+        page = StartupPage(0, None)
+        page.bind()
+        start = time.monotonic()
+        try:
+            page.fail()
+        finally:
+            page.close()
+        self.assertFalse(page._failure_seen.is_set())
+        self.assertLess(time.monotonic() - start, 6)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows launcher")
     async def test_closed_tab_reopens_before_disconnect_delivery(self):

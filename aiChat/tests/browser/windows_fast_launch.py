@@ -7,9 +7,12 @@ import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from http.client import HTTPException
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -420,6 +423,52 @@ def test_launch(browser, scratch):
         next_page.close()
 
 
+def test_paused_failure(browser):
+    sys.path.insert(0, str(PROJECT))
+    from aichat.server.startup_page import PAGE, RESERVE_HEADER, STATUS, StartupPage
+
+    paused, release = Event(), Event()
+    send_response = BaseHTTPRequestHandler.send_response
+
+    def pause(handler, *args):
+        if handler.path == STATUS:
+            paused.set()
+            release.wait(5)
+        send_response(handler, *args)
+
+    web, _, claim = free_ports(LaunchFixture.candidates)
+    with cleanup(claim.Close), browser.new_page() as page:
+        startup = StartupPage(web, PROJECT / "static/startup.html")
+        startup.bind()
+
+        def shutdown():
+            try:
+                startup.fail()
+            finally:
+                startup.close()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                reserve = Request(startup.origin + STATUS, headers={RESERVE_HEADER: "1"})
+                with HTTP.open(reserve, timeout=1) as response:
+                    key = json.load(response)["reservation"]
+                with patch.object(BaseHTTPRequestHandler, "send_response", pause):
+                    closing_server = pool.submit(shutdown)
+                    wait_for(lambda: startup.failure, "failure not published")
+                    page.goto(startup.origin + PAGE + "#" + key, wait_until="domcontentloaded")
+                    assert paused.wait(5), "startup tab did not poll"
+                    assert not startup._failure_seen.is_set(), "failure acknowledged before send_response"
+                    assert not closing_server.done()
+                    release.set()
+                    expect(page.get_by_role("alert")).to_contain_text("Couldn't start aiChat")
+                    closing_server.result(timeout=5)
+                    assert startup._failure_seen.is_set()
+            finally:
+                release.set()
+                if not startup.failure:
+                    startup.close()
+
+
 def test_failure(browser, scratch):
     fixture = LaunchFixture(scratch, "failure", fail=True)
     page = browser.new_page(reduced_motion="reduce")
@@ -734,6 +783,7 @@ if __name__ == "__main__":
             test_reopen_diagnostics()
             test_late_listener(scratch)
             test_launch(browser, scratch)
+            test_paused_failure(browser)
             test_failure(browser, scratch)
             test_quiet_and_foreign(scratch)
             if len(sys.argv) > 2:
