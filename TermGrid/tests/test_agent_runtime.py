@@ -36,6 +36,19 @@ class RuntimeTests(unittest.TestCase):
         while self.adapter.events:
             self.session.event(*self.adapter.events.popleft())
 
+    def test_chat_retry_precedes_state_checks_and_rejected_ids_remain_reusable(self):
+        packet = self.submit(action="chat", text=" ")
+        revision = self.session.revision
+        self.assertEqual(self.session.command(packet, worker=True), "invalid")
+        self.assertEqual(self.session.revision, revision)
+        packet["text"] = "first"
+        self.assertEqual(self.session.command(packet, worker=True), "queued")
+        self.session.state = "offline"
+        retry = dict(packet, revision=self.session.revision, text="changed")
+        self.assertEqual(self.session.command(retry, worker=True), "duplicate")
+        self.assertEqual(self.session.command(retry), "stale")
+        self.assertEqual(self.session.revision, revision + 1)
+
     def test_prompt_source_comes_from_the_delivery_path(self):
         for worker, spoof in ((False, "aichat"), (True, "terminal")):
             command = self.submit(text="Same prompt", source=spoof, worker=not worker)

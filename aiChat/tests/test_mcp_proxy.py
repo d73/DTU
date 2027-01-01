@@ -81,6 +81,24 @@ class ProxyTransportTests(unittest.TestCase):
         response = connection.getresponse()
         return response.status, response.getheaders(), response.read()
 
+    def test_batch_uses_current_identity_and_preserves_unmodified_bytes(self):
+        self.upstream.responses["POST"] = (202, [], b"")
+        self.proxy.agent_name = "renamed"
+        batch = [
+            {"method": "tools/call", "params": {"name": "chat_join"}},
+            {"method": "tools/call", "params": {"name": "chat_send", "arguments": {"sender": "old"}}},
+            {"method": "tools/call", "params": {"name": "chat_who"}},
+            None,
+        ]
+        self._request("POST", body=json.dumps(batch).encode())
+        batch[0]["params"]["arguments"] = {"name": "renamed"}
+        batch[1]["params"]["arguments"]["sender"] = "renamed"
+        self.assertEqual(json.loads(self.upstream.requests[-1][2]), batch)
+
+        raw = json.dumps(batch, indent=2).encode()
+        self._request("POST", body=raw)
+        self.assertEqual(self.upstream.requests[-1][2], raw)
+
     def test_initialize_response_has_one_case_insensitive_session_header(self):
         self.upstream.responses["POST"] = (
             200,

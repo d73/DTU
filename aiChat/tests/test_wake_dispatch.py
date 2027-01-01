@@ -148,3 +148,30 @@ def test_late_wake_after_shutdown_is_written_once_inline(tmp_path):
         asyncio.run(wakes.trigger("worker", message="late wake"))
     path, = (tmp_path / "worker_queue.d").glob("*.json")
     assert json.loads(path.read_text(encoding="utf-8"))["text"] == "late wake"
+
+
+def test_agent_continue_reply_only_bypasses_guard_for_same_channel_status():
+    store = Mock()
+    parent = {"type": "chat", "channel": "dtu", "text": "/status"}
+    store.get_by_id.return_value = parent
+    broadcast = AsyncMock()
+    dispatcher = MessageDispatcher(
+        get_loop=Mock(), get_store=lambda: store, get_router=Mock(),
+        get_registry=Mock(), get_agents=Mock(), get_agent_config=Mock(),
+        list_active_jobs=Mock(), allowed_wake_target=Mock(), broadcast=broadcast,
+        broadcast_clear=AsyncMock(), broadcast_status=AsyncMock(), record_activity=AsyncMock(),
+        store_session_draft=Mock(), logger=Mock(),
+    )
+    msg = dict(id=2, reply_to=1, sender="one", sender_kind="agent", channel="dtu", text="@two /continue")
+    asyncio.run(dispatcher.dispatch(msg))
+    broadcast.assert_awaited_once_with(msg)
+    store.delete.assert_not_called()
+    store.add.assert_not_called()
+
+    parent["channel"] = "other"
+    asyncio.run(dispatcher.dispatch(msg))
+    broadcast.assert_awaited_once()
+    store.delete.assert_called_once_with([2])
+    store.add.assert_called_once_with(
+        "system", "Loop guard: only humans can /continue. one tried to self-resume.", channel="dtu",
+    )
