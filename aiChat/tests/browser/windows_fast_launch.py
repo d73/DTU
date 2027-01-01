@@ -81,9 +81,11 @@ class LaunchFixture:
         if name == "success":
             script = self.root / "scripts/run.py"
             shutil.copy2(lease_probe.__file__, script.with_name("_fixture_lease.py"))
-            script.write_text(script.read_text("utf-8").replace(
-                "    cli()", "    import _fixture_lease\n    _fixture_lease.install()\n    cli()",
-            ), "utf-8")
+            lines = script.read_text("utf-8").splitlines(keepends=True)
+            entry = "    cli()\n"
+            assert lines.count(entry) == 1, "Expected exactly one cli() entry point in scripts/run.py"
+            lines.insert(lines.index(entry), "    import _fixture_lease\n    _fixture_lease.install()\n")
+            script.write_text("".join(lines), "utf-8")
         (self.root / "tools").mkdir()
         for filename in ("requirements.txt", "constraints.txt"):
             shutil.copy2(PROJECT / "tools" / filename, self.root / "tools")
