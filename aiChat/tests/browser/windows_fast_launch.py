@@ -248,6 +248,8 @@ def controller_result(process):
     code = process.poll()
     if code is None:
         return "running output=pending"
+    if not hasattr(process, "communicate"):
+        return f"exit={code} output=unavailable"
     try:
         output, _ = process.communicate(timeout=0.5)
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -312,18 +314,21 @@ def test_reopen_diagnostics():
         assert not predicate()
         raise AssertionError(description)
 
-    for code, expected, snapshot in (
-        (0, "exit=0 output=reused", "pid=42 state=ready tab=True reconnecting=False generation_match=True"),
-        (None, "running output=pending", "generation_match=True"),
-        (1, "exit=1 output=other", "status=unavailable"),
+    # InteractiveLaunch supports poll but has no subprocess output pipe.
+    interactive = Mock(spec=["poll"])
+    for controller, code, expected, snapshot in (
+        (interactive, 0, "exit=0 output=unavailable", "generation_match=True"),
+        (process, 0, "exit=0 output=reused", "pid=42 state=ready tab=True reconnecting=False generation_match=True"),
+        (process, None, "running output=pending", "generation_match=True"),
+        (process, 1, "exit=1 output=other", "status=unavailable"),
     ):
-        process.poll.return_value = code
+        controller.poll.return_value = code
         if code == 1:
             fixture.request_status.side_effect = AssertionError("private")
             process.communicate.return_value = ("private", None)
         with patch(__name__ + ".wait_for", missing):
             try:
-                wait_for_reopen(fixture, process, "private")
+                wait_for_reopen(fixture, controller, "private")
             except AssertionError as error:
                 assert str(error) == "closed tab was not reopened"
                 notes = " ".join(error.__notes__)
