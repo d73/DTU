@@ -24,7 +24,7 @@ def open_room(browser, url):
     ))
     watch_assets(page)
     page.goto(url)
-    page.wait_for_function("ws?.readyState === WebSocket.OPEN && _agentConfigReady")
+    page.wait_for_function("() => ws?.readyState === WebSocket.OPEN && _agentConfigReady")
     return page
 
 
@@ -38,7 +38,7 @@ def expect_order(page, selector, expected, key="agent"):
 
 def save_order(page, identities):
     page.evaluate("order => saveAppearanceSettings({agent_pill_order: order})", identities)
-    page.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
+    page.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
 
 
 def check_lists(browser, directory, screenshot, fallback_screenshot):
@@ -86,7 +86,7 @@ def check_lists(browser, directory, screenshot, fallback_screenshot):
 
         first.locator("#status-num-two").press("Alt+Shift+ArrowLeft")
         expect_order(second, "#agent-status .status-pill", ["upper", "num-two", "num-ten", "lower"])
-        first.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
+        first.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
         second.locator("#jobs-toggle").click()
         second.get_by_role("button", name=f'Job #{job["id"]}: Review agent lists', exact=True).click()
         expect(second.locator("#jobs-conversation-view")).to_be_visible()

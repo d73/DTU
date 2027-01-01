@@ -63,7 +63,7 @@ def check_branding_and_preferences(page, url, screenshots):
     page.locator("#settings-toggle").click()
     expect(page.locator("#setting-channel-sidebar, #channel-tabs")).to_have_count(0)
     expect(page.locator('#channel-sidebar-list [data-channel="work"]')).to_be_visible()
-    page.wait_for_function("localStorage.getItem('aichat-channel') === 'work'")
+    page.wait_for_function("() => localStorage.getItem('aichat-channel') === 'work'")
     expect(page.locator("#channel-bar")).to_be_hidden()
     page.evaluate("localStorage.setItem('aichat-channel-sidebar-mode', 'top')")
     page.reload()
@@ -123,7 +123,7 @@ def check_channels(page, url, mode, screenshots=None):
     page.route("**/api/sessions/active-all", lambda route: route.fulfill(json=[]))
     page.goto(url)
     try:
-        page.wait_for_function("soundEnabled", timeout=8_000)
+        page.wait_for_function("() => soundEnabled", timeout=8_000)
     except TimeoutError as error:
         raise AssertionError(f"Chat failed to initialize: {errors}") from error
     container = page.locator("#channel-sidebar-list")

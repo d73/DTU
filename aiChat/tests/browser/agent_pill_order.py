@@ -693,7 +693,6 @@ def check_browser(page, directory, screenshot):
         agents = {name: register(url, name, name.capitalize()) for name in reversed(names)}
         check_usage_refresh(page, url)
         check_order(page, names)
-        poll = lambda condition: page.wait_for_function(condition)
 
         page.locator("#recipient-trigger").click()
         page.locator("#mention-all-toggle").click()
@@ -716,7 +715,7 @@ def check_browser(page, directory, screenshot):
         check_order(page, names)
         expect(top_echo).to_be_focused()
         expect(page.locator("#agent-pill-order-status")).to_contain_text("position 5 of 5")
-        poll("!pendingAppearanceSettings.has('agent_pill_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
 
         drag_before(page, "echo", "bravo", cancel=True)
         check_order(page, names)
@@ -746,7 +745,7 @@ def check_browser(page, directory, screenshot):
         page.wait_for_function("id => window.orderReply === id", arg=json.loads(first)["typography_request_id"])
         check_order(page, ["alpha", "bravo", "echo", "charlie", "delta"])
         sockets[-1][0].send(last)
-        poll("!pendingAppearanceSettings.has('agent_pill_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
         delay_ack = False
 
         for agent in agents.values():
@@ -775,7 +774,7 @@ def check_browser(page, directory, screenshot):
         current_client.close(code=1011)
         current_upstream.close(code=1011)
         discard_save = False
-        poll("ws.readyState === WebSocket.OPEN && !pendingAppearanceSettings.has('agent_pill_order')")
+        page.wait_for_function("() => ws.readyState === WebSocket.OPEN && !pendingAppearanceSettings.has('agent_pill_order')")
         check_order(page, order)
         # A lost send would leave the old order on disk and after reload.
         assert json.loads(settings_path.read_text("utf-8"))["agent_pill_order"] == [
@@ -789,14 +788,14 @@ def check_browser(page, directory, screenshot):
         assert row.evaluate("el => el.scrollWidth > el.clientWidth")
         row.hover()
         page.mouse.wheel(200, 0)
-        poll("document.getElementById('agent-status').scrollLeft > 0")
+        page.wait_for_function("() => document.getElementById('agent-status').scrollLeft > 0")
         row.evaluate("el => { el.scrollLeft = 0; }")
         start = pill("alpha").bounding_box()
         bounds = row.bounding_box()
         page.mouse.move(start["x"] + start["width"] / 2, start["y"] + start["height"] / 2)
         page.mouse.down()
         page.mouse.move(bounds["x"] + bounds["width"] - 3, start["y"] + start["height"] / 2, steps=8)
-        poll("""() => {
+        page.wait_for_function("""() => {
             const row = document.getElementById('agent-status');
             return row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
         }""")
@@ -806,7 +805,7 @@ def check_browser(page, directory, screenshot):
         page.locator("#status-alpha").press("Alt+Shift+ArrowLeft")
         order = ["bravo", "zulu", "delta", "charlie", "alpha", "new"]
         check_order(page, order)
-        poll("!pendingAppearanceSettings.has('agent_pill_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
         assert json.loads(settings_path.read_text("utf-8"))["agent_pill_order"] == [
             agents[name]["identity_id"] for name in order
         ]
@@ -861,7 +860,7 @@ def check_fresh_registrations(page, directory, screenshot):
         focused.press("Alt+Shift+ArrowRight")
         new_order = ["alpha", "charlie", "delta", "bravo"]
         check_order(page, new_order)
-        page.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
         page.goto("about:blank")
 
     # The order ACK does not exclude other settings writes. Read after the server exits.

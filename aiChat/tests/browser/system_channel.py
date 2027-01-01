@@ -196,7 +196,7 @@ def verify(page, url, marked):
     expect(editor).to_be_visible()
     editor.fill("@all Ordinary channel still sends")
     editor.press("Enter")
-    page.wait_for_function("document.getElementById('input').value === ''")
+    page.wait_for_function("() => document.getElementById('input').value === ''")
     assert any(frame["type"] == "message" and frame["channel"] == "ops" for frame in frames)
     assert not any(frame["type"] == "message" and frame["channel"] == "system" for frame in frames)
     verify_sidebar_lock(page, sidebar)

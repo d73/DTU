@@ -65,7 +65,7 @@ def check_quota(page, url, screenshots):
     page.route("**/api/settings/quota-handoff", update_setting)
     page.add_init_script("window.__SESSION_TOKEN__ = 'fixture';")
     page.goto(url)
-    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN")
+    page.wait_for_function("() => window.ws?.readyState === WebSocket.OPEN")
     page.evaluate("""settings => {
         applySettings(settings);
         applyAgentConfig({a1: {label: 'a1', color: '#60a5fa', state: 'active'}});

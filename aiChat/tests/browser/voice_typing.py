@@ -64,7 +64,7 @@ def manual_edit(page):
     page.locator('#input').fill('Edited')
     speech(page, 'first and more', index=0)
     expect(page.locator('#input')).to_have_value('Edited')
-    page.wait_for_function('speech.runs.length === 2')
+    page.wait_for_function('() => speech.runs.length === 2')
     speech(page, 'fresh words')
     expect(page.locator('#input')).to_have_value('Edited fresh words')
 
@@ -124,7 +124,7 @@ def send_while_listening(page):
     page.locator('#send').click()
     speech(page, 'spoken and late', index=0)
     expect(page.locator('#input')).to_have_value('')
-    page.wait_for_function('speech.runs.length === 2')
+    page.wait_for_function('() => speech.runs.length === 2')
     speech(page, 'next message')
     expect(page.locator('#input')).to_have_value('next message')
     expect(page.locator('.msg-text').filter(has_text=marker.removeprefix('@all ') + ' spoken')).to_have_count(1)
@@ -168,7 +168,7 @@ def rapid_typing(page):
     speech(page, 'old words')
     page.locator('#input').fill('')
     page.locator('#input').press_sequentially('Edited quickly', delay=20)
-    page.wait_for_function('speech.runs.length === 2')
+    page.wait_for_function('() => speech.runs.length === 2')
     speech(page, 'new words')
     expect(page.locator('#input')).to_have_value('Edited quickly new words')
     assert page.evaluate('speech.runs.length') == 2

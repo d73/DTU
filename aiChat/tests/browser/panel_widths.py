@@ -33,7 +33,7 @@ def open_room(page, url, errors):
     page.on("pageerror", lambda error: errors.append(str(error)))
     mock_markdown(page)
     page.goto(url)
-    page.wait_for_function("historyReceived")
+    page.wait_for_function("() => historyReceived")
 
 
 def drag(page, grip, delta, *, return_to_start=False):
@@ -79,7 +79,7 @@ def check_widths(chromium, directory, screenshot):
                     left = other.get_by_role("separator", name="Resize Channels")
                     left.press("ArrowRight")
                     assert_width(other, "#channel-sidebar", 286)
-                    other.wait_for_function("!pendingAppearanceSettings.has('channel_sidebar_width')")
+                    other.wait_for_function("() => !pendingAppearanceSettings.has('channel_sidebar_width')")
                     assert_width(page, "#channel-sidebar", 270)
                     left.press("ArrowLeft")
                     assert_width(other, "#channel-sidebar", 270)
@@ -127,7 +127,7 @@ def check_widths(chromium, directory, screenshot):
 
 def check_after_restart(page, url, screenshot):
     page.goto(url)
-    page.wait_for_function("historyReceived")
+    page.wait_for_function("() => historyReceived")
     assert_width(page, "#channel-sidebar", 270)
     assert_width(page, "#jobs-panel", 496)
     assert_width(page, "#settings-bar", 496)
@@ -183,9 +183,9 @@ def check_after_restart(page, url, screenshot):
         page.locator("#jobs-toggle").click()
     page.get_by_role("separator", name="Resize Jobs").press("ArrowLeft")
     assert_width(page, "#jobs-panel", 416)
-    page.wait_for_function("!pendingAppearanceSettings.has('channel_sidebar_width')")
+    page.wait_for_function("() => !pendingAppearanceSettings.has('channel_sidebar_width')")
     page.reload()
-    page.wait_for_function("historyReceived")
+    page.wait_for_function("() => historyReceived")
     assert_width(page, "#channel-sidebar", 250)
     assert_width(page, "#jobs-panel", 400)
 

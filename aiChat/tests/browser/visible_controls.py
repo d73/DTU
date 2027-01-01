@@ -69,7 +69,7 @@ def check(browser, directory, screenshots):
         assert saved_panel(first) == "jobs"
         first.evaluate("key => localStorage.setItem(key, 'jobs')", KEY)
         first.reload()
-        first.wait_for_function("historyReceived")
+        first.wait_for_function("() => historyReceived")
         expect(first.locator("#jobs-toggle")).to_be_hidden()
         expect(first.locator("#jobs-panel")).to_have_js_property("inert", True)
         first.goto(f"{url}/?job={job_id}")
@@ -111,7 +111,7 @@ def check(browser, directory, screenshots):
         expect(second.locator("#channel-sidebar-add")).to_be_hidden()
         expect(second.locator("#channel-sidebar")).to_be_visible()
         second.reload()
-        second.wait_for_function("historyReceived")
+        second.wait_for_function("() => historyReceived")
         expect(second.locator("#channel-sidebar-add")).to_have_attribute("data-hidden-control", "")
         options = open_visibility(second)
 
@@ -119,7 +119,7 @@ def check(browser, directory, screenshots):
             options.locator(f'input[value="{control}"]').uncheck()
         expect(first.locator("#settings-toggle")).to_be_visible()
         expect(second.locator("#settings-toggle")).to_be_visible()
-        second.wait_for_function("!pendingAppearanceSettings.has('hidden_controls')")
+        second.wait_for_function("() => !pendingAppearanceSettings.has('hidden_controls')")
         assert set(read_hidden(first)) == set(ALL)
         expect(second.get_by_role("textbox", name="Message", exact=True)).to_be_visible()
         expect(second.get_by_role("button", name="Send", exact=True)).to_be_visible()
@@ -133,7 +133,7 @@ def check(browser, directory, screenshots):
 
     with server(directory, ports) as url:
         second.goto(url)
-        second.wait_for_function("historyReceived")
+        second.wait_for_function("() => historyReceived")
         expect(second.locator("#settings-toggle")).to_be_visible()
         assert set(read_hidden(second)) == set(ALL)
         open_visibility(second)
@@ -141,7 +141,7 @@ def check(browser, directory, screenshots):
         second.locator("#visible-controls-show-all").click()
         expect(second.locator("#header-toolbar > [data-hidden-control]")).to_have_count(0)
         wait_for_order(second, saved_order)
-        second.wait_for_function("!pendingAppearanceSettings.has('hidden_controls')")
+        second.wait_for_function("() => !pendingAppearanceSettings.has('hidden_controls')")
         assert read_hidden(second) == []
         expect(second.locator("#channel-add-btn, #setting-channel-sidebar")).to_have_count(0)
         expect(second.locator("#channel-sidebar-add")).to_be_visible()

@@ -59,7 +59,7 @@ def check_open(page, url, mode, screenshots):
     mock_chat_routes(page, connect)
     page.route("**/api/channel-work-folders**", route_folders)
     page.goto(url)
-    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN")
+    page.wait_for_function("() => window.ws?.readyState === WebSocket.OPEN")
     sockets[0].send(json.dumps({"type": "settings", "data": settings}))
     sockets[0].send(json.dumps({"type": "history_complete", "has_more": {}}))
     container = "#channel-sidebar-list"
@@ -245,7 +245,7 @@ def check_popover(page, url, mode, screenshots):
     mock_chat_routes(page, connect)
     page.route("**/api/channel-work-folders**", folders)
     page.goto(url)
-    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN")
+    page.wait_for_function("() => window.ws?.readyState === WebSocket.OPEN")
     socket = sockets[0]
     socket.send(json.dumps({"type": "settings", "data": settings}))
     socket.send(json.dumps({"type": "history_complete", "has_more": {}}))

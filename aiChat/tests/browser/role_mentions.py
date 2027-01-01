@@ -133,7 +133,7 @@ def check_browser(page, directory, screenshot, picker_only=False):
         ordered_names = [name for name in reversed(agents) if name not in {"custom-lead", "custom-work"}]
         page.evaluate("order => saveAppearanceSettings({agent_pill_order: order})",
                       [agents[name]["identity_id"] for name in ordered_names])
-        page.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
         draft.fill("Review this")
         for group in (all_agents, leaders, workers):
             expect(group).to_have_attribute("aria-pressed", "false")

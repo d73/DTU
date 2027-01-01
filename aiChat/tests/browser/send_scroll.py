@@ -35,14 +35,14 @@ def check(page, url):
             ({id, type: 'chat', sender: 'fixture', text: 'Earlier message', channel: 'general'})) });
         handleServerEvent({ type: 'history_complete', has_more: {} });
     }""")
-    page.wait_for_function("!historyLoading")
-    page.wait_for_function("document.querySelectorAll('#messages .message').length >= 79")
+    page.wait_for_function("() => !historyLoading")
+    page.wait_for_function("() => document.querySelectorAll('#messages .message').length >= 79")
     timeline = page.locator("#timeline")
     # Let the initial history scroll and layout restoration finish.
     page.wait_for_timeout(1000)
     timeline.hover()
     page.mouse.wheel(0, -1200)
-    page.wait_for_function("!autoScroll && timeline.scrollHeight - timeline.scrollTop > timeline.clientHeight + 500")
+    page.wait_for_function("() => !autoScroll && timeline.scrollHeight - timeline.scrollTop > timeline.clientHeight + 500")
     page.evaluate("""() => handleServerEvent({ type: 'message', data: {
         id: 1080, type: 'chat', channel: 'general', sender: 'fixture', text: 'Incoming'
     }})""")

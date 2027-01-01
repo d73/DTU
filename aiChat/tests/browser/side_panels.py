@@ -192,14 +192,14 @@ def check_panels(page, url, screenshots):
     expect(alerts.get_by_label("Codex sound")).to_have_value("warm-bell")
 
     sockets[-1].send(json.dumps({"type": "history_complete", "has_more": {}}))
-    page.wait_for_function("soundEnabled")
+    page.wait_for_function("() => soundEnabled")
     attention_sound.select_option("default")
     expect(attention_sound).to_have_value("default")
-    page.wait_for_function("!_dirtyUiPrefs.size")
+    page.wait_for_function("() => !_dirtyUiPrefs.size")
     assert any(frame.get("data", {}).get("ui_prefs", {}).get("attention_sound") == "default"
                for frame in socket_frames)
     send("status", {"codex": {"available": True, "needs_input": True}})
-    page.wait_for_function("soundPreviews.length === 2")
+    page.wait_for_function("() => soundPreviews.length === 2")
     assert page.evaluate("soundPreviews") == ["/static/sounds/gentle-pop.mp3"] * 2
 
     send("settings", {"ui_prefs": {"sounds": {"default": "none", "codex": "warm-bell"},
@@ -216,7 +216,7 @@ def check_panels(page, url, screenshots):
     send("status", {"codex": {"available": True, "needs_input": False}})
     expect(pill).not_to_have_class(re.compile(r"\bneeds-input\b"))
     send("status", {"codex": {"available": True, "needs_input": True}})
-    page.wait_for_function("soundPreviews.length === 3")
+    page.wait_for_function("() => soundPreviews.length === 3")
     assert page.evaluate("soundPreviews.at(-1)") == "/static/sounds/warm-bell.mp3"
     profile.locator("summary").click()
     expect(settings.get_by_role("button", name="Reset color")).to_be_visible()
@@ -292,7 +292,7 @@ def check_panels(page, url, screenshots):
     attempted = next(frame for frame in reversed(socket_frames) if frame.get("data") == {"font": "avenir"})
     page.evaluate("window.typographyTestSocket = ws")
     sockets[-1].close()
-    page.wait_for_function("ws !== window.typographyTestSocket && ws.readyState === WebSocket.OPEN")
+    page.wait_for_function("() => ws !== window.typographyTestSocket && ws.readyState === WebSocket.OPEN")
     resent = next(frame for frame in reversed(socket_frames) if frame.get("data") == {"font": "avenir"})
     assert attempted["typography_request_id"] != resent["typography_request_id"]
     sockets[-1].send(json.dumps({
@@ -458,7 +458,7 @@ def check_font_scale(page, url, screenshots):
             "typography_request_id": last["typography_request_id"],
         }))
         # Consume the font acknowledgement before its theme can race the next setting.
-        page.wait_for_function("!pendingAppearanceSettings.has('font_size')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('font_size')")
 
     page.set_viewport_size({"width": 360, "height": 740})
     expect(appearance).to_be_visible()
@@ -706,16 +706,16 @@ def check_themes(page, url, screenshots):
     assert saved["theme_mode"] == "auto" and saved["theme_palette"] == "amber"
 
     sockets[-1].close(code=1011)
-    page.wait_for_function("ws.readyState === WebSocket.CLOSED")
+    page.wait_for_function("() => ws.readyState === WebSocket.CLOSED")
     palette.get_by_role("radio", name="Sage").locator("..").click()
     expect(root).to_have_attribute("data-palette", "green")
     assert len(updates) == update_count
     with page.expect_console_message(predicate=lambda m: m.text == "WebSocket connected"):
-        page.wait_for_function("ws.readyState === WebSocket.OPEN")
+        page.wait_for_function("() => ws.readyState === WebSocket.OPEN")
     expect(root).to_have_attribute("data-palette", "green")
     assert updates[-1]["data"] == {"theme_palette": "green"}
     acknowledge(updates[-1])
-    page.wait_for_function("pendingAppearanceSettings.size === 0")
+    page.wait_for_function("() => pendingAppearanceSettings.size === 0")
 
     defer_settings = True
     page.reload()
@@ -724,7 +724,7 @@ def check_themes(page, url, screenshots):
     expect(body).to_have_css("background-color", "rgb(250, 250, 250)")
     expect(root).to_have_css("--palette-bg", "#f1f6f2")
     # The reloaded page must receive history from its own mocked socket first.
-    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN && historyReceived")
+    page.wait_for_function("() => window.ws?.readyState === WebSocket.OPEN && historyReceived")
     # Side-panel restoration waits for the server's control visibility settings.
     sockets[-1].send(json.dumps({"type": "settings", "data": {"hidden_controls": []}}))
     expect(page.locator("#settings-toggle")).to_have_attribute("aria-expanded", "true")

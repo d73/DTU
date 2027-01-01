@@ -33,7 +33,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
                 mock_markdown(tab)
                 tab.clock.install()
                 tab.goto(f"http://127.0.0.1:{self.old}/")
-                tab.wait_for_function("ws?.readyState === WebSocket.OPEN && historyReceived")
+                tab.wait_for_function("() => ws?.readyState === WebSocket.OPEN && historyReceived")
             panel, _ = open_port_settings(page)
             restart = panel.get_by_role("button", name="Restart", exact=True)
             banner = page.locator("#restart-unconfirmed")
@@ -79,7 +79,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
                 handle.Close()
             with page.expect_event("load", timeout=60000):
                 self.control("start")
-            page.wait_for_function("ws?.readyState === WebSocket.OPEN && historyReceived")
+            page.wait_for_function("() => ws?.readyState === WebSocket.OPEN && historyReceived")
             expect(banner).to_be_hidden()
             self.prove_running(self.old)
             browser.close()
@@ -90,7 +90,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             page = browser.new_page(viewport={"width": 360, "height": 800})
             mock_markdown(page)
             page.goto(f"http://127.0.0.1:{self.old}/")
-            page.wait_for_function("ws?.readyState === WebSocket.OPEN")
+            page.wait_for_function("() => ws?.readyState === WebSocket.OPEN")
             panel, _ = open_port_settings(page)
             restart = panel.get_by_role("button", name="Restart", exact=True)
             shutdown = panel.get_by_role("button", name="Shutdown", exact=True)
@@ -124,7 +124,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
                 restart.click()
             self.assertEqual(result.value.status, 202)
             page.wait_for_event("load", timeout=60000)
-            page.wait_for_function("ws?.readyState === WebSocket.OPEN")
+            page.wait_for_function("() => ws?.readyState === WebSocket.OPEN")
             expect(page.locator("#restart-unconfirmed")).to_be_hidden()
             self.assertNotEqual(previous, read_runtime(self.data_dir)["pid"])
             self.prove_running(self.old)
@@ -187,7 +187,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
                     page.route("**/api/settings", lambda route: route.continue_(
                         headers={**route.request.headers, "forwarded": "for=192.0.2.1"}))
                 page.goto(f"http://127.0.0.1:{self.old}/")
-                page.wait_for_function("ws?.readyState === WebSocket.OPEN && historyReceived")
+                page.wait_for_function("() => ws?.readyState === WebSocket.OPEN && historyReceived")
                 page.evaluate("window.earlyTab = true")
                 return page, *open_port_settings(page)
 
@@ -240,7 +240,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
                 # both tabs, so a competing goto can cancel the in-flight navigation.
                 if page.url != url:
                     page.goto(url)
-                page.wait_for_function("typeof ws !== 'undefined' && ws?.readyState === WebSocket.OPEN && historyReceived")
+                page.wait_for_function("() => typeof ws !== 'undefined' && ws?.readyState === WebSocket.OPEN && historyReceived")
                 panel, field = open_port_settings(page)
                 expect(field).to_be_editable()
                 expect(field).to_have_value(str(port))

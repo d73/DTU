@@ -116,7 +116,7 @@ def check_board(page, url, mode, width, screenshots, access_log, log_lock):
     page.route("**/api/**", api)
     page.goto(url)
     try:
-        page.wait_for_function("soundEnabled")
+        page.wait_for_function("() => soundEnabled")
     except TimeoutError as error:
         raise AssertionError(f"Chat initialization failed: {errors}") from error
     panel = page.locator("#jobs-panel")
@@ -258,7 +258,7 @@ def check_board(page, url, mode, width, screenshots, access_log, log_lock):
         assert cards.evaluate_all("els => els.map(el => el.dataset.id)") == ["14", "5"]
 
     page.locator("#inbox-toggle").click()
-    page.wait_for_function("!window.idleTick")
+    page.wait_for_function("() => !window.idleTick")
     assert not errors, errors
 
 

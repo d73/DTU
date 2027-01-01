@@ -172,7 +172,7 @@ def warm_loopback_renderer(browser):
         page = browser.new_page()
         try:
             page.goto(f"http://127.0.0.1:{server.server_port}/")
-            page.wait_for_function("performance.getEntriesByName('first-contentful-paint').length > 0")
+            page.wait_for_function("() => performance.getEntriesByName('first-contentful-paint').length > 0")
         finally:
             page.close()
             server.shutdown()

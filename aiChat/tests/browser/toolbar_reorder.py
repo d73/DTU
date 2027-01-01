@@ -81,7 +81,7 @@ def check_browser(page, directory, screenshot):
             heartbeat(url, agent)
         agent_order = [agent["identity_id"] for agent in agents]
         page.goto(url)
-        page.wait_for_function("ws?.readyState === WebSocket.OPEN")
+        page.wait_for_function("() => ws?.readyState === WebSocket.OPEN")
         wait_for_order(page, DEFAULT_ORDER)
         settings = page.evaluate("""async () => {
             const response = await fetch('/api/settings', {headers: {'X-Session-Token': window.SESSION_TOKEN}});
@@ -90,13 +90,13 @@ def check_browser(page, directory, screenshot):
         assert settings["toolbar_order"] == DEFAULT_ORDER
         assert page.evaluate("window.toolbarStartupOrders") == [DEFAULT_ORDER]
         page.evaluate("order => saveAppearanceSettings({ agent_pill_order: order })", agent_order)
-        page.wait_for_function("!pendingAppearanceSettings.has('agent_pill_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('agent_pill_order')")
 
         inbox = page.locator("#inbox-toggle")
         drag_before(page, "inbox-toggle", "jobs-toggle")
         moved = [DEFAULT_ORDER[0], "inbox-toggle", "jobs-toggle", *DEFAULT_ORDER[3:]]
         wait_for_order(page, moved)
-        page.wait_for_function("!pendingAppearanceSettings.has('toolbar_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('toolbar_order')")
         expect(inbox).to_have_attribute("aria-expanded", "true")
         inbox.click()
         panel = page.locator("#inbox-panel")
@@ -134,7 +134,7 @@ def check_browser(page, directory, screenshot):
         drag_before(page, "settings-toggle", "help-btn", cancel=True)
         wait_for_order(page, after_drag)
         expect(toolbar.get_by_role("button", name="Settings")).to_have_attribute("aria-expanded", "false")
-        page.wait_for_function("!pendingAppearanceSettings.has('toolbar_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('toolbar_order')")
 
         settings_button = toolbar.get_by_role("button", name="Settings")
         settings_button.press("Alt+Shift+ArrowLeft")
@@ -145,7 +145,7 @@ def check_browser(page, directory, screenshot):
         expect(settings_button).to_have_attribute("aria-controls", "settings-bar")
         expect(jobs.locator("#jobs-badge")).to_have_count(1)
         expect(page.locator("#header-toolbar-order-status")).to_have_text("Settings moved to position 1 of 8.")
-        page.wait_for_function("!pendingAppearanceSettings.has('toolbar_order')")
+        page.wait_for_function("() => !pendingAppearanceSettings.has('toolbar_order')")
 
         # Hold one outgoing update to exercise a stale snapshot and reconnect retry.
         page.evaluate("""() => {
@@ -161,7 +161,7 @@ def check_browser(page, directory, screenshot):
         }))""", expected)
         wait_for_order(page, after_drag)
         page.evaluate("window.reorderTestSocket = ws; ws.close()")
-        page.wait_for_function("""ws !== window.reorderTestSocket && ws.readyState === WebSocket.OPEN
+        page.wait_for_function("""() => ws !== window.reorderTestSocket && ws.readyState === WebSocket.OPEN
                                   && !pendingAppearanceSettings.has('toolbar_order')""")
         settings = json.loads(settings_path.read_text(encoding="utf-8"))
         assert settings["toolbar_order"] == after_drag

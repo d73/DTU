@@ -37,7 +37,7 @@ def check(browser, directory):
         expect(button(second)).to_have_accessible_name(label)
         second.evaluate("""ws.send(JSON.stringify({type: 'update_settings',
             data: {ui_prefs: {sidebar_mode: 'sidebar', channel_attention: 'flash'}}}))""")
-        first.wait_for_function("_serverUiPrefs.channel_attention === 'flash'")
+        first.wait_for_function("() => _serverUiPrefs.channel_attention === 'flash'")
         expect(button(first)).to_have_accessible_name(label)
         assert json.loads(path.read_text(encoding="utf8"))["ui_prefs"]["job_filters"] == ["archived", "attention"]
         # Keep changes made while the socket is down through the next settings frame.
@@ -52,7 +52,7 @@ def check(browser, directory):
             window.restoreFilterSocket();
             applyUiPrefs(_serverUiPrefs);
         }""")
-        second.wait_for_function("_serverUiPrefs.job_filters?.includes('open')")
+        second.wait_for_function("() => _serverUiPrefs.job_filters?.includes('open')")
         expect(button(second)).to_have_accessible_name("Filter Jobs: To Do, Closed, Needs You")
         first.evaluate("""document.querySelector('#jobs-view-filter input[value="open"]').click()""")
         expect(button(second)).to_have_accessible_name(label)
@@ -66,7 +66,7 @@ def check(browser, directory):
         expect(button(page)).to_have_accessible_name(label)
         button(page).click()
         page.locator('#jobs-view-filter input[value="all"]').check()
-        page.wait_for_function("_serverUiPrefs.job_filters?.length === 0")
+        page.wait_for_function("() => _serverUiPrefs.job_filters?.length === 0")
         page.reload()
         expect(button(page)).to_have_accessible_name("Filter Jobs: All")
         assert json.loads(path.read_text(encoding="utf8"))["ui_prefs"]["job_filters"] == []

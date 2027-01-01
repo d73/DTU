@@ -32,7 +32,7 @@ def verify(page, url, width, screenshots, before):
     ))
     page.route("**/api/sessions/active-all", lambda route: route.fulfill(json=[]))
     page.goto(url)
-    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN")
+    page.wait_for_function("() => window.ws?.readyState === WebSocket.OPEN")
     socket = sockets[0]
     send(socket, "settings", data={"channels": ["general", "system"], "username": "Derek"})
     agent = {"sender": "agy", "sender_kind": "agent"}
@@ -190,7 +190,7 @@ def verify(page, url, width, screenshots, before):
         }"""), (width, msg_id, timeline.bounding_box(), actions.bounding_box(), bubble.bounding_box())
 
     timeline.evaluate("pane => pane.scrollTo({top: 0, behavior: 'instant'})")
-    page.wait_for_function("!window.autoScroll")
+    page.wait_for_function("() => !window.autoScroll")
     send(socket, "message", data=message(55, "Unread below", **agent))
     anchor = page.locator("#scroll-anchor")
     expect(anchor).to_have_accessible_name("Jump to latest")

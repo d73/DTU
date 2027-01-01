@@ -97,10 +97,10 @@ def check(page, url):
         handleServerEvent({ type: 'history', messages });
         handleServerEvent({ type: 'history_complete', has_more: {} });
     }""", [main_message(i) for i in range(1000, 1056)])
-    page.wait_for_function("!historyLoading")
+    page.wait_for_function("() => !historyLoading")
     # Inbox restoration and opening Jobs each preserve scroll over multiple frames.
     # Let the first finish before the second captures the inline scroll behavior.
-    page.wait_for_function("document.getElementById('timeline').style.scrollBehavior === ''")
+    page.wait_for_function("() => document.getElementById('timeline').style.scrollBehavior === ''")
     page.locator("#jobs-toggle").click()
     page.evaluate("""() => {
         agentConfig = {c1: {label: 'Worker One'}, c2: {label: 'Worker Two'}};
@@ -184,7 +184,7 @@ def check(page, url):
 
     # The side-panel opener temporarily disables smooth scrolling while preserving the timeline position.
     page.evaluate("document.fonts.ready.then(() => true)")
-    page.wait_for_function("document.getElementById('timeline').style.scrollBehavior === ''")
+    page.wait_for_function("() => document.getElementById('timeline').style.scrollBehavior === ''")
     main_jump = page.locator("#scroll-anchor")
     late_history = [main_message(i) for i in range(1056, 1080)]
     for extra in (1, 0, -1):

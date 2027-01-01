@@ -96,7 +96,7 @@ def check_highlights(page, url, screenshots):
         document.hasFocus = () => false;
     })();""")
     page.goto(url)
-    page.wait_for_function("soundEnabled")
+    page.wait_for_function("() => soundEnabled")
     root = page.locator("html")
     before_title = page.title()
     settings_toggle = page.locator("#settings-toggle")
@@ -164,7 +164,7 @@ def check_highlights(page, url, screenshots):
     open_settings()
     expect_mode("off")
     page.reload()
-    page.wait_for_function("soundEnabled")
+    page.wait_for_function("() => soundEnabled")
     open_settings()
     expect_mode("off")
     open_job()
@@ -241,7 +241,7 @@ def check_highlights(page, url, screenshots):
     expect_direct_mention(job_bubble)
 
     page.reload()
-    page.wait_for_function("soundEnabled")
+    page.wait_for_function("() => soundEnabled")
     open_settings()
     expect_mode("highlight")
     expect_direct_mention(chat)
@@ -330,7 +330,7 @@ def check_room_preference(browser, directory, logs):
 
     with live_room(directory, logs) as url:
         second.goto(url)
-        second.wait_for_function("_serverUiPrefs.channel_attention === 'highlight'")
+        second.wait_for_function("() => _serverUiPrefs.channel_attention === 'highlight'")
         expect(second.locator("html")).to_have_attribute("data-mention-alerts", "off")
         assert second.evaluate("key => localStorage.getItem(key)", STORAGE_KEY) is None
         check_non_operator_writes(second, [
@@ -340,7 +340,7 @@ def check_room_preference(browser, directory, logs):
         assert json.loads(path.read_text(encoding="utf-8"))["ui_prefs"] == initial_prefs
 
         first.goto(url)
-        first.wait_for_function("_serverUiPrefs.mention_alerts === 'highlight'")
+        first.wait_for_function("() => _serverUiPrefs.mention_alerts === 'highlight'")
         expect_mode(first, "highlight")
         assert json.loads(path.read_text(encoding="utf-8"))["ui_prefs"] == {
             **initial_prefs, "mention_alerts": "highlight",
@@ -382,8 +382,8 @@ def check_room_preference(browser, directory, logs):
             }));
         })""")
         assert late_seed == "off"
-        first.wait_for_function("_serverUiPrefs.channel_attention === 'flash'")
-        second.wait_for_function("_serverUiPrefs.channel_attention === 'flash'")
+        first.wait_for_function("() => _serverUiPrefs.channel_attention === 'flash'")
+        second.wait_for_function("() => _serverUiPrefs.channel_attention === 'flash'")
         expect_mode(first, "off")
         expect_mode(second, "off")
         assert json.loads(path.read_text(encoding="utf-8"))["ui_prefs"] == {
@@ -398,7 +398,7 @@ def check_room_preference(browser, directory, logs):
         for page in (first, second):
             page.goto(url)
             expect_mode(page, "off")
-            page.wait_for_function("_serverUiPrefs.mention_alerts === 'off'")
+            page.wait_for_function("() => _serverUiPrefs.mention_alerts === 'off'")
     first.close()
     second.close()
     assert not errors, errors
@@ -418,7 +418,7 @@ def check_first_save_failure(browser, directory, logs):
     with live_room(directory, logs) as url:
         for page in (first, second):
             page.goto(url)
-            page.wait_for_function("_serverUiPrefs.channel_attention === 'highlight'")
+            page.wait_for_function("() => _serverUiPrefs.channel_attention === 'highlight'")
         first.locator("#settings-toggle").click()
         first.locator('[data-section="alerts"] summary').click()
         select = first.get_by_role("combobox", name="Mention alerts")
@@ -427,7 +427,7 @@ def check_first_save_failure(browser, directory, logs):
         path.mkdir()
         try:
             select.select_option("highlight")
-            first.wait_for_function("pendingMentionAlerts === undefined")
+            first.wait_for_function("() => pendingMentionAlerts === undefined")
             expect(select).to_have_value("off")
             expect(first.locator("html")).to_have_attribute("data-mention-alerts", "off")
             expect(second.locator("html")).to_have_attribute("data-mention-alerts", "off")

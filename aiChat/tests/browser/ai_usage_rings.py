@@ -75,7 +75,7 @@ def check(browser, url, width, theme, captures):
 
     page.route("**/api/ai-usage/refresh", check_route)
     page.goto(url)
-    page.wait_for_function("window.ws?.readyState === WebSocket.OPEN")
+    page.wait_for_function("() => window.ws?.readyState === WebSocket.OPEN")
     page.evaluate("""theme => {
         applySettings({title: 'Fixture room', subtitle: 'Fixture subtitle', username: 'Operator',
             channels: ['general', 'fixture'], theme_mode: theme});

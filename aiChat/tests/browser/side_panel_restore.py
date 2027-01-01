@@ -101,7 +101,7 @@ def check_links(page, url, job_id):
         page.goto(f"{url}/?job={job_id}")
     page.locator("#settings-toggle").click()
     pending.pop().continue_()
-    page.wait_for_function("activeJobId === null")
+    page.wait_for_function("() => activeJobId === null")
     assert_panel(page, "settings")
     assert saved_panel(page) == "settings"
     page.unroute(route_pattern)
@@ -207,7 +207,7 @@ def check_browser(browser, directory, screenshot):
 
     with server(directory, ports) as url:
         page.goto(url)
-        page.wait_for_function("historyReceived")
+        page.wait_for_function("() => historyReceived")
         assert_panel(page, None)
         assert saved_panel(page) == "inbox"
 

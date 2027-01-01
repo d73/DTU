@@ -96,7 +96,7 @@ def check(page, url):
     page.goto(url)
     side = page.locator("#channel-sidebar")
     expect(side).to_be_visible()
-    page.wait_for_function("window.Jobs && typeof jobDetailReady !== 'undefined' && typeof jobsBoardReady !== 'undefined'")
+    page.wait_for_function("() => window.Jobs && typeof jobDetailReady !== 'undefined' && typeof jobsBoardReady !== 'undefined'")
     page.evaluate("""async jobs => {
         await jobDetailReady;
         await jobsBoardReady;
@@ -112,7 +112,7 @@ def check(page, url):
     # Wait out Inbox restoration and queued message layout before recording
     # the channel offset. A smooth scroll can still be in flight on return.
     page.evaluate("document.fonts.ready.then(() => true)")
-    page.wait_for_function("document.getElementById('timeline').style.scrollBehavior === ''")
+    page.wait_for_function("() => document.getElementById('timeline').style.scrollBehavior === ''")
     before = 130
     page.locator("#timeline").evaluate("""(el, top) => {
         window.keepTimelinePosition();
@@ -237,7 +237,7 @@ def check(page, url):
     channel.fill("@claude abc")
     channel.press("Control+Alt+Enter")
     expect(channel).to_have_value("@claude ")
-    page.wait_for_function("!_dirtyUiPrefs.size")
+    page.wait_for_function("() => !_dirtyUiPrefs.size")
     saved = [frame["data"]["ui_prefs"] for frame in frames
              if frame.get("type") == "update_settings" and "ui_prefs" in frame["data"]]
     assert any(prefs.get("composer_shortcuts") == "Ctrl+Alt+Enter|Enter"

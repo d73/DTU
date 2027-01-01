@@ -81,7 +81,7 @@ class AwayTrace:
 def open_room(page, url):
     with page.expect_response(lambda response: response.url == f"{url}/api/settings" and response.ok):
         page.goto(url)
-    page.wait_for_function("ws?.readyState === WebSocket.OPEN")
+    page.wait_for_function("() => ws?.readyState === WebSocket.OPEN")
 
 
 def toolbar_fits(page, narrow):
@@ -246,7 +246,7 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
         # A second off-state click arrives immediately. Only its first ping is sent.
         activity.clear()
         first.locator("header").dblclick()
-        first.wait_for_function("true")
+        first.wait_for_function("() => true")
         assert sum(frame.get("type") == "operator_activity" for frame in activity) == 1
 
         settings = first.get_by_role("button", name="Settings", exact=True)
@@ -321,14 +321,14 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
         first.evaluate("revision => ws.send(JSON.stringify({type: 'operator_activity', revision}))", stale_revision)
         # Settings sent on the same socket form a round-trip barrier after the stale ping.
         first.evaluate("saveAppearanceSettings({idle_away_minutes: 1441})")
-        first.wait_for_function("!pendingAppearanceSettings.has('idle_away_minutes')")
+        first.wait_for_function("() => !pendingAppearanceSettings.has('idle_away_minutes')")
         expect(moon).to_have_attribute("aria-pressed", "true")
 
         activity.clear()
         first.evaluate("window.awayTestSocket = ws; ws.close()")
-        first.wait_for_function("ws !== window.awayTestSocket && ws.readyState === WebSocket.OPEN")
+        first.wait_for_function("() => ws !== window.awayTestSocket && ws.readyState === WebSocket.OPEN")
         first.evaluate("saveAppearanceSettings({idle_away_minutes: 1441})")
-        first.wait_for_function("!pendingAppearanceSettings.has('idle_away_minutes')")
+        first.wait_for_function("() => !pendingAppearanceSettings.has('idle_away_minutes')")
         expect(moon).to_have_attribute("aria-pressed", "true")
         assert not any(frame.get("type") == "operator_activity" for frame in activity)
         first.keyboard.press("a")
@@ -355,7 +355,7 @@ def check_away(browser, directory, screenshot, desktop_screenshot, idle_screensh
         assert saved["toolbar_order"] == wrapped_order
         first.evaluate("revision => ws.send(JSON.stringify({type: 'operator_activity', revision}))", stale_revision)
         first.evaluate("saveAppearanceSettings({idle_away_minutes: 1441})")
-        first.wait_for_function("!pendingAppearanceSettings.has('idle_away_minutes')")
+        first.wait_for_function("() => !pendingAppearanceSettings.has('idle_away_minutes')")
         expect(moon).to_have_attribute("aria-pressed", "true")
         touch = browser.new_page(viewport={"width": 360, "height": 760}, has_touch=True)
         touch.route("https://cdn.jsdelivr.net/**", lambda route: route.fulfill(
