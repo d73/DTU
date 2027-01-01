@@ -23,7 +23,15 @@ sys.path.insert(0, str(BROWSER))
 from agent_pill_order import free_ports, server
 
 
-def run(script, chromium):
+def launch(args, monitor, name, port, **options):
+    if monitor is None:
+        return subprocess.run(args, check=False, **options)
+    with subprocess.Popen(args, **options) as child, monitor.track(name, child.pid, port):
+        output, _ = child.communicate()
+        return subprocess.CompletedProcess(args, child.returncode, output)
+
+
+def run(script, chromium, monitor=None):
     name = script.stem
     with tempfile.TemporaryDirectory(prefix=f"{name}-") as folder, ExitStack() as stack:
         work = Path(folder)
@@ -43,17 +51,22 @@ def run(script, chromium):
             args.extend(["--runs", "1"])
         if name == "termgrid_inbox":
             args.append(ROOT / "TermGrid")
+        port = None
         if name == "voice_typing":
-            args.append(stack.enter_context(server(work, free_ports())))
+            # This server is a sibling of the script, not its descendant.
+            ports = free_ports()
+            args.append(stack.enter_context(server(work, ports)))
+            port = ports[0]
 
         env = os.environ.copy()
         env.update(TEMP=folder, TMP=folder, AICHAT_WEB_PORT_TEST_TEMP=folder)
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(CHAT), env.get("PYTHONPATH")]))
-        result = subprocess.run(
-            args, cwd=CHAT, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
-            check=False,
+        result = launch(
+            args, monitor, name, port, cwd=CHAT, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
         )
+        if monitor and name == "windows_direct_launch":
+            monitor.report_controller(work)
         if result.returncode:
             print(f"FAIL {name} ({result.returncode})\n{result.stdout}", flush=True)
             return False
@@ -128,10 +141,14 @@ def main():
     # Start the longer launcher fixtures early. Each test owns its process and scratch directory.
     scripts.sort(key=lambda path: not path.stem.startswith("windows_"))
     with ExitStack() as stack:
+        monitor = None
         if os.environ.get("GITHUB_ACTIONS") == "true":
+            from _support.tcp_churn import Monitor
+
+            monitor = stack.enter_context(Monitor().running())
             stack.enter_context(tcp_diagnostics())
         pool = stack.enter_context(ThreadPoolExecutor(max_workers=4))
-        passed = sum(pool.map(lambda script: run(script, chromium), scripts))
+        passed = sum(pool.map(lambda script: run(script, chromium, monitor), scripts))
     print(f"Chromium: {passed}/{len(scripts)} passed")
     return int(passed != len(scripts))
 

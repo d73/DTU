@@ -42,6 +42,32 @@ class ErrorRecorder:
 
 os.startfile = record
 sys.stderr = ErrorRecorder(sys.stderr)
+
+# In the isolated controller only, count HTTP connect attempts without logging URLs.
+if os.environ.get("GITHUB_ACTIONS") == "true":
+    import atexit
+
+    counts = [0, 0]
+
+    def observe(event, args):
+        if event != "http.client.connect":
+            return
+        frame = sys._getframe(1)
+        while frame:
+            if frame.f_code.co_name == "status" and frame.f_code.co_filename.endswith("windows_start.py"):
+                fresh = frame.f_back is not None and frame.f_back.f_code.co_name == "fresh_start"
+                counts[int(fresh)] += 1
+                return
+            frame = frame.f_back
+
+    def publish():
+        if sum(counts):
+            Path(os.environ["AICHAT_TEST_CONSOLE"]).with_suffix(".tcp").write_text(
+                f"{counts[0]} {counts[1]}", "ascii"
+            )
+
+    sys.addaudithook(observe)
+    atexit.register(publish)
 """
 
 
