@@ -1,9 +1,29 @@
 """Report only allowlisted facts from a failed interactive Windows start."""
 
 import re
+import time
+from contextlib import contextmanager
 
 from .navigation import excluded_ranges, measure
 from .ports import owners
+
+
+@contextmanager
+def tab_action(fixture, label):
+    fixture.last_tab_action = (label, time.monotonic())
+    try:
+        yield
+    finally:
+        fixture.last_tab_action = None
+
+
+def add_timing(error, process, action, exited):
+    started = getattr(process, "control_started", None)
+    if isinstance(started, (int, float)):
+        error.add_note(f"control start to observed controller exit: {(exited - started) * 1000:.1f} ms")
+    if action:
+        label, started = action
+        error.add_note(f"{label} to observed controller exit: {(exited - started) * 1000:.1f} ms")
 
 
 def stderr_offset(root):

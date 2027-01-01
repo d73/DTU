@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -126,3 +127,23 @@ with patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdo
             self.assertRegex(output, r"fixture line=\d+ function=nested type=OSError")
             self.assertNotRegex(output, r"private|127\.0\.0\.1|https:|[/\\]")
             self.assertEqual(result.stderr.strip(), "The local aiChat server could not be started.")
+
+    def test_completed_hold_does_not_time_later_warm_failure(self):
+        from browser._support import launch_failure as probe
+
+        fixture = SimpleNamespace()
+        held = AssertionError()
+        with (
+            patch.object(probe.time, "monotonic", return_value=1.0),
+            self.assertRaises(AssertionError),
+            probe.tab_action(fixture, "busy hold"),
+        ):
+            probe.add_timing(held, SimpleNamespace(control_started=1.125), fixture.last_tab_action, 1.25)
+            raise held
+        self.assertEqual(held.__notes__, [
+            "control start to observed controller exit: 125.0 ms",
+            "busy hold to observed controller exit: 250.0 ms",
+        ])
+        warm = AssertionError()
+        probe.add_timing(warm, SimpleNamespace(control_started=20.0), fixture.last_tab_action, 20.5)
+        self.assertEqual(warm.__notes__, ["control start to observed controller exit: 500.0 ms"])

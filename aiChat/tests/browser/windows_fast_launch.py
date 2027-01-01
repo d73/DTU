@@ -125,8 +125,11 @@ class LaunchFixture:
             self.ports_fixed = True
 
     def control(self, action="start", *, quiet=False):
+        started = time.monotonic()
         self.fix_ports()
-        return self._control(action, quiet=quiet)
+        process = self._control(action, quiet=quiet)
+        process.control_started = started
+        return process
 
     def _control(self, action, *, quiet):
         args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
@@ -164,9 +167,7 @@ class LaunchFixture:
                     self.root, self.web, self.mcp, code, output,
                     getattr(process, "startup_stderr_offset", None),
                 ))
-                if self.last_tab_action:
-                    action, started = self.last_tab_action
-                    error.add_note(f"{action} to observed controller exit: {(exited - started) * 1000:.1f} ms")
+            launch_failure.add_timing(error, process, self.last_tab_action, exited)
             raise
         return output
 
@@ -416,9 +417,9 @@ def check_tab_worker(page, fixture):
     failures = []
 
     def hold_renderer(route):
-        fixture.last_tab_action = ("busy hold", time.monotonic())
         try:
-            fixture.finish(fixture.control())
+            with launch_failure.tab_action(fixture, "busy hold"):
+                fixture.finish(fixture.control())
         except (AssertionError, OSError, subprocess.SubprocessError) as error:
             # Playwright can otherwise rethrow at the next navigation without the diagnostic notes.
             failures.append(error)
@@ -442,11 +443,11 @@ def check_tab_worker(page, fixture):
     page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
     deadline = time.monotonic() + STARTUP_TIMEOUT
     wait_for(lambda: fixture.request_status(deadline)["reconnecting"], "hidden tab kept its lease")
-    with page.expect_worker(lambda worker: "/static/startup-client.js" in worker.url):
-        fixture.last_tab_action = ("persisted pageshow", time.monotonic())
-        page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
-    assert fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)["tab"]
-    assert worker_count() == 1, "expected one restored launcher worker"
+    with launch_failure.tab_action(fixture, "persisted pageshow"):
+        with page.expect_worker(lambda worker: "/static/startup-client.js" in worker.url):
+            page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+        assert fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)["tab"]
+        assert worker_count() == 1, "expected one restored launcher worker"
 
 
 def check_worker_fallback(page, fixture):
@@ -556,14 +557,14 @@ def check_blocked_fallback(page, fixture):
     failures = []
 
     def hold_renderer(route):
-        fixture.last_tab_action = ("blocked fallback hold", time.monotonic())
         try:
-            status = fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)
-            # Snapshot this probe before the controller issues more status reads
-            # and the renderer releases its queued pongs.
-            trace = (fixture.root / "scripts/lease.txt").read_text("ascii")
-            observed.append((status["tab"], trace.split(" | ")[-1]))
-            fixture.finish(fixture.control())
+            with launch_failure.tab_action(fixture, "blocked fallback hold"):
+                status = fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)
+                # Snapshot this probe before the controller issues more status reads
+                # and the renderer releases its queued pongs.
+                trace = (fixture.root / "scripts/lease.txt").read_text("ascii")
+                observed.append((status["tab"], trace.split(" | ")[-1]))
+                fixture.finish(fixture.control())
         except (AssertionError, OSError, subprocess.SubprocessError) as error:
             # Surface controller failures here, before Playwright defers them to browser.close.
             failures.append(error)
@@ -628,7 +629,6 @@ def test_launch(browser, scratch):
         assert len(fixture.activation_urls()) == 1, fixture.activation_urls()
         assert fixture.activation_urls()[0].startswith(fixture.origin + "/startup#")
         assert fixture.listener_pid() == pid
-        fixture.last_tab_action = None
         trace = ReopenTrace(fixture.activations)
         page.once("close", trace.on_close)
         page.close()
