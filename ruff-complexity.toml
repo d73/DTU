@@ -1,0 +1,8 @@
+# Separate from normal lint so every component uses the same complexity policy.
+target-version = "py313"
+
+[lint]
+select = ["C901"]
+
+[lint.mccabe]
+max-complexity = 15
