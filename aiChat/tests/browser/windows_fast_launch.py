@@ -17,7 +17,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from _support import usage
+from _support import lease_probe, usage
 from _support.ports import (
     CANDIDATES,
     available,
@@ -78,6 +78,12 @@ class LaunchFixture:
             shutil.copytree(PROJECT / folder, self.root / folder, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(PROJECT / "scripts", self.root / "scripts")
         usage.prepare_launcher(self.root)
+        if name == "success":
+            script = self.root / "scripts/run.py"
+            shutil.copy2(lease_probe.__file__, script.with_name("_fixture_lease.py"))
+            script.write_text(script.read_text("utf-8").replace(
+                "    cli()", "    import _fixture_lease\n    _fixture_lease.install()\n    cli()",
+            ), "utf-8")
         (self.root / "tools").mkdir()
         for filename in ("requirements.txt", "constraints.txt"):
             shutil.copy2(PROJECT / "tools" / filename, self.root / "tools")
@@ -362,11 +368,63 @@ def check_tab_worker(page, fixture):
 def check_worker_fallback(page, fixture):
     fixture.phase = "worker unavailable"
     page.context.route("**/static/startup-client.js*", lambda route: route.fulfill(status=404), times=1)
-    with page.expect_websocket(lambda socket: "/startup/client" in socket.url):
-        page.reload(wait_until="domcontentloaded")
-    assert fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)["tab"]
-    fixture.finish(fixture.control())
-    assert len(fixture.activation_urls()) == 2, "fallback tab was duplicated"
+    # Tag only the new main-thread socket. The departing worker cannot satisfy the gate.
+    page.add_init_script("""{
+        window.WebSocket = class extends WebSocket {
+            constructor(url, ...args) {
+                super(String(url).endsWith('/startup/client') ? url + '?fixture-fallback' : url, ...args);
+            }
+        };
+    }""")
+    ready = win32event.CreateEvent(None, True, False, lease_probe.event_name(fixture.web))
+    try:
+        with page.expect_websocket(lambda socket: "/startup/client?" in socket.url):
+            page.reload(wait_until="domcontentloaded")
+        deadline = time.monotonic() + STARTUP_TIMEOUT
+        assert win32event.WaitForSingleObject(ready, STARTUP_TIMEOUT * 1000) == win32event.WAIT_OBJECT_0, (
+            "No authenticated fallback pong"
+        )
+        assert fixture.wait_ready(deadline, reload=True)["tab"], "fallback lost its lease"
+        fixture.finish(fixture.control())
+        assert len(fixture.activation_urls()) == 2, "fallback tab was duplicated"
+        check_blocked_fallback(page, fixture)
+    except Exception as error:
+        try:
+            error.add_note((fixture.root / "scripts/lease.txt").read_text("ascii"))
+        except OSError:
+            error.add_note("Fallback trace unavailable")
+        raise
+    finally:
+        ready.Close()
+
+
+def check_blocked_fallback(page, fixture):
+    fixture.phase = "blocked fallback"
+    observed = []
+
+    def hold_renderer(route):
+        try:
+            status = fixture.wait_ready(time.monotonic() + STARTUP_TIMEOUT, reload=True)
+            # Snapshot this probe before the controller issues more status reads
+            # and the renderer releases its queued pongs.
+            trace = (fixture.root / "scripts/lease.txt").read_text("ascii")
+            observed.append((status["tab"], trace.split(" | ")[-1]))
+            fixture.finish(fixture.control())
+        finally:
+            route.fulfill(status=204)
+
+    # Without a worker, the renderer cannot answer the server probe during sync XHR.
+    page.route("**/hold-fallback", hold_renderer, times=1)
+    page.evaluate("""() => {
+        const request = new XMLHttpRequest();
+        request.open('GET', '/hold-fallback', false);
+        request.send();
+    }""")
+    assert len(observed) == 1
+    tab, probe = observed[0]
+    assert probe.endswith("probe clients=1 silent=1"), probe
+    assert not tab, "blocked fallback retained its lease"
+    assert len(fixture.activation_urls()) == 3, "blocked fallback did not trigger a new activation"
 
 
 def test_launch(browser, scratch):

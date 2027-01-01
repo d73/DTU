@@ -1,0 +1,82 @@
+"""Bounded, payload-free events from the disposable launcher's startup socket."""
+
+import time
+from collections import deque
+from pathlib import Path
+
+import win32event
+
+
+def event_name(port):
+    return f"Local\\aiChat-fallback-{port}"
+
+
+def install():
+    from aichat.server import startup_page
+
+    class LeaseProbe(startup_page.StartupPage):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.events = deque(maxlen=24)
+            self.sequence = 0
+
+        def mark(self, event):
+            self.events.append(f"{time.monotonic():.3f} {event}")
+            if event.endswith((" ping", " pong")):
+                return  # Keep file I/O outside the timed liveness exchange.
+            try:
+                Path(__file__).with_name("lease.txt").write_text(" | ".join(self.events), "ascii")
+            except OSError:
+                pass
+
+        def wrap(self, app, *, hold):
+            wrapped = super().wrap(app, hold=hold)
+
+            async def traced(scope, receive, send):
+                if scope["type"] != "websocket" or scope.get("path") != startup_page.CLIENT:
+                    return await wrapped(scope, receive, send)
+                self.sequence += 1
+                number = self.sequence
+                challenge = scope["query_string"] == b"fixture-fallback"
+                hello = False
+                self.mark(f"{number} handshake")
+
+                async def incoming():
+                    nonlocal hello, challenge
+                    # Only an authenticated socket reaches receive again after hello.
+                    if challenge and hello:
+                        challenge = False
+                        self.mark(f"{number} authenticated")
+                        self.mark(f"{number} fixture ping sent")
+                        await send({"type": "websocket.send", "text": "ping:fixture"})
+                    message = await receive()
+                    if message["type"] == "websocket.receive":
+                        self.mark(f"{number} {'pong' if hello else 'hello'}")
+                        if hello and message.get("text") == "pong:fixture":
+                            self.mark(f"{number} fixture pong received")
+                            event = win32event.OpenEvent(win32event.EVENT_MODIFY_STATE, False, event_name(self.port))
+                            try:
+                                win32event.SetEvent(event)
+                            finally:
+                                event.Close()
+                        hello = True
+                    return message
+
+                async def outgoing(message):
+                    event = {"websocket.accept": "open", "websocket.close": "rejected",
+                             "websocket.send": "ping"}[message["type"]]
+                    self.mark(f"{number} {event}")
+                    await send(message)
+
+                try:
+                    await wrapped(scope, incoming, outgoing)
+                finally:
+                    self.mark(f"{number} ended")
+
+            return traced
+
+        async def _probe_clients(self):
+            await super()._probe_clients()
+            self.mark(f"probe clients={len(self._clients)} silent={len(self._silent)}")
+
+    startup_page.StartupPage = LeaseProbe
