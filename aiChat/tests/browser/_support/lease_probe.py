@@ -22,7 +22,7 @@ def install():
 
         def mark(self, event):
             self.events.append(f"{time.monotonic():.3f} {event}")
-            if event.endswith((" ping", " pong")):
+            if event.endswith((" ping", " pong", " send returned")):
                 return  # Keep file I/O outside the timed liveness exchange.
             try:
                 Path(__file__).with_name("lease.txt").write_text(" | ".join(self.events), "ascii")
@@ -74,6 +74,8 @@ def install():
                              "websocket.send": "ping"}[message["type"]]
                     self.mark(f"{number} {event}")
                     await send(message)
+                    if event == "ping":
+                        self.mark(f"{number} send returned")
 
                 try:
                     await wrapped(scope, incoming, outgoing)
