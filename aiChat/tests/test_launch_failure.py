@@ -90,6 +90,40 @@ class LaunchFailureTests(unittest.TestCase):
                     self.assertIn("line=2 function=Test-Warm type=RuntimeException", report)
                     self.assertNotRegex(report, r"private|127\.0\.0\.1|https:|[/\\]")
 
+    def test_nested_controller_errors_report_only_types_and_socket_code(self):
+        from browser._support import launch_failure as probe
+
+        helper = Path(probe.__file__).with_name("record-activations.ps1")
+        script = r"""
+Add-Type -AssemblyName System.Net.Http
+$private = 'C:\private\test https://127.0.0.1/private'
+$socket = [Net.Sockets.SocketException]::new(10061)
+$http = [Net.Http.HttpRequestException]::new($private, $socket)
+$many = [AggregateException]::new($private, [Exception[]]@($http, [TimeoutException]::new($private)))
+foreach ($cause in @($http, $many)) {
+    try { throw [System.Management.Automation.MethodInvocationException]::new($private, $cause) } catch {}
+}
+exit 1
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "windows").mkdir()
+            (root / "windows/server_ctl.ps1").write_text(script, encoding="ascii")
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                 "-File", helper, root, "start", root / "activations.txt"],
+                creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, text=True, timeout=90, check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
+            with (patch.object(probe, "owners", return_value=[]),
+                  patch.object(probe, "excluded_ranges", return_value=[])):
+                report = probe.report(root, 20008, 20009, 1, result.stderr, 0)
+            chain = "HttpRequestException>SocketException(ConnectionRefused)"
+            self.assertIn(f"type=MethodInvocationException inner={chain}", report)
+            self.assertIn(f"inner=AggregateException>{chain},AggregateException>TimeoutException", report)
+            self.assertNotRegex(result.stderr + report, r"private|127\.0\.0\.1|https:|[/\\]")
+
     def test_direct_controller_exposes_caught_chain_without_messages(self):
         from browser._support import launch_failure as probe
 

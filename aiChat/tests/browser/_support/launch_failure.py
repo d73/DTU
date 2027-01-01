@@ -54,8 +54,12 @@ def stderr_summary(root, offset):
 def report(root, web, mcp, controller_exit, output, offset):
     marker = re.search(r"(?m)^fixture child=(not-spawned|running|-?[0-9]+)$", output)
     child = marker[1] if marker else "unknown"
+    name = r"[A-Za-z][A-Za-z0-9_]{0,63}"
+    cause = rf"(?:SocketException\([A-Za-z]{{1,64}}\)|{name})"
+    chain = rf"{cause}(?:>{cause}){{0,4}}"
     records = re.findall(
-        r"(?m)^fixture (line=[0-9]+ function=[A-Za-z][A-Za-z0-9_-]{0,63} type=[A-Za-z][A-Za-z0-9_]{0,63})$", output,
+        rf"(?m)^fixture (line=[0-9]+ function=[A-Za-z][A-Za-z0-9_-]{{0,63}} type={name}"
+        rf"(?: inner={chain}(?:,{chain}){{0,4}})?)$", output,
     )
     trace = " | ".join(records[:5]) or "unavailable"
     ports = (web, mcp)

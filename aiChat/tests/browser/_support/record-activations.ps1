@@ -9,6 +9,28 @@ function global:Start-Process {
         -WorkingDirectory $WorkingDirectory -WindowStyle $WindowStyle -PassThru:$PassThru
     $global:fixtureChild
 }
+function Add-FixtureCause($Exception, $Path, $Depth, $Chains) {
+    $causes = if ($Exception -is [AggregateException]) {
+        $Exception.InnerExceptions
+    } else {
+        $Exception.InnerException
+    }
+    if ($Depth -eq 5 -or -not $causes) {
+        if ($Path) { $Chains.Add($Path) }
+        return
+    }
+    foreach ($cause in $causes) {
+        if ($Chains.Count -ge 5) { break }
+        $name = $cause.GetType().Name
+        if ($name -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$') { $name = 'unknown' }
+        if ($cause -is [Net.Sockets.SocketException]) {
+            $code = [Enum]::GetName([Net.Sockets.SocketError], $cause.SocketErrorCode)
+            if ($code) { $name += "($code)" }
+        }
+        $next = if ($Path) { "$Path>$name" } else { $name }
+        Add-FixtureCause $cause $next ($Depth + 1) $Chains
+    }
+}
 $interactive = $Action -eq 'start' -and -not $Quiet
 $controller = Join-Path $Root 'windows\server_ctl.ps1'
 try {
@@ -35,7 +57,10 @@ try {
             }
             $type = $record.Exception.GetType().Name
             if ($type -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$') { $type = 'unknown' }
-            [Console]::Error.WriteLine("fixture line=$line function=$functionName type=$type")
+            $chains = [Collections.Generic.List[string]]::new()
+            Add-FixtureCause $record.Exception '' 0 $chains
+            $inner = if ($chains.Count) { " inner=" + ($chains -join ',') } else { '' }
+            [Console]::Error.WriteLine("fixture line=$line function=$functionName type=$type$inner")
         }
     }
 }
