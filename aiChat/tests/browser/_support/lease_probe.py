@@ -11,6 +11,16 @@ def event_name(port):
     return f"Local\\aiChat-fallback-{port}"
 
 
+def _record(events, event):
+    events.append(f"{time.monotonic():.3f} {event}")
+    if event.endswith((" ping", " pong", " send returned")):
+        return  # Keep file I/O outside the timed liveness exchange.
+    try:
+        Path(__file__).with_name("lease.txt").write_text(" | ".join(events), "ascii")
+    except OSError:
+        pass
+
+
 def install():
     from aichat.server import startup_page
 
@@ -21,13 +31,7 @@ def install():
             self.sequence = 0
 
         def mark(self, event):
-            self.events.append(f"{time.monotonic():.3f} {event}")
-            if event.endswith((" ping", " pong", " send returned")):
-                return  # Keep file I/O outside the timed liveness exchange.
-            try:
-                Path(__file__).with_name("lease.txt").write_text(" | ".join(self.events), "ascii")
-            except OSError:
-                pass
+            _record(self.events, event)
 
         def wrap(self, app, *, hold):
             wrapped = super().wrap(app, hold=hold)
