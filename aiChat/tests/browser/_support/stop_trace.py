@@ -29,6 +29,21 @@ def _alive(pid):
     return psutil.pid_exists(pid)
 
 
+def _children():
+    import psutil
+
+    names = Counter()
+    for child in psutil.Process().children(recursive=True):
+        try:
+            if child.is_running():
+                names[child.name()] += 1
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.AccessDenied:
+            names["unavailable"] += 1
+    return dict(names)
+
+
 def _lock_available(log):
     try:
         with (log.parent / "server-control.lock").open("rb"):
@@ -87,5 +102,5 @@ class StopTrace:
             f"sockets_during_wait={self.sockets - before} frames={dict(self.frames)} "
             f"old_pid_alive={alive} web_listen={web_listen} "
             f"mcp_listen={mcp_listen} "
-            f"lock_available={unlocked} settings_read_error={failed}"
+            f"lock_available={unlocked} settings_read_error={failed} children={measure(_children)}"
         )
