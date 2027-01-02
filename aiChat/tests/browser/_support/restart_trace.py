@@ -21,7 +21,7 @@ class RestartTrace:
     def _console(self, message):
         # socket.js logs this in the active chat socket's onopen handler.
         if message.text == "WebSocket connected":
-            self.opened_ms = message.timestamp
+            self.opened_ms = getattr(message, "timestamp", None)
 
     def prove_running(self, fixture):
         requested_ms = time.time_ns() / 1_000_000

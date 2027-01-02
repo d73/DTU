@@ -18,6 +18,13 @@ class RestartTraceTests(unittest.TestCase):
         self.tcp = self.enterContext(patch.object(trace.socket, "create_connection"))
         self.http = self.enterContext(patch.object(trace, "HTTPConnection")).return_value
 
+    def test_missing_console_timestamp_clears_previous_sample(self):
+        self.events["console"](Mock(text="WebSocket connected", timestamp=1200))
+        self.events["console"](Mock(spec=["text"], text="WebSocket connected"))
+        self.assertIsNone(self.trace.opened_ms)
+        self.events["console"](Mock(text="WebSocket connected", timestamp=None))
+        self.assertIsNone(self.trace.opened_ms)
+
     def test_only_503_probes_again(self):
         self.trace.prove_running(self.fixture)
         self.fixture.prove_running.assert_called_once_with(self.fixture.old)
