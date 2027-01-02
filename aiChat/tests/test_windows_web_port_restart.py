@@ -170,8 +170,9 @@ class WindowsWebPortRestartTests(unittest.TestCase):
         payload = self.request(port, "/api/settings", token=self.token(port))
         return json.loads(payload)["web_port"]
 
-    def prove_running(self, port):
-        self.assertTrue(json.loads(self.request(port, "/api/ready", host=f"127.0.0.1:{port}"))["ready"])
+    def prove_running(self, port, *, ready_request=None):
+        request = self.request if ready_request is None else ready_request
+        self.assertTrue(json.loads(request(port, "/api/ready", host=f"127.0.0.1:{port}"))["ready"])
         with socket.create_connection(("127.0.0.1", self.mcp), timeout=3):
             self.assertEqual(read_runtime(self.data_dir)["mcp_port"], self.mcp)
 

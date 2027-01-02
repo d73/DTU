@@ -4,8 +4,10 @@ import json
 import os
 import socket
 import sys
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
@@ -17,7 +19,7 @@ TESTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TESTS.parent), str(TESTS)]
 
 from aichat.common.web_ports import read_runtime
-from browser._support.restart_trace import RestartTrace
+from browser._support.restart_trace import RestartTrace, initial_ready_request
 from browser._support.stop_trace import StopTrace
 from test_windows_web_port_restart import WindowsWebPortRestartTests
 
@@ -94,6 +96,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             page = browser.new_page(viewport={"width": 360, "height": 800})
             mock_markdown(page)
             page.goto(f"http://127.0.0.1:{self.old}/")
+            loaded_ns = time.monotonic_ns()
             page.wait_for_function("() => ws?.readyState === WebSocket.OPEN")
             panel, _ = open_port_settings(page)
             restart = panel.get_by_role("button", name="Restart", exact=True)
@@ -121,7 +124,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             expect(panel.locator("#server-action-status")).to_have_text("Server busy.")
             expect(restart).to_be_enabled()
             expect(restart).to_be_focused()
-            self.prove_running(self.old)
+            self.prove_running(self.old, ready_request=partial(initial_ready_request, self, loaded_ns))
             trace = RestartTrace(page)
             previous = read_runtime(self.data_dir)["pid"]
             page.once("dialog", lambda dialog: dialog.accept())

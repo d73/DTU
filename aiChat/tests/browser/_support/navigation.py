@@ -74,7 +74,19 @@ def measure(probe):
         return "unavailable"
 
 
-def snapshot(label="ERR_NO_BUFFER_SPACE"):
+def snapshot(label="ERR_NO_BUFFER_SPACE", *, counts_only=False):
+    if counts_only:
+        def counts():
+            tcp = tcp_summary()
+            ipv4, ipv6 = tcp["IPv4"], tcp["IPv6"]
+            handles = handle_totals()
+            skipped = handles.pop("inaccessible_or_exited")
+            return (f"tcp4={sum(ipv4.values())} tcp6={sum(ipv6.values())} "
+                    f"time_wait={ipv4.get('TIME_WAIT', 0) + ipv6.get('TIME_WAIT', 0)} "
+                    f"browser_python_handles={sum(handles.values())} skipped={skipped}")
+
+        return measure(counts)
+
     return (f"{label} TCP {measure(tcp_summary)} handles {measure(handle_totals)} "
             f"IPv4 excluded {measure(excluded_ranges)} dynamic {measure(dynamic_range)}")
 
