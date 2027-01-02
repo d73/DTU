@@ -127,6 +127,7 @@ function New-StartupReservation([DateTime]$DeadlineUtc) {
 }
 
 function Get-StartupStatus([int]$Port, [switch]$Reserve, [string]$ReserveKey, $Budget) {
+    Add-Type -AssemblyName System.Net.Http
     $handler = [System.Net.Http.HttpClientHandler]::new()
     $handler.UseProxy = $false
     $handler.AllowAutoRedirect = $false

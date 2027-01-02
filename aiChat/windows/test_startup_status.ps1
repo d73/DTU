@@ -26,6 +26,7 @@ foreach ($statement in $controller.ScriptBlock.Ast.EndBlock.Statements) {
                 '$hardDeadline = [DateTime]::UtcNow.AddSeconds(10); if ($case.name -eq "expired") { $hardDeadline = $hardDeadline.AddSeconds(-11) }')
         }
         if ($statement.Name -eq 'Get-StartupStatus') {
+            $directStatus = $source
             $source = Add-StartupProbe $source '$now = [DateTime]::UtcNow' 'deadline'
             $source = Add-StartupProbe $source '$response = $client.SendAsync(' 'send'
         }
@@ -139,7 +140,14 @@ function Test-StatusCase($Name, $Expected, $Requests, $Reservations = 0, $Opens 
         $case.start = $case.clock.ElapsedMilliseconds
         $timer = [Diagnostics.Stopwatch]::StartNew()
         try {
-            if ($Name -eq 'keyless') {
+            if ($Name -eq 'standalone') {
+                $reader = [PowerShell]::Create()
+                try {
+                    $null = $reader.AddScript($directStatus).AddStatement().AddCommand('Get-StartupStatus').AddParameter('Port', $port)
+                    $result = $reader.Invoke().state
+                    if ($reader.HadErrors) { throw 'Standalone status failed' }
+                } finally { $reader.Dispose() }
+            } elseif ($Name -eq 'keyless') {
                 $result = (Get-StartupStatus $port -Reserve).reservation
             } else {
                 $result = Start-InteractiveServer @{ host = '127.0.0.1'; port = $port; mcp_port = 1 } 6>&1
@@ -184,6 +192,8 @@ function Test-StatusCase($Name, $Expected, $Requests, $Reservations = 0, $Opens 
 
 $reuse = 'Reusing aiChat on port {0}.'
 $notReady = 'The existing aiChat listener is not ready for interactive startup.'
+# Run before the interactive preload because runspaces share loaded assemblies.
+if (-not $TimingOnly) { Test-StatusCase standalone 'ready' 1 }
 Test-StatusCase slow $reuse 2
 if ($TimingOnly) { Test-StatusCase slow $reuse 2; return }
 Test-StatusCase delayed $reuse 2

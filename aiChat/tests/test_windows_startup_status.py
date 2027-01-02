@@ -16,5 +16,5 @@ class StartupStatusTests(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout)
-        for case in ("delayed", "expired", "silent", "lost", "reserveChanged", "old", "denied", "keyless"):
+        for case in ("standalone", "delayed", "expired", "silent", "lost", "reserveChanged", "old", "denied", "keyless"):
             self.assertIn(f"PASS {case} (", result.stdout, result.stdout)
