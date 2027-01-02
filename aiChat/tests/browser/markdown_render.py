@@ -99,7 +99,19 @@ def check_callers(page, url, screenshot_dir, label, baseline_marked=None):
     expect(chat.locator("pre code")).to_have_text(r"C:\Work\notes.txt & <label>")
     expect(chat.locator(".code-copy-btn")).to_have_count(1)
     screenshot("timeline", chat.locator(".chat-bubble"))
-    chat.locator(".file-link").click()
+    # Exercise a click that returns before the open-path request reaches its route.
+    page.evaluate("""() => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+            if (url === '/api/open-path') {
+                window.fetch = original;
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            }
+            return original(url, options);
+        };
+    }""")
+    with page.expect_response("**/api/open-path"):
+        chat.locator(".file-link").click()
     assert opened == [r"C:\Work\notes.txt"], opened
 
     proposal = page.locator("#message-11 .proposal-card")
