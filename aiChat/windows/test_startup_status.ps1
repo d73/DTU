@@ -1,13 +1,32 @@
 # Run with powershell -NoProfile -File windows\test_startup_status.ps1
 $ErrorActionPreference = 'Stop'
 
+# Mark the first call only, in the in-memory test copy. Fail loudly if a probe drifts.
+function Add-StartupProbe($Source, $Anchor, $Mark) {
+    if ($Source.IndexOf($Anchor) -lt 0 -or $Source.IndexOf($Anchor) -ne $Source.LastIndexOf($Anchor)) {
+        throw "Missing or ambiguous startup probe: $Mark"
+    }
+    $probe = 'if ($null -eq $case.' + $Mark + ') { $case.' + $Mark + ' = $case.clock.ElapsedMilliseconds }; '
+    $Source.Replace($Anchor, $probe + $Anchor)
+}
+
 # Load only function definitions. Never run the controller's lock or launch actions.
 $controller = Get-Command "$PSScriptRoot\server_ctl.ps1"
 foreach ($statement in $controller.ScriptBlock.Ast.EndBlock.Statements) {
     if ($statement -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $statement.Name -in @('Get-StartupStatus', 'Wait-StartupStatus', 'Open-VerifiedStartupTab',
             'Wait-StartupTab', 'Start-InteractiveServer')) {
-        . ([scriptblock]::Create($statement.Extent.Text))
+        $source = $statement.Extent.Text
+        if ($statement.Name -eq 'Get-StartupStatus') {
+            $source = Add-StartupProbe $source 'Add-Type -AssemblyName System.Net.Http' 'httpStart'
+            $source = Add-StartupProbe $source '$handler = [System.Net.Http.HttpClientHandler]::new()' 'httpLoaded'
+            $source = Add-StartupProbe $source '$response = $client.SendAsync(' 'send'
+        }
+        if ($statement.Name -eq 'Wait-StartupStatus') {
+            # The caller computes the deadline inline just before entering this function.
+            $source = Add-StartupProbe $source '$remaining = $DeadlineUtc' 'deadline'
+        }
+        . ([scriptblock]::Create($source))
     }
 }
 
@@ -21,6 +40,7 @@ function Get-CheckoutListener {
         if ($case.name -eq 'replaced') { return @{ ProcessId = 43; CreationDate = 1 } }
         if ($case.name -eq 'recycled') { return @{ ProcessId = 42; CreationDate = 2 } }
     }
+    if ($case.lookups -eq 1) { $case.lookup = $case.clock.ElapsedMilliseconds }
     @{ ProcessId = 42; CreationDate = 1 }
 }
 
@@ -28,8 +48,10 @@ function Get-CheckoutListener {
 $serve = {
     param($server, $case)
     $ErrorActionPreference = 'Stop'
+    $case.ready = $case.clock.ElapsedMilliseconds
     while ($true) {
         $client = $server.AcceptTcpClient()
+        if ($null -eq $case.accept) { $case.accept = $case.clock.ElapsedMilliseconds }
         try {
             $stream = $client.GetStream()
             $reader = [IO.StreamReader]::new($stream)
@@ -65,6 +87,15 @@ $serve = {
     }
 }
 
+function Format-StartupTiming($Case) {
+    # Relative to controller entry. A negative ready time means the worker was already waiting.
+    $fields = foreach ($mark in 'start','lookup','deadline','httpStart','httpLoaded','send','ready','accept','exit') {
+        $value = $Case[$mark]
+        if ($null -eq $value) { "$mark=unseen" } else { "$mark=$($value - $Case.start)" }
+    }
+    "startup_ms " + ($fields -join ' ')
+}
+
 function Test-StatusCase($Name, $Expected, $Requests, $Reservations = 0) {
     $case = [hashtable]::Synchronized(@{ name = $Name; requests = 0; reservations = 0; lookups = 0 })
     $server = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -73,12 +104,15 @@ function Test-StatusCase($Name, $Expected, $Requests, $Reservations = 0) {
         $server.Start()
         $port = $server.LocalEndpoint.Port
         $null = $worker.AddScript($serve.ToString()).AddArgument($server).AddArgument($case)
+        $case.clock = [Diagnostics.Stopwatch]::StartNew()
         $task = $worker.BeginInvoke()
+        $case.start = $case.clock.ElapsedMilliseconds
         $timer = [Diagnostics.Stopwatch]::StartNew()
         try {
             $result = Start-InteractiveServer @{ host = '127.0.0.1'; port = $port; mcp_port = 1 } 6>&1
         } catch { $result = $_.Exception.Message }
         $timer.Stop()
+        $case.exit = $case.clock.ElapsedMilliseconds
         if ($task.IsCompleted) { $worker.EndInvoke($task) }
         # More than one read may time out on a busy runner. Each retry must verify the owner.
         $validCount = if ($Name -eq 'slow') {
@@ -86,6 +120,7 @@ function Test-StatusCase($Name, $Expected, $Requests, $Reservations = 0) {
         } else { $case.requests -eq $Requests }
         if ("$result" -ne ($Expected -f $port) -or -not $validCount -or
             $case.reservations -ne $Reservations) {
+            if ($Name -eq 'slow') { Write-Host (Format-StartupTiming $case) }
             throw "$Name returned '$result' after $($case.requests) requests, $($case.lookups) lookups, $($case.reservations) reservations in $($timer.ElapsedMilliseconds) ms"
         }
         $limit = if ($Name -eq 'silent') { 3 } else { 4 }
