@@ -115,9 +115,18 @@ function Confirm-Ready([int]$Port) {
     }
 }
 
-function Get-StartupStatus([int]$Port, [switch]$Reserve,
-    [Threading.CancellationToken]$Cancellation = [Threading.CancellationToken]::None) {
-    Add-Type -AssemblyName System.Net.Http
+function New-StartupReservation([DateTime]$DeadlineUtc) {
+    $bytes = [byte[]]::new(24)
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    @{
+        ReserveKey = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+        Deadline = $DeadlineUtc
+        FirstSend = $true
+    }
+}
+
+function Get-StartupStatus([int]$Port, [switch]$Reserve, [string]$ReserveKey, $Budget) {
     $handler = [System.Net.Http.HttpClientHandler]::new()
     $handler.UseProxy = $false
     $handler.AllowAutoRedirect = $false
@@ -127,8 +136,22 @@ function Get-StartupStatus([int]$Port, [switch]$Reserve,
         $request = [System.Net.Http.HttpRequestMessage]::new(
             [System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:${Port}/startup/status")
         if ($Reserve) { $request.Headers.Add('X-AiChat-Startup-Reserve', '1') }
-        try { $response = $client.SendAsync($request, $Cancellation).GetAwaiter().GetResult() }
-        finally { $request.Dispose() }
+        try {
+            if ($Reserve -and $ReserveKey) { $request.Headers.Add('X-AiChat-Startup-Reserve-Key', $ReserveKey) }
+            $token = [Threading.CancellationToken]::None
+            if ($Budget) {
+                # Charge cold HTTP setup to the outer cap, not the first send's retry window.
+                $now = [DateTime]::UtcNow
+                if ($Budget.FirstSend) {
+                    $Budget.FirstSend = $false
+                    if ($now.AddSeconds(3) -lt $Budget.Deadline) { $Budget.Deadline = $now.AddSeconds(3) }
+                }
+                if ($now -ge $Budget.Deadline) { return }
+                $Budget.Cancel.CancelAfter($Budget.Deadline - $now)
+                $token = $Budget.Cancel.Token
+            }
+            $response = $client.SendAsync($request, $token).GetAwaiter().GetResult()
+        } finally { $request.Dispose() }
         try {
             if ([int]$response.StatusCode -ne 200) { return }
             $status = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
@@ -140,32 +163,28 @@ function Get-StartupStatus([int]$Port, [switch]$Reserve,
     } finally { $client.Dispose() }
 }
 
-function Wait-StartupStatus([int]$Port, $Listener, [DateTime]$DeadlineUtc) {
-    # The overall budget can expire during a 600 ms request. Never retry a reservation.
-    $remaining = $DeadlineUtc - [DateTime]::UtcNow
-    if ($remaining.TotalMilliseconds -le 0) { return }
-    $budget = [Threading.CancellationTokenSource]::new($remaining)
+function Wait-StartupStatus([int]$Port, $Listener, $Budget) {
+    $Budget.Cancel = [Threading.CancellationTokenSource]::new()
     try {
-        while ([DateTime]::UtcNow -lt $DeadlineUtc) {
-            $status = Get-StartupStatus $Port -Cancellation $budget.Token
-            if ($null -ne $status) { return $status }
-            if ([DateTime]::UtcNow -ge $DeadlineUtc) { return }
+        while ([DateTime]::UtcNow -lt $Budget.Deadline) {
             $current = Get-CheckoutListener $Port
             if (-not $current -or $current.ProcessId -ne $Listener.ProcessId -or
                 $current.CreationDate -ne $Listener.CreationDate) { return }
-            Start-Sleep -Milliseconds 100
+            $key = $Budget.ReserveKey
+            $status = Get-StartupStatus $Port -Reserve:([bool]$key) -ReserveKey $key -Budget $Budget
+            $remaining = ($Budget.Deadline - [DateTime]::UtcNow).TotalMilliseconds
+            if ($remaining -le 0) { return }
+            if ($null -ne $status) { return $status }
+            Start-Sleep -Milliseconds ([Math]::Min(100.0, $remaining))
         }
-    } finally { $budget.Dispose() }
+    } finally { $Budget.Cancel.Dispose() }
 }
 
-function Open-VerifiedStartupTab([int]$Port, $Snapshot, $Status) {
+function Open-VerifiedStartupTab([int]$Port, $Snapshot, $Status, $Reservation) {
     if (-not $Snapshot -or -not $Status -or $Status.pid -ne $Snapshot.ProcessId) { return $false }
     if ($Status.tab -eq $true) { return $true }
     # The checkout lock remains held from this reservation through the first browser acknowledgment.
-    $current = Get-CheckoutListener $Port
-    if (-not $current -or $current.ProcessId -ne $Snapshot.ProcessId -or
-        $current.CreationDate -ne $Snapshot.CreationDate) { return $false }
-    $lease = Get-StartupStatus $Port -Reserve
+    $lease = Wait-StartupStatus $Port $Snapshot $Reservation
     if (-not $lease -or $lease.pid -ne $Snapshot.ProcessId -or $lease.generation -cne $Status.generation) {
         return $false
     }
@@ -336,6 +355,9 @@ function Start-Server($Launch, [int]$Candidate = 0, $Predecessor = $null, [switc
     $browserStarted = $false
     $startupStatus = $null
     try {
+        # Fresh installs can spend longer than ten seconds creating the venv.
+        # Start the reservation cap only when a verified server is available.
+        $reservation = $null
         $deadline = (Get-Date).AddSeconds(30)
         while ((Get-Date) -lt $deadline) {
             if ($process.HasExited) {
@@ -353,7 +375,10 @@ function Start-Server($Launch, [int]$Candidate = 0, $Predecessor = $null, [switc
                     $status = Get-StartupStatus $port
                     if ($status -and $listener -and $status.pid -eq $listener.ProcessId) {
                         if (-not $browserStarted) {
-                            $browserStarted = Open-VerifiedStartupTab $port $listener $status
+                            if (-not $reservation) {
+                                $reservation = New-StartupReservation ([DateTime]::UtcNow.AddSeconds(10))
+                            }
+                            $browserStarted = Open-VerifiedStartupTab $port $listener $status $reservation
                             if ($browserStarted) { $startupStatus = $status }
                         }
                         if ($status.state -eq 'ready' -and $browserStarted -and
@@ -514,15 +539,17 @@ function Restart-Server($Launch) {
 }
 
 function Start-InteractiveServer($Launch) {
+    $hardDeadline = [DateTime]::UtcNow.AddSeconds(10)
     if ($Launch.host -cnotin @('127.0.0.1', 'localhost', '0.0.0.0')) {
         throw 'Interactive startup requires an IPv4 loopback configuration.'
     }
     $listener = Get-CheckoutListener $Launch.port
+    Add-Type -AssemblyName System.Net.Http
     if (-not $listener) {
         $null = Start-Server $Launch -ShowStartup
         return
     }
-    $status = Wait-StartupStatus $Launch.port $listener ([DateTime]::UtcNow.AddSeconds(3))
+    $status = Wait-StartupStatus $Launch.port $listener @{ Deadline = $hardDeadline; FirstSend = $true }
     if (-not $status -or $status.pid -ne $listener.ProcessId -or $status.state -ne 'ready' -or
         -not (Confirm-McpOwner $Launch.mcp_port $listener.ProcessId) -or -not (Confirm-Ready $Launch.port)) {
         throw 'The existing aiChat listener is not ready for interactive startup.'
@@ -534,7 +561,7 @@ function Start-InteractiveServer($Launch) {
         $deadline = [DateTime]::UtcNow.AddSeconds(4)
         while ($status.reconnecting -and [DateTime]::UtcNow -lt $deadline) {
             Start-Sleep -Milliseconds 100
-            $next = Wait-StartupStatus $Launch.port $listener $deadline
+            $next = Wait-StartupStatus $Launch.port $listener @{ Deadline = $deadline }
             if (-not $next -and [DateTime]::UtcNow -ge $deadline) { break }
             if (-not $next -or $next.pid -ne $listener.ProcessId -or $next.generation -cne $generation) {
                 throw 'The aiChat listener changed during browser reconnect.'
@@ -543,7 +570,8 @@ function Start-InteractiveServer($Launch) {
         }
         if ($status.reconnecting) { throw 'The browser tab did not finish reconnecting.' }
     }
-    if (-not (Open-VerifiedStartupTab $Launch.port $listener $status)) {
+    $reservation = New-StartupReservation $hardDeadline
+    if (-not (Open-VerifiedStartupTab $Launch.port $listener $status $reservation)) {
         throw 'The aiChat listener changed before launch.'
     }
     Wait-StartupTab $Launch.port $listener $status
