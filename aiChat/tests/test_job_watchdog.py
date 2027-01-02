@@ -74,14 +74,14 @@ class JobWatchdogTests(unittest.TestCase):
         self.assertIsNone(self.agents.trigger_sync.call_args.kwargs["job_id"])
         self.tick(45)
         self.tick(90)
-        leader, final = self.messages.get_recent(channel="ops")
-        self.assertEqual(["@Derek"], [word for word in final["text"].split() if word.startswith("@")])
+        leader, = self.messages.get_recent(channel="ops")
+        self.assertEqual(["@prime"], [word for word in leader["text"].split() if word.startswith("@")])
         self.assertEqual(
-            {"stage": "operator", "job_id": self.job_id, "job_uid": self.jobs.get(self.job_id)["uid"],
+            {"stage": "leader", "job_id": self.job_id, "job_uid": self.jobs.get(self.job_id)["uid"],
              "job_url": f"/?job={self.job_id}"},
-            final["metadata"]["job_watchdog"],
+            leader["metadata"]["job_watchdog"],
         )
-        self.assertEqual("leader", leader["metadata"]["job_watchdog"]["stage"])
+        self.assertTrue(self.jobs.get(self.job_id)["watchdog"]["stalled"])
         self.assertEqual(2, self.agents.trigger_sync.call_count)
 
     def test_confirmed_offline_does_not_pick_arbitrary_peer(self):
@@ -89,12 +89,48 @@ class JobWatchdogTests(unittest.TestCase):
         self.tick(15)
         self.assertEqual([], self.job_alerts())
         leader, = self.messages.get_recent(channel="ops")
+        self.assertTrue(leader["text"].startswith("@prime "))
         self.assertIn("assigner is unavailable", leader["text"])
         self.assertIn("worker (Offline)", leader["text"])
         self.tick(29.99)
         self.assertEqual(1, self.messages.count_channel("ops"))
         self.tick(30)
-        self.assertEqual(2, self.messages.count_channel("ops"))
+        self.assertEqual(1, self.messages.count_channel("ops"))
+
+    def test_activity_restarts_only_one_worker_and_leader_cycle(self):
+        for minute in (15, 30, 45, 60):
+            self.tick(minute)
+        with patch("aichat.jobs.jobs.time.time", return_value=self.now):
+            self.jobs.add_message(self.job_id, "worker", "Still working")
+        self.open_stores()
+        for minute in (75, 90, 105, 120):
+            self.tick(minute)
+        self.assertEqual(2, len(self.job_alerts()))
+        alerts = self.messages.get_recent(channel="ops")
+        self.assertEqual(2, len(alerts))
+        self.assertTrue(all(msg["text"].startswith("@prime ") for msg in alerts))
+
+    def test_unavailable_creator_never_addresses_room_operator(self):
+        self.watchdog.operator = lambda: "Prime"
+        self.people.pop("prime")
+        self.tick(15)
+        self.tick(30)
+        self.tick(60)
+        leader, = self.messages.get_recent(channel="ops")
+        self.assertNotIn("@", leader["text"])
+        self.agents.trigger_sync.assert_called_once()
+
+    def test_restart_discards_pending_legacy_operator_alert(self):
+        self.tick(15)
+        self.tick(30)
+        with patch.object(self.watchdog, "_publish", side_effect=OSError), self.assertRaises(OSError):
+            self.jobs.tick_watchdog(
+                self.job_id, self.now, "Derek", lambda *_: {"stage": "operator"}, self.watchdog._publish,
+            )
+        self.open_stores()
+        self.tick(45)
+        self.tick(90)
+        self.assertEqual(1, self.messages.count_channel("ops"))
 
     def test_unknown_waiting_on_uses_normal_timing_and_exact_registration(self):
         del self.presence["helper"]
@@ -129,7 +165,7 @@ class JobWatchdogTests(unittest.TestCase):
         self.tick(85)
         self.assertEqual(1, self.messages.count_channel("ops"))
         self.tick(85.1)
-        self.assertEqual(2, self.messages.count_channel("ops"))
+        self.assertEqual(1, self.messages.count_channel("ops"))
 
     def test_wake_retries_once_even_if_consumed_before_job_save_recovers(self):
         self.registry.is_known_identity.return_value = True

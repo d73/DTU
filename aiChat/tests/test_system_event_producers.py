@@ -97,11 +97,9 @@ class ProducerTests(unittest.TestCase):
         records.assert_not_called()
         jobs.tick_watchdog(job["id"], 100, "operator", lambda *_: alert("worker"), Mock())
         jobs.tick_watchdog(job["id"], 200, "operator", lambda *_: alert("leader"), Mock())
-        jobs.tick_watchdog(job["id"], 300, "operator", lambda *_: alert("operator"), Mock())
         self.assertEqual(
             [call.args[0] for call in records.call_args_list],
-            ["opaque-job-cycle:watchdog_nudge", "opaque-job-cycle:watchdog_nudge",
-             "opaque-job-cycle:watchdog_exhausted"],
+            ["opaque-job-cycle:watchdog_nudge", "opaque-job-cycle:watchdog_exhausted"],
         )
         self.assertEqual(records.call_args.kwargs["job_id"], job["id"])
 

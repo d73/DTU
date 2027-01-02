@@ -1064,6 +1064,12 @@ class JobRepository(Waiting, MessagePins, GuardHistory):
             if snooze is not None and now < snooze:
                 return False
             alert = state.get("pending") or plan(self._snapshot(job), state)
+            # A pre-upgrade channel alert may have been saved before publication.
+            if state.get("pending") and alert["stage"] == "operator":
+                updated = dict(state)
+                del updated["pending"]
+                self._save_job_update_locked(job, {"_watchdog": updated})
+                return False
             if alert is None and snooze is None:
                 return False
             updated = dict(state)
@@ -1089,7 +1095,7 @@ class JobRepository(Waiting, MessagePins, GuardHistory):
             self._fire("message", {"job_id": job_id, "message": dict(message, job_id=job_id)})
         self._fire("update", result)
         if alert is not None:
-            action = "watchdog_exhausted" if alert["stage"] == "operator" else "watchdog_nudge"
+            action = "watchdog_exhausted" if alert["stage"] == "leader" else "watchdog_nudge"
             cycle_key = alert["uid"].rsplit("-", 1)[0]
             self._record_event(f"{cycle_key}:{action}", category="jobs", action=action,
                                actor="watchdog", job_id=job_id)

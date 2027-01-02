@@ -43,11 +43,13 @@ def public_state(job, now):
     }
 
 
-def _next_stage(previous: str | None, online: bool | None) -> str:
+def _next_stage(previous: str | None, online: bool | None) -> str | None:
     """Choose the stage for an alert that has passed the timing checks."""
     if previous is None and online is not False:
         return "worker"
-    return "operator" if previous == "leader" else "leader"
+    if previous in (None, "worker"):
+        return "leader"
+    return None  # Also terminal for operator alerts saved by older servers.
 
 
 def interval_seconds(config):
@@ -130,22 +132,26 @@ class JobWatchdog:
 
     def _plan(self, job, state, operator, now, confirmed_offline):
         previous = state.get("stage")
-        if previous == "operator" or now < state.get("sent_at", state["activity_at"]) + self.interval:
+        if now < state.get("sent_at", state["activity_at"]) + self.interval:
             return None
         worker, worker_id, online = self._worker(job, confirmed_offline)
+        excluded = ("derek", operator.casefold())
+        if worker.casefold() in excluded:
+            worker, worker_id, online = "", None, False
         stage = _next_stage(previous, online)
+        if stage is None:
+            return None
         if stage == "worker":
             return self._status_check(job, worker, worker_id, state["cycle"], stage)
         worker_label = " ".join(worker.split()).replace("@", "＠")
         context = f"Waiting on {worker_label}" if worker_label else "No assignee or Waiting-on recipient"
         if online is False:
             context += " (Offline)"
-        if stage == "operator":
-            title = " ".join(job["title"].split()).replace("@", "＠")
-            return self._alert(job, state["cycle"], stage, operator, None,
-                               f"watchdog escalation. {title}. {context}.")
         leader, leader_id = self._leader(job)
         leader_context = "" if leader else "The assigner is unavailable. "
+        leader = leader or job.get("created_by")
+        if leader and leader.casefold() in excluded:
+            leader, leader_id = None, None
         return self._alert(job, state["cycle"], stage, leader, leader_id,
                            f"{context}. {leader_context}Check for a branch, PR, or unfinished edits before reassigning.")
 
@@ -164,9 +170,7 @@ class JobWatchdog:
     def _alert(job, cycle, stage, target, identity, detail):
         job_id = job["id"]
         url = f"/?job={job_id}"
-        # Browser mentions use the room username, while agent mentions use exact chat IDs.
-        name_pattern = r"[^@\r\n]+" if stage == "operator" else r"[a-zA-Z0-9][a-zA-Z0-9-]*"
-        address = f"@{target} " if target and re.fullmatch(name_pattern, target) else ""
+        address = f"@{target} " if target and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", target) else ""
         binding = {"job_id": job_id, "job_uid": job["uid"], "job_url": url, "stage": stage}
         return {
             "stage": stage, "channel": job["channel"], "target": target, "identity": identity,
