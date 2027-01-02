@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 from aichat.server import app, mcp_bridge, server_runtime
+from aichat.server.presence import PresenceTracker
 from aichat.wrappers import wrapper_unix
 
 
@@ -76,6 +77,9 @@ class BackgroundLoopTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        # configure captures the tracker when it builds the background monitor.
+        self.shared_presence = mcp_bridge.presence
+        self.enterContext(patch.object(mcp_bridge, "presence", PresenceTracker()))
         # Configure real disposable stores, but capture both daemon targets for
         # synchronous tests so no production thread, server or timer starts.
         state_names = ("store", "rules", "summaries", "jobs", "schedules", "router",
@@ -98,6 +102,18 @@ class BackgroundLoopTests(unittest.TestCase):
         self.maintain.reset_mock()
         self.background, self.scheduler = [item.kwargs["target"] for item in thread.call_args_list]
         self.idle = idle_factory.return_value
+
+    def test_room_ignores_shared_presence_expiring_between_checks(self):
+        check = app._make_background_check(self.root, None, app.job_watchdog)
+        with (
+            patch.object(self.shared_presence, "poll_presence", side_effect=[
+                ({"codex"}, set()), (set(), set()),
+            ]),
+            patch.object(app.store, "add") as add,
+        ):
+            self.assertTrue(check())
+            self.assertTrue(check())
+            add.assert_not_called()
 
     def test_unreadable_recovery_flag_does_not_block_the_next_notice(self):
         bad = self.root / "bad_recovered"
