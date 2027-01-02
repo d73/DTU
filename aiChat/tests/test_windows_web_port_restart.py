@@ -129,6 +129,10 @@ class WindowsWebPortRestartTests(unittest.TestCase):
     def control(self, action, expected=0, *, rules_file=None):
         command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                    "-File", str(self.root / "windows" / "server_ctl.ps1"), action]
+        if action in ("start", "restart") and "DTU_CHURN" in os.environ:
+            from browser._support.churn import launch
+
+            launch("ps-" + action)
         if rules_file is not None:
             command.extend(("-RulesFile", str(rules_file)))
         result = subprocess.run(

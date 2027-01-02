@@ -23,7 +23,7 @@ sys.path.insert(0, str(BROWSER))
 from agent_pill_order import free_ports, server
 
 
-def run(script, chromium):
+def run(script, chromium, churn_dir=None):
     name = script.stem
     with tempfile.TemporaryDirectory(prefix=f"{name}-") as folder, ExitStack() as stack:
         work = Path(folder)
@@ -44,9 +44,11 @@ def run(script, chromium):
         if name == "termgrid_inbox":
             args.append(ROOT / "TermGrid")
         if name == "voice_typing":
-            args.append(stack.enter_context(server(work, free_ports())))
+            args.append(stack.enter_context(server(work, free_ports(), churn_dir=churn_dir)))
 
         env = os.environ.copy()
+        if churn_dir:
+            env["DTU_CHURN"] = str(churn_dir)
         env.update(TEMP=folder, TMP=folder, AICHAT_WEB_PORT_TEST_TEMP=folder)
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(CHAT), env.get("PYTHONPATH")]))
         result = subprocess.run(
@@ -118,7 +120,9 @@ def main():
     from _support.ports import owner_report
     from playwright.sync_api import sync_playwright
 
-    print("TCP 49903 (outside fixture range):", owner_report(49903, all_states=True), flush=True)
+    diagnostic = "--churn" in sys.argv
+    if not diagnostic:
+        print("TCP 49903 (outside fixture range):", owner_report(49903, all_states=True), flush=True)
 
     scripts = sorted(BROWSER.glob("*.py"))
     if len(scripts) < 49:
@@ -127,6 +131,10 @@ def main():
         chromium = playwright.chromium.executable_path
     # Start the longer launcher fixtures early. Each test owns its process and scratch directory.
     scripts.sort(key=lambda path: not path.stem.startswith("windows_"))
+    if diagnostic:
+        from churn_report import measure_suite
+
+        return measure_suite(scripts, chromium, run)
     with ExitStack() as stack:
         if os.environ.get("GITHUB_ACTIONS") == "true":
             stack.enter_context(tcp_diagnostics())

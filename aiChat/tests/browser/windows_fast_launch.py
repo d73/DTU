@@ -127,7 +127,15 @@ class LaunchFixture:
     def control(self, action="start", *, quiet=False):
         started = time.monotonic()
         self.fix_ports()
+        marker = None
+        if action == "start" and self.root.name != "inheritance" and "DTU_CHURN" in os.environ:
+            from _support.churn import launch
+
+            if quiet or not hasattr(self, "interactive"):
+                marker = launch("ps-start" if quiet else "ps-interactive")
         process = self._control(action, quiet=quiet)
+        if marker:
+            process.churn_marker = marker
         process.control_started = started
         return process
 
@@ -156,6 +164,10 @@ class LaunchFixture:
                 error.add_note(f"Controller cleanup failed: {cleanup_error!r}")
             error.add_note(f"Controller returncode={process.returncode}, output={output!r}")
             raise
+        if hasattr(process, "churn_marker") and "operation is already in progress" in output:
+            from _support.churn import emit
+
+            emit("busy", process.churn_marker)
         return self.check_exit(process, process.returncode, output, success, time.monotonic())
 
     def check_exit(self, process, code, output, success, exited):

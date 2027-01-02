@@ -88,6 +88,8 @@ class DirectFixture(common.LaunchFixture):
         self.instrumentation = self.root / "instrumentation"
         self.instrumentation.mkdir()
         shutil.copyfile(Path(__file__).parent / "_support/direct_console.py", self.instrumentation / "sitecustomize.py")
+        if "DTU_CHURN" in os.environ:
+            shutil.copyfile(Path(__file__).parent / "_support/churn.py", self.instrumentation / "churn.py")
         self.interactive = ExitStack()
         self.launches = 0
         self.dispatch = self.root / "dispatch.txt"

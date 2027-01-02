@@ -429,7 +429,7 @@ def free_ports():
 
 
 @contextmanager
-def server(directory, ports, *, root=None, access_log=None, probe=None):
+def server(directory, ports, *, root=None, access_log=None, probe=None, churn_dir=None):
     root = ROOT if root is None else root
     # Only reselect before the first dispatch. Changing origin at restart
     # would invalidate browser storage and reconnection tests.
@@ -448,6 +448,7 @@ def server(directory, ports, *, root=None, access_log=None, probe=None):
     # stdout to EOF before removing the fixture.
     output = deque(maxlen=200)
     env = None if access_log is None else {**os.environ, "AICHAT_LOG_LEVEL": "info"}
+    env = usage.measurement_env(env, churn_dir)
     job = _WindowsServerJob() if os.name == "nt" else None
     creationflags = (subprocess.CREATE_NO_WINDOW | _CREATE_SUSPENDED) if job is not None else 0
     try:

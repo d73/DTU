@@ -1,5 +1,6 @@
 """Attach one address-free Windows TCP snapshot to a failed Chromium navigation."""
 
+import os
 import re
 import runpy
 import socket
@@ -111,6 +112,10 @@ def main():
     sys.path[0] = str(script.parent)
     from playwright.sync_api import Page
 
+    if "DTU_CHURN" in os.environ:
+        from _support.churn import http_requests
+
+        http_requests()
     Page.goto = diagnose(Page.goto)
     runpy.run_path(str(script), run_name="__main__")
 

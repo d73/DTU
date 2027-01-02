@@ -61,5 +61,10 @@ class ErrorRecorder:
         return self.original.write(text)
 
 
+if "DTU_CHURN" in os.environ and "AICHAT_TEST_DISPATCH" in os.environ:
+    import churn
+
+    churn.controller()
+
 os.startfile = record
 sys.stderr = ErrorRecorder(sys.stderr)

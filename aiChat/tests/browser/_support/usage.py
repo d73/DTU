@@ -10,6 +10,12 @@ MARKER = "forbidden-usage.log"
 PROVIDERS = ("claude", "codex", "antigravity")
 
 
+def measurement_env(env, directory):
+    if directory:
+        return dict(env or os.environ, DTU_CHURN=str(directory))
+    return env
+
+
 def check_guard(directory):
     marker = directory / MARKER
     if marker.exists():
@@ -33,6 +39,8 @@ def checked(directory):
 def prepare_launcher(root):
     # Keep scripts/run.py as the real controller's absolute command-line target.
     script = root / "scripts/run.py"
+    if "DTU_CHURN" in os.environ:
+        script.with_name("churn.py").write_bytes(Path(__file__).with_name("churn.py").read_bytes())
     script.with_name("_fixture_usage.py").write_bytes(Path(__file__).read_bytes())
     script.write_bytes(b"import _fixture_usage\n" + script.read_bytes())
 
@@ -59,6 +67,8 @@ def install_guards(directory):
 
 
 def install(root, directory):
+    if "DTU_CHURN" in os.environ:
+        runpy.run_path(str(Path(__file__).with_name("churn.py")))["server"]()
     block = install_guards(directory)
     package = root / "aichat/server"
     modules = ("ai_usage.py", "ai_usage_probes.py", "ai_usage_dlbd.py", "web_routes/ai_usage.py")
