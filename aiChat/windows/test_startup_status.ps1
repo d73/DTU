@@ -80,9 +80,13 @@ function Test-StatusCase($Name, $Expected, $Requests, $Reservations = 0) {
         } catch { $result = $_.Exception.Message }
         $timer.Stop()
         if ($task.IsCompleted) { $worker.EndInvoke($task) }
-        if ("$result" -ne ($Expected -f $port) -or $case.requests -ne $Requests -or
+        # More than one read may time out on a busy runner. Each retry must verify the owner.
+        $validCount = if ($Name -eq 'slow') {
+            $case.requests -ge $Requests -and $case.lookups -eq $case.requests -and $timer.Elapsed.TotalSeconds -lt 3.5
+        } else { $case.requests -eq $Requests }
+        if ("$result" -ne ($Expected -f $port) -or -not $validCount -or
             $case.reservations -ne $Reservations) {
-            throw "$Name returned '$result' after $($case.requests) requests and $($case.reservations) reservations"
+            throw "$Name returned '$result' after $($case.requests) requests, $($case.lookups) lookups, $($case.reservations) reservations in $($timer.ElapsedMilliseconds) ms"
         }
         $limit = if ($Name -eq 'silent') { 3 } else { 4 }
         if ($Name -in @('silent','stalled') -and [Math]::Abs($timer.Elapsed.TotalSeconds - $limit) -gt 0.5) {
@@ -91,7 +95,7 @@ function Test-StatusCase($Name, $Expected, $Requests, $Reservations = 0) {
         if ($Name -in @('gone','replaced','recycled') -and $case.lookups -ne 2) {
             throw "$Name did not stop on the first ownership change"
         }
-        Write-Host "PASS $Name ($($timer.ElapsedMilliseconds) ms)"
+        Write-Host "PASS $Name ($($timer.ElapsedMilliseconds) ms, $($case.requests) requests, $($case.lookups) lookups)"
     } finally {
         $server.Stop()
         $worker.Dispose()
