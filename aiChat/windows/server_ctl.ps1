@@ -115,7 +115,8 @@ function Confirm-Ready([int]$Port) {
     }
 }
 
-function Get-StartupStatus([int]$Port, [switch]$Reserve) {
+function Get-StartupStatus([int]$Port, [switch]$Reserve,
+    [Threading.CancellationToken]$Cancellation = [Threading.CancellationToken]::None) {
     Add-Type -AssemblyName System.Net.Http
     $handler = [System.Net.Http.HttpClientHandler]::new()
     $handler.UseProxy = $false
@@ -126,7 +127,7 @@ function Get-StartupStatus([int]$Port, [switch]$Reserve) {
         $request = [System.Net.Http.HttpRequestMessage]::new(
             [System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:${Port}/startup/status")
         if ($Reserve) { $request.Headers.Add('X-AiChat-Startup-Reserve', '1') }
-        try { $response = $client.SendAsync($request).GetAwaiter().GetResult() }
+        try { $response = $client.SendAsync($request, $Cancellation).GetAwaiter().GetResult() }
         finally { $request.Dispose() }
         try {
             if ([int]$response.StatusCode -ne 200) { return }
@@ -137,6 +138,24 @@ function Get-StartupStatus([int]$Port, [switch]$Reserve) {
     } catch {
         return
     } finally { $client.Dispose() }
+}
+
+function Wait-StartupStatus([int]$Port, $Listener, [DateTime]$DeadlineUtc) {
+    # The overall budget can expire during a 600 ms request. Never retry a reservation.
+    $remaining = $DeadlineUtc - [DateTime]::UtcNow
+    if ($remaining.TotalMilliseconds -le 0) { return }
+    $budget = [Threading.CancellationTokenSource]::new($remaining)
+    try {
+        while ([DateTime]::UtcNow -lt $DeadlineUtc) {
+            $status = Get-StartupStatus $Port -Cancellation $budget.Token
+            if ($null -ne $status) { return $status }
+            if ([DateTime]::UtcNow -ge $DeadlineUtc) { return }
+            $current = Get-CheckoutListener $Port
+            if (-not $current -or $current.ProcessId -ne $Listener.ProcessId -or
+                $current.CreationDate -ne $Listener.CreationDate) { return }
+            Start-Sleep -Milliseconds 100
+        }
+    } finally { $budget.Dispose() }
 }
 
 function Open-VerifiedStartupTab([int]$Port, $Snapshot, $Status) {
@@ -503,7 +522,7 @@ function Start-InteractiveServer($Launch) {
         $null = Start-Server $Launch -ShowStartup
         return
     }
-    $status = Get-StartupStatus $Launch.port
+    $status = Wait-StartupStatus $Launch.port $listener ([DateTime]::UtcNow.AddSeconds(3))
     if (-not $status -or $status.pid -ne $listener.ProcessId -or $status.state -ne 'ready' -or
         -not (Confirm-McpOwner $Launch.mcp_port $listener.ProcessId) -or -not (Confirm-Ready $Launch.port)) {
         throw 'The existing aiChat listener is not ready for interactive startup.'
@@ -515,10 +534,12 @@ function Start-InteractiveServer($Launch) {
         $deadline = [DateTime]::UtcNow.AddSeconds(4)
         while ($status.reconnecting -and [DateTime]::UtcNow -lt $deadline) {
             Start-Sleep -Milliseconds 100
-            $status = Get-StartupStatus $Launch.port
-            if (-not $status -or $status.pid -ne $listener.ProcessId -or $status.generation -cne $generation) {
+            $next = Wait-StartupStatus $Launch.port $listener $deadline
+            if (-not $next -and [DateTime]::UtcNow -ge $deadline) { break }
+            if (-not $next -or $next.pid -ne $listener.ProcessId -or $next.generation -cne $generation) {
                 throw 'The aiChat listener changed during browser reconnect.'
             }
+            $status = $next
         }
         if ($status.reconnecting) { throw 'The browser tab did not finish reconnecting.' }
     }
