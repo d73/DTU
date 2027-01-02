@@ -246,14 +246,23 @@ class LaunchFixture:
         wait_for(lambda: self.port_is_closed(self.mcp), "fixture MCP listener stayed open")
 
 
-def controller_result(process, code):
+def controller_output(process, code):
+    if code is None:
+        return None
+    try:
+        if hasattr(process, "communicate"):
+            return process.communicate(timeout=0.5)[0]
+        if code:
+            return process.diagnostic.read_text("utf-8")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return None
+
+
+def controller_result(process, code, output):
     if code is None:
         return "running output=pending"
-    if not hasattr(process, "communicate"):
-        return f"exit={code} output=unavailable"
-    try:
-        output, _ = process.communicate(timeout=0.5)
-    except (OSError, subprocess.SubprocessError, ValueError):
+    if output in (None, "unavailable") or not hasattr(process, "communicate"):
         return f"exit={code} output=unavailable"
     categories = {
         "Reusing aiChat on port ": "reused",
@@ -285,7 +294,16 @@ def reopen_status(fixture, generation):
     )
 
 
-def wait_for_reopen(fixture, process, generation, trace, control_start):
+def reopen_listeners(pid, web, mcp):
+    import psutil
+
+    alive = psutil.pid_exists(pid)
+    listening = {row.laddr.port for row in psutil.net_connections(kind="tcp4")
+                 if row.pid == pid and row.status == psutil.CONN_LISTEN}
+    return f"timeout pid={pid} alive={alive} web_listen={web in listening} mcp_listen={mcp in listening}"
+
+
+def wait_for_reopen(fixture, process, generation, trace, control_start, *, server_pid):
     started = time.monotonic()
     count = None
 
@@ -302,9 +320,15 @@ def wait_for_reopen(fixture, process, generation, trace, control_start):
         code = measure(process.poll)
         error.add_note(measure(lambda: trace.timing(control_start, process, code)))
         if code != "unavailable":
-            error.add_note(measure(lambda: controller_result(process, code)))
+            output = measure(lambda: controller_output(process, code))
+            error.add_note(measure(lambda: controller_result(process, code, output)))
         else:
             error.add_note("controller=unavailable")
+        if isinstance(code, int) and code != 0:
+            error.add_note(measure(lambda: reopen_listeners(server_pid, fixture.web, fixture.mcp)))
+            error.add_note(measure(lambda: launch_failure.report(
+                fixture.root, fixture.web, fixture.mcp, code, output or "", process.startup_stderr_offset,
+            )))
         error.add_note(measure(lambda: reopen_status(fixture, generation)))
         error.add_note(measure(lambda: snapshot("REOPEN_TIMEOUT")))
         raise
@@ -318,10 +342,12 @@ def test_reopen_diagnostics():
     process.communicate.return_value = ("Reusing aiChat on port 1234. private", None)
 
     trace = ReopenTrace(fixture.activations)
-    with patch(__name__ + ".snapshot") as capture:
+    with (patch(__name__ + ".snapshot") as capture,
+          patch.object(launch_failure, "report") as report):
         fixture.activation_urls.return_value = ["private", "private"]
-        wait_for_reopen(fixture, process, "private", trace, 0)
+        wait_for_reopen(fixture, process, "private", trace, 0, server_pid=42)
         capture.assert_not_called()
+        report.assert_not_called()
         process.poll.assert_not_called()
         fixture.request_status.assert_not_called()
     fixture.activation_urls.return_value = ["private"]
@@ -345,9 +371,11 @@ def test_reopen_diagnostics():
             process.communicate.return_value = ("private", None)
         original = AssertionError("closed tab was not reopened")
         with (patch(__name__ + ".wait_for", missing),
+              patch(__name__ + ".reopen_listeners", return_value="listeners"),
+              patch.object(launch_failure, "report", return_value="report"),
               patch(__name__ + ".snapshot", return_value="aggregate") as capture):
             try:
-                wait_for_reopen(fixture, controller, "private", trace, 0)
+                wait_for_reopen(fixture, controller, "private", trace, 0, server_pid=42)
             except AssertionError as error:
                 assert error is original
                 capture.assert_called_once_with("REOPEN_TIMEOUT")
@@ -364,13 +392,50 @@ def test_reopen_diagnostics():
     with (patch(__name__ + ".wait_for", missing),
           patch(__name__ + ".snapshot", side_effect=OSError("private"))):
         try:
-            wait_for_reopen(fixture, process, "private", trace, 0)
+            wait_for_reopen(fixture, process, "private", trace, 0, server_pid=42)
         except AssertionError as error:
             assert error is original
             assert "controller=unavailable" in error.__notes__ and "unavailable" in error.__notes__
             assert "private" not in " ".join(error.__notes__)
         else:
             raise AssertionError("probe failure masked timeout")
+
+
+def test_reopen_failure_report():
+    fixture = Mock(web=20002, mcp=20003)
+    fixture.activation_urls.return_value = ["private"]
+    private = r"C:\private\log https://127.0.0.1:20002/private#secret"
+    output = (
+        f"{private}\nfixture child=not-spawned\nfixture line=129 function=Get-StartupStatus "
+        "type=MethodInvocationException inner=HttpRequestException>SocketException(ConnectionReset)\n"
+    )
+    fast = Mock(startup_stderr_offset=17)
+    fast.communicate.return_value = (output, None)
+    direct = Mock(spec=["poll", "diagnostic", "startup_stderr_offset"], startup_stderr_offset=17)
+    direct.diagnostic.read_text.return_value = output
+    for process in (fast, direct):
+        process.poll.return_value = 1
+        original = AssertionError("closed tab was not reopened")
+        with (patch(__name__ + ".wait_for", side_effect=original),
+              patch(__name__ + ".snapshot", return_value="aggregate"),
+              patch(__name__ + ".reopen_status", return_value="status=unavailable"),
+              patch("psutil.pid_exists", return_value=True),
+              patch("psutil.net_connections", return_value=[]),
+              patch.object(launch_failure, "owners", return_value=[]),
+              patch.object(launch_failure, "excluded_ranges", return_value=[])):
+            try:
+                wait_for_reopen(fixture, process, "private", ReopenTrace(fixture.activations), 0, server_pid=42)
+            except AssertionError as error:
+                assert error is original
+                notes = " ".join(error.__notes__)
+                assert "trace(newest-first)=[line=129 function=Get-StartupStatus" in notes
+                assert "inner=HttpRequestException>SocketException(ConnectionReset)" in notes
+                assert "alive=True web_listen=False mcp_listen=False" in notes
+                assert all(item not in notes for item in ("private", "https", "127.0.0.1", "secret", "C:\\"))
+            else:
+                raise AssertionError("missing activation passed")
+    fast.communicate.assert_called_once_with(timeout=0.5)
+    direct.diagnostic.read_text.assert_called_once_with("utf-8")
 
 
 def test_reopen_timing():
@@ -635,7 +700,7 @@ def test_launch(browser, scratch):
         fixture.phase = "reopen"
         control_start = time.monotonic()
         reopen = fixture.control()
-        wait_for_reopen(fixture, reopen, status["generation"], trace, control_start)
+        wait_for_reopen(fixture, reopen, status["generation"], trace, control_start, server_pid=pid)
         next_page = browser.new_page()
         next_page.goto(fixture.activation_urls()[1])
         next_page.wait_for_url(fixture.origin + "/")
@@ -1006,6 +1071,7 @@ if __name__ == "__main__":
             test_claim_inheritance(scratch)
             test_readiness_failure()
             test_reopen_diagnostics()
+            test_reopen_failure_report()
             test_reopen_timing()
             test_late_listener(scratch)
             test_launch(browser, scratch)
