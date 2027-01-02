@@ -18,6 +18,7 @@ sys.path[:0] = [str(TESTS.parent), str(TESTS)]
 
 from aichat.common.web_ports import read_runtime
 from browser._support.restart_trace import RestartTrace
+from browser._support.stop_trace import StopTrace
 from test_windows_web_port_restart import WindowsWebPortRestartTests
 
 
@@ -29,6 +30,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("AICHAT_TEST_BROWSER"))
             page = browser.new_page(viewport={"width": 360, "height": 800})
+            trace = StopTrace(page)
             other = browser.new_page()
             for tab in (page, other):
                 mock_markdown(tab)
@@ -56,10 +58,11 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             try:
                 page.once("dialog", lambda dialog: dialog.accept())
                 with page.expect_response("**/api/settings/server", timeout=30000) as result:
+                    trace.click(lambda: read_runtime(self.data_dir)["pid"])
                     restart.click()
                 self.assertEqual(result.value.status, 202)
                 expect(panel.locator("#server-action-status")).to_contain_text("Restart requested")
-                page.wait_for_event("websocket", predicate=startup_stopped)
+                trace.wait(page, startup_stopped, log, self.old, self.mcp)
                 expect(banner).to_be_hidden()
                 for tab in (page, other):
                     tab.clock.fast_forward(86_000)
