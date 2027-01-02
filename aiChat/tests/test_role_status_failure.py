@@ -20,6 +20,17 @@ class StatusFailureTests(unittest.TestCase):
     def capture(self, timing):
         self.probe.status_failure(self.error, "http://127.0.0.1:1234", self.headers, timing)
 
+    def test_invalid_port_preserves_original_error_and_redacts_probe_failure(self):
+        with self.assertRaises(ConnectionResetError) as caught:
+            try:
+                raise self.error
+            except ConnectionResetError as error:
+                self.probe.status_failure(error, "http://127.0.0.1:private", self.headers, (1, 1.003))
+                raise
+        self.assertIs(caught.exception, self.error)
+        self.assertEqual(self.error.__notes__, ["probe_error=ValueError"])
+        self.http.request.assert_not_called()
+
     def test_no_capture_outside_get(self):
         self.capture(None)
         self.listening.assert_not_called()

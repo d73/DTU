@@ -6,6 +6,7 @@ import re
 import sys
 import time
 from collections import deque
+from contextlib import suppress
 from pathlib import Path
 from threading import Condition, Event, Thread
 
@@ -51,6 +52,13 @@ class RoleProbe:
     def status_failure(self, error, url, headers, timing):
         if timing is None:
             return
+        try:
+            error.add_note(self._status_note(url, headers, timing))
+        except Exception as exc:  # noqa: BLE001 - diagnostics must never mask the failed GET.
+            with suppress(Exception):
+                error.add_note(f"probe_error={type(exc).__name__}")
+
+    def _status_note(self, url, headers, timing):
         echoed, requested = timing
         failed = time.monotonic()
         # This module also runs as the fixture server's standalone entry point.
@@ -66,7 +74,7 @@ class RoleProbe:
         delay = round((time.monotonic() - failed) * 1000)
         status = navigation.measure(lambda: _status_code(port, headers))
         totals = navigation.measure(lambda: navigation.snapshot(counts_only=True))
-        error.add_note(
+        return (
             f"server_alive={alive} listening={listening} echo_to_get_ms={round((requested - echoed) * 1000)} "
             f"followup_ms={delay} followup_status={status} traceback={traced} "
             f"exception={kind if traced else None} {totals}"
