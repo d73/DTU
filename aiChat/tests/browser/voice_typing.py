@@ -210,48 +210,57 @@ def edit_failure(page):
     return f'expected_length={len(EXPECTED)} keys={len(EDIT)} stats={stats}'
 
 
-def check_rapid_edit(page, *, mid_edit):
-    page.locator('#mic').click()
-    speech(page, 'old words')
-    page.clock.pause_at(time.time() + 10)
-    field = page.locator('#input')
-    field.fill('')
-    watch_edit(page)
-    if mid_edit:
-        field.press_sequentially(EDIT[:7], delay=20)
+def check_rapid_edit(page, errors, *, mid_edit):
+    stage = 'mic'
+    try:
+        page.locator('#mic').click()
+        speech(page, 'old words')
+        stage = 'clear'
+        page.clock.pause_at(time.time() + 10)
+        field = page.locator('#input')
+        field.fill('')
+        watch_edit(page)
+        stage = 'type'
+        if mid_edit:
+            field.press_sequentially(EDIT[:7], delay=20)
+            stage = 'mid_pause'
+            page.clock.run_for(251)
+            stage = 'type'
+            field.press_sequentially(EDIT[7:], delay=20)
+            # Run 2 started during the pause and the next edit aborted it.
+            stage = 'active_guard'
+            assert page.evaluate('speech.runs.length === 2 && speech.runs[1].aborts === 1')
+            assert not page.evaluate(ACTIVE_RUN)
+            stage = 'stale_result'
+            speech(page, 'stale words', index=1)
+            assert field.input_value() == EDIT
+        else:
+            field.press_sequentially(EDIT, delay=20)
+        stage = 'debounce'
         page.clock.run_for(251)
-        field.press_sequentially(EDIT[7:], delay=20)
-        # Run 2 started during the pause and the next edit aborted it.
-        assert page.evaluate('speech.runs.length === 2 && speech.runs[1].aborts === 1')
-        assert not page.evaluate(ACTIVE_RUN)
-        speech(page, 'stale words', index=1)
-        assert field.input_value() == EDIT
-    else:
-        field.press_sequentially(EDIT, delay=20)
-    page.clock.run_for(251)
-    assert page.evaluate(ACTIVE_RUN)
-    speech(page, 'new words')
-    expect(field).to_have_value(EXPECTED)
-    assert page.evaluate('speech.runs.length') == (3 if mid_edit else 2)
+        stage = 'active_guard'
+        assert page.evaluate(ACTIVE_RUN)
+        stage = 'fresh_result'
+        speech(page, 'new words')
+        stage = 'final_value'
+        expect(field).to_have_value(EXPECTED)
+        stage = 'run_count'
+        assert page.evaluate('speech.runs.length') == (3 if mid_edit else 2)
+        stage = 'page_errors'
+        assert not errors
+    except Exception as error:  # noqa: BLE001 - omit text-bearing Playwright messages.
+        raise AssertionError(f'stage={stage} type={type(error).__name__} {edit_failure(page)}') from None
 
 
-def rapid_typing(page):
-    check_rapid_edit(page, mid_edit=False)
+def rapid_typing(page, errors):
+    check_rapid_edit(page, errors, mid_edit=False)
 
 
-def rapid_typing_mid_edit(page):
-    check_rapid_edit(page, mid_edit=True)
+def rapid_typing_mid_edit(page, errors):
+    check_rapid_edit(page, errors, mid_edit=True)
 
 
 RAPID_CHECKS = (rapid_typing, rapid_typing_mid_edit)
-
-
-def run_rapid_check(page, check, errors):
-    try:
-        check(page)
-        assert not errors
-    except Exception:  # noqa: BLE001 - replace text-bearing Playwright failures with numeric evidence.
-        raise AssertionError(edit_failure(page)) from None
 
 
 def test_edit_redaction():
@@ -260,11 +269,12 @@ def test_edit_redaction():
 
     page = Mock()
     page.evaluate.return_value = [14, 14, True, 2, 2, False, -10, 'private', None]
-    failing_check = Mock(side_effect=AssertionError('private'))
+    page.locator.return_value.fill.side_effect = TimeoutError('private')
     try:
-        run_rapid_check(page, failing_check, [])
+        rapid_typing(page, [])
     except AssertionError as error:
         assert 'private' not in ''.join(format_exception(error))
+        assert 'stage=clear type=TimeoutError' in str(error)
         assert "'result_ms': -10" in str(error)
     else:
         raise AssertionError('missing failure')
@@ -306,7 +316,7 @@ def main():
                     page.locator('#loading-indicator.hidden').wait_for(state='attached')
                     page.evaluate("applyAgentConfig({tester: {label: 'Tester', color: '#123456'}})")
                     if check in RAPID_CHECKS:
-                        run_rapid_check(page, check, errors)
+                        check(page, errors)
                     else:
                         check(page)
                         assert not errors, errors
