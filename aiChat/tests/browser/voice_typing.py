@@ -163,15 +163,111 @@ def start_failure(page):
     expect(page.locator('#input')).to_have_value('retry works')
 
 
-def rapid_typing(page):
+# Each rapid-edit case has its own page. All offsets use that page's virtual clock.
+EDIT = 'Edited quickly'
+EXPECTED = EDIT + ' new words'
+ACTIVE_RUN = '() => speech.runs.at(-1).running'
+
+
+def watch_edit(page):
+    page.evaluate("""() => {
+        const field = document.querySelector('#input');
+        let inputs = 0, key, result, insert, selection, inResult = false;
+        field.addEventListener('keydown', () => { key = performance.now(); });
+        field.addEventListener('input', event => {
+            if (event.isTrusted) inputs++;
+            if (inResult) insert = performance.now();
+        });
+        const select = field.setSelectionRange.bind(field);
+        field.setSelectionRange = (...args) => {
+            selection = performance.now();
+            return select(...args);
+        };
+        const proto = speech.runs[0].constructor.prototype;
+        const deliver = proto.result;
+        proto.result = function (...args) {
+            result = performance.now();
+            inResult = true;
+            try { return deliver.apply(this, args); }
+            finally { inResult = false; }
+        };
+        speech.editStats = () => {
+            const offset = stamp => stamp == null || key == null ? null : Math.round(stamp - key);
+            return [field.value.length, inputs, document.activeElement === field, speech.runs.length,
+                    speech.runs.reduce((n, run) => n + run.aborts, 0), speech.runs.at(-1).running,
+                    offset(result), offset(insert), offset(selection)];
+        };
+    }""")
+
+
+def edit_failure(page):
+    fields = ('length', 'inputs', 'focused', 'runs', 'aborts', 'active', 'result_ms', 'insert_ms', 'selection_ms')
+    try:
+        values = page.evaluate('speech.editStats()')
+        stats = {name: value for name, value in zip(fields, values, strict=True) if type(value) in (bool, int)}
+    except Exception:  # noqa: BLE001 - never expose page or exception text in failure diagnostics.
+        stats = {}
+    return f'expected_length={len(EXPECTED)} keys={len(EDIT)} stats={stats}'
+
+
+def check_rapid_edit(page, *, mid_edit):
     page.locator('#mic').click()
     speech(page, 'old words')
-    page.locator('#input').fill('')
-    page.locator('#input').press_sequentially('Edited quickly', delay=20)
-    page.wait_for_function('() => speech.runs.length === 2')
+    page.clock.pause_at(time.time() + 10)
+    field = page.locator('#input')
+    field.fill('')
+    watch_edit(page)
+    if mid_edit:
+        field.press_sequentially(EDIT[:7], delay=20)
+        page.clock.run_for(251)
+        field.press_sequentially(EDIT[7:], delay=20)
+        # Run 2 started during the pause and the next edit aborted it.
+        assert page.evaluate('speech.runs.length === 2 && speech.runs[1].aborts === 1')
+        assert not page.evaluate(ACTIVE_RUN)
+        speech(page, 'stale words', index=1)
+        assert field.input_value() == EDIT
+    else:
+        field.press_sequentially(EDIT, delay=20)
+    page.clock.run_for(251)
+    assert page.evaluate(ACTIVE_RUN)
     speech(page, 'new words')
-    expect(page.locator('#input')).to_have_value('Edited quickly new words')
-    assert page.evaluate('speech.runs.length') == 2
+    expect(field).to_have_value(EXPECTED)
+    assert page.evaluate('speech.runs.length') == (3 if mid_edit else 2)
+
+
+def rapid_typing(page):
+    check_rapid_edit(page, mid_edit=False)
+
+
+def rapid_typing_mid_edit(page):
+    check_rapid_edit(page, mid_edit=True)
+
+
+RAPID_CHECKS = (rapid_typing, rapid_typing_mid_edit)
+
+
+def run_rapid_check(page, check, errors):
+    try:
+        check(page)
+        assert not errors
+    except Exception:  # noqa: BLE001 - replace text-bearing Playwright failures with numeric evidence.
+        raise AssertionError(edit_failure(page)) from None
+
+
+def test_edit_redaction():
+    from traceback import format_exception
+    from unittest.mock import Mock
+
+    page = Mock()
+    page.evaluate.return_value = [14, 14, True, 2, 2, False, -10, 'private', None]
+    failing_check = Mock(side_effect=AssertionError('private'))
+    try:
+        run_rapid_check(page, failing_check, [])
+    except AssertionError as error:
+        assert 'private' not in ''.join(format_exception(error))
+        assert "'result_ms': -10" in str(error)
+    else:
+        raise AssertionError('missing failure')
 
 
 def stop_during_edit_restart(page):
@@ -191,9 +287,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('url', help='URL of the isolated test app')
     args = parser.parse_args()
+    test_edit_redaction()
     checks = [manual_edit, automatic_restart, interim_results, stopped_result,
               stop_during_startup, send_while_listening, stale_callbacks,
-              denied_permission, start_failure, rapid_typing, stop_during_edit_restart]
+              denied_permission, start_failure, *RAPID_CHECKS, stop_during_edit_restart]
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
@@ -201,15 +298,18 @@ def main():
                 page = browser.new_page(viewport={'width': 1280, 'height': 900})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))  # noqa: B023 - Each page closes before the next error list is created.
-                if check is stop_during_edit_restart:
+                if check in RAPID_CHECKS or check is stop_during_edit_restart:
                     page.clock.install()
                 page.add_init_script(SPEECH_API)
                 try:
                     page.goto(args.url)
                     page.locator('#loading-indicator.hidden').wait_for(state='attached')
                     page.evaluate("applyAgentConfig({tester: {label: 'Tester', color: '#123456'}})")
-                    check(page)
-                    assert not errors, errors
+                    if check in RAPID_CHECKS:
+                        run_rapid_check(page, check, errors)
+                    else:
+                        check(page)
+                        assert not errors, errors
                     print(f'PASS {check.__name__}', flush=True)
                 finally:
                     page.close()
