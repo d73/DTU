@@ -108,15 +108,24 @@ class LauncherRetryTests(unittest.TestCase):
             requests.append(key)
             if reserve:
                 leases.append(json.loads(result[2]).get("reservation"))
-                if len(leases) == 1:
-                    return 200, "application/json", b"", False
-            elif len(requests) == 1:
-                time.sleep(0.6)
-                return 200, "application/json", b"", False
             return result
 
+        handler = self.page._http.RequestHandlerClass
+        send = handler._send
+
+        def deliver(connection, *response):
+            # Close without writing after the client times out, then lose the
+            # first reservation reply after the server has issued its lease.
+            if len(requests) == 1:
+                time.sleep(0.6)
+                return
+            if len(leases) == 1:
+                return
+            send(connection, *response)
+
         self.page._response = respond
-        self.reuse()
+        with patch.object(handler, "_send", deliver):
+            self.reuse()
         self.assertEqual(len(requests), 4)
         self.assertEqual(requests[:2], [None, None])
         self.assertRegex(requests[2], r"^[0-9a-f]{48}$")
