@@ -17,6 +17,7 @@ TESTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TESTS.parent), str(TESTS)]
 
 from aichat.common.web_ports import read_runtime
+from browser._support.restart_trace import RestartTrace
 from test_windows_web_port_restart import WindowsWebPortRestartTests
 
 
@@ -118,6 +119,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             expect(restart).to_be_enabled()
             expect(restart).to_be_focused()
             self.prove_running(self.old)
+            trace = RestartTrace(page)
             previous = read_runtime(self.data_dir)["pid"]
             page.once("dialog", lambda dialog: dialog.accept())
             with page.expect_response("**/api/settings/server", timeout=30000) as result:
@@ -127,7 +129,7 @@ class BrowserPortRestart(WindowsWebPortRestartTests):
             page.wait_for_function("() => ws?.readyState === WebSocket.OPEN")
             expect(page.locator("#restart-unconfirmed")).to_be_hidden()
             self.assertNotEqual(previous, read_runtime(self.data_dir)["pid"])
-            self.prove_running(self.old)
+            trace.prove_running(self)
             browser.close()
 
     def fail_candidate(self):
