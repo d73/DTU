@@ -7,7 +7,7 @@ from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from urllib.error import HTTPError, URLError
 
-from browser._support import navigation
+from . import navigation
 
 
 def initial_ready_request(fixture, loaded_ns, port, path, *, host):
@@ -71,10 +71,14 @@ def _accepts_tcp(port):
         return False
 
 
+def loopback_http(port):
+    return closing(HTTPConnection("127.0.0.1", port, timeout=3))
+
+
 def _settle_status(port, *, include_pending=False):
     # A single observation, never a substitute for the failed assertion.
     try:
-        with closing(HTTPConnection("127.0.0.1", port, timeout=3)) as connection:
+        with loopback_http(port) as connection:
             connection.request("GET", "/api/ready")
             with connection.getresponse() as response:
                 status = response.status

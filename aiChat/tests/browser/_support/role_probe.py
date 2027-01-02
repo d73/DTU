@@ -19,6 +19,7 @@ class RoleProbe:
         self.page = page
         self.events = deque(maxlen=16)
         self.started = time.monotonic()
+        self.traceback = (0, None)
         self.received = "unknown"
         self.stack = Event()
         self.completed = deque(maxlen=16)
@@ -47,7 +48,38 @@ class RoleProbe:
         with self.changed:
             return self.changed.wait_for(lambda: message_id in self.completed, deadline - time.monotonic())
 
+    def status_failure(self, error, url, headers, timing):
+        if timing is None:
+            return
+        echoed, requested = timing
+        failed = time.monotonic()
+        # This module also runs as the fixture server's standalone entry point.
+        from urllib.parse import urlsplit
+
+        from . import navigation
+
+        port = urlsplit(url).port
+        alive = navigation.measure(lambda: self.process.poll() is None)
+        listening = navigation.measure(lambda: _listening(port))
+        trace_time, kind = self.traceback
+        traced = echoed <= trace_time
+        delay = round((time.monotonic() - failed) * 1000)
+        status = navigation.measure(lambda: _status_code(port, headers))
+        totals = navigation.measure(lambda: navigation.snapshot(counts_only=True))
+        error.add_note(
+            f"server_alive={alive} listening={listening} echo_to_get_ms={round((requested - echoed) * 1000)} "
+            f"followup_ms={delay} followup_status={status} traceback={traced} "
+            f"exception={kind if traced else None} {totals}"
+        )
+
     def observe(self, line):
+        if line.strip() == "Traceback (most recent call last):":
+            self.traceback = (time.monotonic(), None)
+        elif self.traceback[0] and not self.traceback[1]:
+            match = re.fullmatch(r"(?:[a-zA-Z_]\w*\.)*([A-Z]\w{0,72}(?:Error|Exception|Exit|Interrupt))",
+                                 line.partition(":")[0].rstrip())
+            if match:
+                self.traceback = (self.traceback[0], match[1])
         if match := re.fullmatch(r"PROBE dispatched ([0-9]+)", line.strip()):
             with self.changed:
                 self.completed.append(match[1])
@@ -76,6 +108,25 @@ class RoleProbe:
             applied = "unavailable"
         error.add_note(f"server exit={code} rev-a received={self.received!r} applied={applied!r} "
                        f"events={list(self.events)}")
+
+
+def _listening(port):
+    import psutil
+
+    return any(
+        sock.status == psutil.CONN_LISTEN and sock.laddr.port == port
+        and sock.laddr.ip in ("127.0.0.1", "0.0.0.0")
+        for sock in psutil.net_connections(kind="tcp4")
+    )
+
+
+def _status_code(port, headers):
+    from .restart_trace import loopback_http
+
+    with loopback_http(port) as connection:
+        connection.request("GET", "/api/status", headers=headers)
+        with connection.getresponse() as response:
+            return response.status
 
 
 def stack_on_request():

@@ -252,20 +252,25 @@ def check_browser(page, directory, screenshot, picker_only=False):
                 raise AssertionError((text, state)) from error
             deadline = time.monotonic() + 4
             # A responsive status endpoint no longer implies the wake worker finished.
+            status_timing = None
             try:
                 echo = page.wait_for_function(
                     "text => [...document.querySelectorAll('#messages .message')]"
                     ".find(row => row.dataset.rawText === text)?.dataset.id",
                     arg=text, timeout=4000,
                 )
+                echoed = time.monotonic()
                 probe.mark("echo")
                 remaining = (deadline - time.monotonic()) * 1000
                 assert remaining > 0, (text, wake_counts(text))
+                status_timing = (echoed, time.monotonic())
                 response = page.request.get(f"{url}/api/status", headers=headers, timeout=remaining)
+                status_timing = None
                 probe.mark("GET returned")
                 assert response.ok, response.status
                 assert probe.wait_for_dispatch(echo.json_value(), deadline), wake_counts(text)
             except PlaywrightError as error:
+                probe.status_failure(error, url, headers, status_timing)
                 error.add_note(f"wakes={wake_counts(text)}")
                 raise
             counts = wake_counts(text)
