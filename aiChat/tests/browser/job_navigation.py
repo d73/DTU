@@ -31,6 +31,37 @@ def check_selection(page, side, work, screenshots):
     expect(parent).not_to_have_css("background-color", clear)
 
 
+def column_position(cell):
+    return cell.evaluate('''el => {
+        const [navigation] = performance.getEntriesByType('navigation');
+        const x = el.getBoundingClientRect().x;
+        return [x, performance.now() - navigation.domContentLoadedEventStart];
+    }''')
+
+
+def alignment_snapshot(side, column):
+    snapshot = side.evaluate('''(sidebar, column) => {
+        const list = sidebar.querySelector('#channel-sidebar-list');
+        const row = id => {
+            const button = list.querySelector('.sidebar-job-open[data-job-id="' + id + '"]');
+            const cell = button.querySelector(column);
+            return {
+                x: cell.getBoundingClientRect().x,
+                width: getComputedStyle(cell).width,
+                badge: button.querySelector('.sidebar-job-badge')?.getBoundingClientRect().width ?? null,
+                status: button.querySelector('.job-status-dot').getBoundingClientRect().width,
+            };
+        };
+        return {
+            waiting: row(2), other: row(1), fonts: document.fonts.status,
+            devicePixelRatio: window.devicePixelRatio,
+            scrollbar: list.scrollHeight > list.clientHeight,
+        };
+    }''', column)
+    equal = snapshot['waiting']['x'] == snapshot['other']['x']
+    return f"settled={'equal' if equal else 'still-different'} snapshot={snapshot}"
+
+
 def check(page, url, screenshots, *, selection_only=False):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -81,7 +112,13 @@ def check(page, url, screenshots, *, selection_only=False):
     assert 'Assigned: long-agent-name · Waiting on: worker' in other.get_attribute('data-hint')
     for index in (1, 2, 3):
         column = '.sidebar-job-people > span:nth-child(' + str(index) + ')'
-        assert waiting.locator(column).bounding_box()['x'] == other.locator(column).bounding_box()['x']
+        waiting_x, waiting_ms = column_position(waiting.locator(column))
+        other_x, other_ms = column_position(other.locator(column))
+        assert waiting_x == other_x, (
+            f"column={index} waiting_x={waiting_x} other_x={other_x} "
+            f"waiting_ms_since_dcl={waiting_ms} other_ms_since_dcl={other_ms} {alignment_snapshot(side, column)}"
+        )
+
     def status(**agents):
         sockets[-1].send(json.dumps({"type": "status", "data": agents}))
 
