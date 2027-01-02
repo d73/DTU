@@ -86,7 +86,7 @@ class StartupLiveness(unittest.IsolatedAsyncioTestCase):
         # Withhold disconnect until cleanup. The closed tab can no longer answer.
         loop = asyncio.get_running_loop()
 
-        def status(_port, *, reserve=False):
+        def status(_port, *, reserve=None, timeout=0.35):
             return asyncio.run_coroutine_threadsafe(self.status(reserve=reserve), loop).result(timeout=2)
 
         with patch.object(windows_start, "status", status), patch.object(windows_start, "recheck", return_value=True), \

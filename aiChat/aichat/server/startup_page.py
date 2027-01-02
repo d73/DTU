@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import secrets
 import socket
 import threading
@@ -13,6 +14,7 @@ STATUS = "/startup/status"
 CLIENT = "/startup/client"
 TAB_HEADER = "X-AiChat-Startup-Tab"
 RESERVE_HEADER = "X-AiChat-Startup-Reserve"
+RESERVE_KEY_HEADER = "X-AiChat-Startup-Reserve-Key"
 ROOM_RECONNECT_GRACE = 3.0
 TAB_PROBE_TIMEOUT = 0.15
 PAGE_HEADERS = {
@@ -39,7 +41,7 @@ class StartupPage:
         self._awaiting_client = 0.0
         self._reserved_until = 0.0
         self._reconnect_until = 0.0
-        self._tab_key = None
+        self._tab_key = self._reserve_key = None
         self._clients = set()
         # Probe state and silent membership are confined to the ASGI loop.
         self._silent = set()
@@ -50,7 +52,20 @@ class StartupPage:
     def _valid(self, client, host, origin):
         return client == "127.0.0.1" and host == self.host and origin in (None, self.origin)
 
-    def _response(self, path, tab, reserve=False):
+    def _reserve(self, now, key):
+        # Called under the lease lock. A retry never extends the original window.
+        if not key or not re.fullmatch(r"[0-9a-fA-F]{48}", key):
+            key = None
+        if now >= self._reserved_until:
+            self._tab_key = secrets.token_hex(24)
+            self._reserve_key = key
+            self._reserved_until = now + 5
+            return self._tab_key
+        if key and self._reserve_key and secrets.compare_digest(key, self._reserve_key):
+            return self._tab_key
+        return None
+
+    def _response(self, path, tab, reserve=False, reserve_key=None):
         if path == PAGE:
             html = self.template.read_text("utf-8").replace("__STARTUP_GENERATION__", self.generation)
             return 200, "text/html; charset=utf-8", html.encode("utf-8"), False
@@ -65,9 +80,8 @@ class StartupPage:
                     self._awaiting_client = now + 8
                 reconnecting = not connected and now < self._reconnect_until
                 active = connected or now < self._awaiting_client or reconnecting
-                if reserve and not active and now >= self._reserved_until:
-                    reservation = self._tab_key = secrets.token_hex(24)
-                    self._reserved_until = now + 5
+                if reserve and not active:
+                    reservation = self._reserve(now, reserve_key)
             failure = self.failure
             status = {
                 "service": "aichat", "pid": os.getpid(), "generation": self.generation,
@@ -105,6 +119,7 @@ class StartupPage:
                     return
                 self._send(*startup._response(
                     self.path, self.headers.get(TAB_HEADER), startup._is_reservation(self.headers),
+                    self.headers.get(RESERVE_KEY_HEADER),
                 ))
 
             def _send(self, status, content_type, body, acknowledge=False):
@@ -264,6 +279,7 @@ class StartupPage:
                         await self._check_clients()
                     status, content_type, body, acknowledge = self._response(
                         path, request.headers.get(TAB_HEADER), self._is_reservation(request.headers),
+                        request.headers.get(RESERVE_KEY_HEADER),
                     )
                     response = Response(body, status, PAGE_HEADERS | {"Content-Type": content_type})
                 await response(scope, receive, send)

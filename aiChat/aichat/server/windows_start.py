@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -54,11 +55,13 @@ def child_environment():
     }
 
 
-def status(port, *, reserve=False):
+def status(port, *, reserve=None, timeout=0.35):
     import http.client
 
-    headers = {"X-AiChat-Startup-Reserve": "1"} if reserve else {}
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.35)
+    headers = {}
+    if reserve:
+        headers = {"X-AiChat-Startup-Reserve": "1", "X-AiChat-Startup-Reserve-Key": reserve}
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         connection.request("GET", "/startup/status", headers=headers)
         response = connection.getresponse()
@@ -104,7 +107,22 @@ def same_generation(seen, expected):
     return bool(seen and seen["pid"] == expected["pid"] and seen["generation"] == expected["generation"])
 
 
+def verified_status(port, process, deadline, *, loopback_only, reserve=None):
+    """Retry only unanswered reads, never across a listener replacement."""
+    while (remaining := deadline - time.monotonic()) > 0:
+        reply = status(port, reserve=reserve, timeout=min(remaining, 0.35))
+        if reply is not None:
+            return reply
+        if deadline - time.monotonic() <= 0.1:
+            break
+        time.sleep(0.1)
+        if not recheck(port, process, loopback_only=loopback_only):
+            break
+    return None
+
+
 def use_tab(port, process, current, *, loopback_only):
+    reserve_key = secrets.token_hex(24)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         if not current or current["pid"] != process.pid:
@@ -118,7 +136,7 @@ def use_tab(port, process, current, *, loopback_only):
             continue
         if current["tab"]:
             return
-        reservation = status(port, reserve=True)
+        reservation = verified_status(port, process, deadline, loopback_only=loopback_only, reserve=reserve_key)
         if not same_generation(reservation, current):
             raise LaunchError("Verified listener changed during reservation.")
         if reservation["tab"]:
@@ -152,7 +170,7 @@ def reuse(port, mcp_port, pid):
         if (process.image not in PYTHON_IMAGES or not is_checkout_server(process, ROOT)
                 or not recheck(port, process, loopback_only=False)):
             raise ForeignListener
-        initial = status(port)
+        initial = verified_status(port, process, time.monotonic() + 3, loopback_only=False)
         if (
             not initial or initial["pid"] != pid or initial["state"] != "ready"
             or not mcp_ready(mcp_port, pid)
